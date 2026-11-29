@@ -18,6 +18,8 @@ import { isEditableContextTarget, contextMenuPoint as contextMenuPointFromEvent,
 import OverlayMenu from '@/components/OverlayMenu'
 import ReviewPopup from '@/components/ReviewPopup'
 import ProjectSettingsDialog from './ProjectSettingsDialog'
+import selectionBarStyles from './VideoSelectionBar.module.css'
+import { SelectionIconFolder, SelectionIconX } from './FrameioSelectionIcons'
 
 const GROUP_STORAGE_KEY = 'admin_projects_group'
 const PINNED_STORAGE_KEY = 'admin_projects_pinned'
@@ -551,19 +553,27 @@ function ProjectCard({
           {t('enterReview')}
         </span>
       </Link>
-      {isAdmin && batchMode && (
+      {isAdmin && (
         <label
           data-project-check
+          data-visible={batchMode ? 'true' : undefined}
+          data-checked={selected ? 'true' : undefined}
+          aria-hidden={!batchMode || undefined}
           onClick={(event) => event.stopPropagation()}
-          title={t('selectProject')}
+          title={batchMode ? t('selectProject') : undefined}
         >
           <input
             type="checkbox"
             checked={selected}
+            disabled={!batchMode}
+            tabIndex={batchMode ? 0 : -1}
             onChange={() => onToggleSelect(project.id)}
             onClick={(event) => event.stopPropagation()}
             aria-label={`${t('selectProject')} ${project.title}`}
           />
+          <span data-project-check-box aria-hidden="true">
+            <Check className="h-3.5 w-3.5" strokeWidth={2.75} />
+          </span>
         </label>
       )}
       {isAdmin && !batchMode && (
@@ -662,6 +672,35 @@ export default function ProjectsDashboard({
   const [settingsProject, setSettingsProject] = useState<ProjectListItem | null>(null)
   const [actionError, setActionError] = useState('')
   const rootRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!batchMode) return
+    const bar = batchBarRef.current
+    const anchor = rootRef.current?.parentElement
+    if (!bar || !anchor) return
+    const update = () => {
+      if (window.innerWidth < 1024) {
+        bar.style.left = '0px'
+        bar.style.width = '100vw'
+        bar.style.bottom = '0px'
+        return
+      }
+      const rect = anchor.getBoundingClientRect()
+      bar.style.left = `${rect.left}px`
+      bar.style.width = `${rect.width}px`
+      bar.style.bottom = `${Math.max(0, window.innerHeight - rect.bottom)}px`
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(anchor)
+    window.addEventListener('resize', update)
+    window.addEventListener('scroll', update, true)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', update)
+      window.removeEventListener('scroll', update, true)
+    }
+  }, [batchMode])
 
   useEffect(() => {
     localStorage.setItem(GROUP_STORAGE_KEY, groupBy)
@@ -894,6 +933,7 @@ export default function ProjectsDashboard({
   const selectAllActive = () => setSelected(new Set(active.map((p) => p.id)))
 
   const exitBatch = () => {
+    setBatchFolderMenu(false)
     setBatchMode(false)
     setSelected(new Set())
   }
@@ -937,11 +977,15 @@ export default function ProjectsDashboard({
     ? 'grid gap-x-[16px] gap-y-[20px] [grid-template-columns:repeat(auto-fill,minmax(236px,1fr))]'
     : 'grid gap-x-[20px] gap-y-[24px] [grid-template-columns:repeat(auto-fill,minmax(300px,1fr))]'
   const archivedSelected = [...selected].some((id) => projects.find((p) => p.id === id && p.status === 'ARCHIVED'))
-  const createCard = isAdmin && onCreateProject && !batchMode ? (
+  const createCard = isAdmin && onCreateProject ? (
     <button
       type="button"
-      onClick={onCreateProject}
+      onClick={batchMode ? undefined : onCreateProject}
+      disabled={batchMode}
+      tabIndex={batchMode ? -1 : undefined}
+      aria-hidden={batchMode || undefined}
       data-project-new
+      data-batch-hidden={batchMode ? 'true' : undefined}
       aria-label={t('newProject')}
     >
       <span className="new-plus" aria-hidden />
@@ -1100,7 +1144,13 @@ export default function ProjectsDashboard({
       ))}
 
       {groups.length === 0 && createCard && (
-        <div className={`${gridClass} mb-5`} data-project-grid={cardSize}>{createCard}</div>
+        <div
+          className={`grid transition-[grid-template-rows,margin-bottom] duration-200 ease-out ${batchMode ? 'grid-rows-[0fr] mb-0' : 'grid-rows-[1fr] mb-5'}`}
+        >
+          <div className="min-h-0 overflow-hidden p-0.5 -m-0.5">
+            <div className={gridClass} data-project-grid={cardSize}>{createCard}</div>
+          </div>
+        </div>
       )}
 
       {/* Archived (collapsed) */}
@@ -1129,52 +1179,118 @@ export default function ProjectsDashboard({
       )}
 
       {/* Batch action bar */}
-      {batchMode && (
-        <div ref={batchBarRef} tabIndex={-1} className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex flex-wrap items-center justify-center gap-2 sm:gap-3 max-w-[calc(100vw-2rem)] bg-foreground text-background rounded-2xl px-4 py-2.5 shadow-xl text-[13px] outline-none">
-          <span className="font-bold text-[14px] tabular-nums">{selected.size}</span>
-          <span>{t('selectedCount')}</span>
-          <span className="w-px h-4 bg-background/30" aria-hidden />
-          <button type="button" disabled={busy || !selected.size} onClick={() => runBatch('APPROVED')} className="px-3 py-1.5 rounded-lg bg-background/15 hover:bg-background/25 disabled:opacity-40 font-medium">{t('batchApprove')}</button>
-          <button type="button" disabled={busy || !selected.size} onClick={() => runBatch('ARCHIVED')} className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40 font-semibold">{t('batchArchive')}</button>
-          {archivedSelected && (
-            <button type="button" disabled={busy || !selected.size} onClick={() => runBatch('IN_REVIEW')} className="px-3 py-1.5 rounded-lg bg-background/15 hover:bg-background/25 disabled:opacity-40 font-medium">{t('menuRestore')}</button>
-          )}
-          <div className="relative" data-batch-menu>
+      {isAdmin && batchMode && (
+        <div
+          ref={batchBarRef}
+          tabIndex={-1}
+          data-project-batch-bar
+          aria-atomic="true"
+          aria-live="polite"
+          className={`${selectionBarStyles.bar} fixed z-50`}
+          style={{ left: 0, width: '100vw', bottom: 0 }}
+        >
+          <div className={selectionBarStyles.info}>
             <button
-              ref={batchFolderTriggerRef}
+              type="button"
+              className={selectionBarStyles.dismiss}
+              onClick={exitBatch}
+              aria-label={tc('cancel')}
+              title={tc('cancel')}
+            >
+              <SelectionIconX />
+            </button>
+            <div className={selectionBarStyles.text}>
+              <span className={selectionBarStyles.primary}>{selected.size}</span>
+              <span className={selectionBarStyles.secondary}>&nbsp;{t('selectedCount')}</span>
+            </div>
+          </div>
+          {/* 右下角支持悬浮球会压住最后一个操作，给它留出宽度。 */}
+          <div className={selectionBarStyles.actions} style={{ paddingRight: 48 }}>
+            <button
               type="button"
               disabled={busy || !selected.size}
-              onClick={() => setBatchFolderMenu((open) => !open)}
-              aria-haspopup="menu"
-              aria-expanded={batchFolderMenu}
-              aria-controls={batchFolderMenu ? 'batch-folder-menu' : undefined}
-              className="px-3 py-1.5 rounded-lg bg-background/15 hover:bg-background/25 disabled:opacity-40 font-medium inline-flex items-center gap-1"
+              onClick={() => runBatch('APPROVED')}
+              className={selectionBarStyles.actionButton}
+              aria-label={t('batchApprove')}
+              title={t('batchApprove')}
             >
-              <FolderInput className="w-3.5 h-3.5" />
-              {t('folderMoveTo')}
+              <CheckCircle2 size={16} aria-hidden="true" />
+              <span className={selectionBarStyles.actionText}>{t('batchApprove')}</span>
             </button>
-            <ReviewPopup
-              id="batch-folder-menu"
-              open={batchFolderMenu}
-              onOpenChange={setBatchFolderMenu}
-              anchor={batchFolderTriggerRef}
-              label={t('folderMoveTo')}
-              role="menu"
-              side="top"
-              align="start"
-              width={220}
-              returnFocus={batchBarRef}
+            <button
+              type="button"
+              disabled={busy || !selected.size}
+              onClick={() => runBatch('ARCHIVED')}
+              className={selectionBarStyles.actionButton}
+              aria-label={t('batchArchive')}
+              title={t('batchArchive')}
             >
-              <FolderPickList
-                options={folderOpts}
-                onSelect={(folderId) => { setBatchFolderMenu(false); moveProjects([...selected], folderId, true) }}
-              />
-            </ReviewPopup>
+              <Archive size={16} aria-hidden="true" />
+              <span className={selectionBarStyles.actionText}>{t('batchArchive')}</span>
+            </button>
+            {archivedSelected && (
+              <button
+                type="button"
+                disabled={busy || !selected.size}
+                onClick={() => runBatch('IN_REVIEW')}
+                className={selectionBarStyles.actionButton}
+                aria-label={t('menuRestore')}
+                title={t('menuRestore')}
+              >
+                <ArchiveRestore size={16} aria-hidden="true" />
+                <span className={selectionBarStyles.actionText}>{t('menuRestore')}</span>
+              </button>
+            )}
+            <div className={selectionBarStyles.menuWrap} data-batch-menu>
+              <button
+                ref={batchFolderTriggerRef}
+                type="button"
+                disabled={busy || !selected.size}
+                onClick={() => setBatchFolderMenu((open) => !open)}
+                aria-haspopup="menu"
+                aria-expanded={batchFolderMenu}
+                aria-controls={batchFolderMenu ? 'batch-folder-menu' : undefined}
+                aria-label={t('folderMoveTo')}
+                title={t('folderMoveTo')}
+                className={selectionBarStyles.actionButton}
+              >
+                <SelectionIconFolder />
+                <span className={selectionBarStyles.actionText}>{t('folderMoveTo')}</span>
+              </button>
+              <ReviewPopup
+                id="batch-folder-menu"
+                open={batchFolderMenu && batchMode}
+                onOpenChange={setBatchFolderMenu}
+                anchor={batchFolderTriggerRef}
+                label={t('folderMoveTo')}
+                role="menu"
+                side="top"
+                align="end"
+                width={220}
+                returnFocus={batchBarRef}
+              >
+                <FolderPickList
+                  options={folderOpts}
+                  onSelect={(folderId) => { setBatchFolderMenu(false); moveProjects([...selected], folderId, true) }}
+                />
+              </ReviewPopup>
+            </div>
+            <button
+              type="button"
+              onClick={selectAllActive}
+              disabled={busy || (active.length > 0 && selected.size === active.length)}
+              className={selectionBarStyles.actionButton}
+              aria-label={t('selectAllProjects')}
+              title={t('selectAllProjects')}
+            >
+              <Check size={16} aria-hidden="true" />
+              <span className={selectionBarStyles.actionText}>{t('selectAllProjects')}</span>
+            </button>
           </div>
-          <span className="w-px h-4 bg-background/30" aria-hidden />
-          <button type="button" onClick={selectAllActive} className="px-3 py-1.5 rounded-lg text-background/70 hover:text-background">{t('selectAllProjects')}</button>
         </div>
       )}
+
+      {batchMode && <div aria-hidden="true" className="h-12" />}
 
       {emptyGridMenuPoint && (
         <OverlayMenu
