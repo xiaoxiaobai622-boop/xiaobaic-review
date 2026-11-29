@@ -1,0 +1,129 @@
+.tooltip {
+  background: #fff;
+  border: 1px solid #c9cbde;
+  border-radius: 8px;
+  box-shadow:
+    0px 0.57px 1.38px 0px #0b0d170a,
+    0px 2.69px 5.41px 0px #0b0d170d,
+    0px 7px 17px 0px #0b0d1717;
+  color: #181b29;
+  display: inline-block;
+  max-width: 296px;
+  opacity: 1;
+  overflow-wrap: anywhere;
+  padding: 8px 12px;
+  position: fixed;
+  text-align: center;
+  transform: scale(1);
+  transition-duration: 0.2s;
+  transition-property: opacity, transform;
+  transition-timing-function: cubic-bezier(0.2, 0.4, 0.1, 1);
+  visibility: visible;
+  width: max-content;
+  z-index: 1700;
+}
+
+.tooltip:not([data-position]) {
+  transform: scale(1);
+  visibility: hidden;
+}
+
+.tooltip[data-entering] {
+  opacity: 0;
+  transform: scale(0.9);
+  visibility: visible;
+}
+
+.tooltip[data-exiting] {
+  opacity: 0;
+  transform: scale(1);
+  transition-duration: 0.1s;
+}
+
+.tooltip[data-position='top'] {
+  transform-origin: 50% 100%;
+}
+
+.tooltip[data-position='bottom'] {
+  transform-origin: 50% 0;
+}
+
+.content {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+}
+
+.textContent {
+  flex: auto;
+  min-width: 0;
+}
+
+.tooltipTitle {
+  color: #181b29;
+  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, "Helvetica Neue", ui-sans-serif;
+  font-size: 12px;
+  font-weight: 420;
+  line-height: 16px;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.arrow {
+  bottom: -7px;
+  display: block;
+  height: 7px;
+  left: var(--arrow-left, 50%);
+  position: absolute;
+  transform: translateX(-50%);
+  width: 27px;
+}
+
+.tooltip[data-position='bottom'] .arrow {
+  bottom: auto;
+  top: -7px;
+  transform: translateX(-50%) rotate(180deg);
+}
+
+.arrowBorder {
+  fill: #c9cbde;
+}
+
+.arrowFill {
+  fill: #fff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tooltip {
+    transition: none;
+  }
+
+  .tooltip[data-entering],
+  .tooltip[data-exiting] {
+    transform: none;
+  }
+}
+
+:global(.dark) .tooltip {
+  background: #0b0d17;
+  border-color: #32374c;
+  box-shadow:
+    0px 1px 16px 0px #0000001f,
+    0px 8px 12px 0px #00000029,
+    0px 4px 8px 0px #0003;
+  color: #fff;
+}
+
+:global(.dark) .tooltipTitle {
+  color: #fff;
+}
+
+:global(.dark) .arrowBorder {
+  fill: #32374c;
+}
+
+:global(.dark) .arrowFill {
+  fill: #0b0d17;
+}

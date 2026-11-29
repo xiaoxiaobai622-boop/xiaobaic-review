@@ -31,6 +31,7 @@ import { getLatestVideo } from '@/lib/video-comment-counts'
 import VideoReviewStatusBadge from './VideoReviewStatusBadge'
 import { VideoReviewStatusControl } from './VideoReviewStatusSelect'
 import ProjectGroupHeader from '@/components/projects/ProjectGroupHeader'
+import FrameioMetaTooltip from '@/components/projects/FrameioMetaTooltip'
 import selectionBarStyles from './projects/VideoSelectionBar.module.css'
 import {
   SelectionIconDownload,
@@ -1500,6 +1501,7 @@ export default function AdminVideoManager({
         const feedbackCount = comments.filter(comment => comment.videoId === latestVideo.id).length
         const uploadTimeLabel = formatVideoUploadTime(latestVideo.createdAt, latestVideo.updatedAt, latestVideo.created_at, latestVideo.uploadedAt)
         const uploaderName = displayLatestVideo.uploadedByName || latestVideo.uploadedByName || ''
+        const uploadMetaText = `${uploaderName ? `${uploaderName}  •  ` : ''}${t('uploadedAt', { date: uploadTimeLabel })}`
         const isGridCard = viewMode === 'grid' && !isExpanded
         const titleClass = cn(
           'min-w-0',
@@ -1888,10 +1890,9 @@ export default function AdminVideoManager({
                   {showCardInfo && editingGroupName !== groupName && (
                     isGridCard ? (
                       <div className={videoGridStyles.metaRow}>
-                        <span className={videoGridStyles.meta} title={`${uploaderName ? `${uploaderName}  •  ` : ''}${t('uploadedAt', { date: uploadTimeLabel })}`}>
-                          {uploaderName ? `${uploaderName}  •  ` : ''}
-                          {t('uploadedAt', { date: uploadTimeLabel })}
-                        </span>
+                        <FrameioMetaTooltip title={uploadMetaText} className={videoGridStyles.meta}>
+                          {uploadMetaText}
+                        </FrameioMetaTooltip>
                       </div>
                     ) : (
                       <p className={cn('mt-1 flex w-full min-w-0 items-center gap-2 text-muted-foreground', 'gap-4 text-sm')}>
