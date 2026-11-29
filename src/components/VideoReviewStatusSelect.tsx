@@ -2,19 +2,14 @@
 
 import { appAlert, appConfirm } from '@/components/AppDialogProvider'
 
-import { useEffect, useState } from 'react'
-import { LoaderCircle } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Check, ChevronDown, LoaderCircle } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { apiFetch } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectSeparator,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import ReviewPopup from '@/components/ReviewPopup'
+import { SharedHover } from '@/components/ui/SharedHover'
+import popupStyles from '@/components/review-popup.module.css'
 import {
   getEffectiveVideoReviewStatus,
   VIDEO_REVIEW_STATUS_OPTIONS,
@@ -22,9 +17,6 @@ import {
 } from '@/lib/video-review-status'
 
 export type { VideoReviewStatus } from '@/lib/video-review-status'
-
-const EMPTY_STATUS = 'NONE'
-const MIXED_STATUS = 'MIXED'
 
 interface VideoReviewStatusControlProps {
   value: VideoReviewStatus | null
@@ -48,6 +40,10 @@ export function VideoReviewStatusControl({
   className,
 }: VideoReviewStatusControlProps) {
   const t = useTranslations('videos')
+  const [open, setOpen] = useState(false)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuId = useId()
+  const isDisabled = disabled || loading
   const currentOption = VIDEO_REVIEW_STATUS_OPTIONS.find(option => option.value === value)
   const triggerLabel = !currentOption && hideEmptyLabel ? null : (
     <span className="flex min-w-0 items-center gap-2">
@@ -67,48 +63,104 @@ export function VideoReviewStatusControl({
   )
 
   return (
-    <Select
-      value={indeterminate ? MIXED_STATUS : value || undefined}
-      onValueChange={nextValue => onValueChange(nextValue === EMPTY_STATUS ? null : nextValue as VideoReviewStatus)}
-      disabled={disabled || loading}
-    >
-      <SelectTrigger
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
         data-tutorial="approve-btn"
+        data-review-popup-trigger
+        disabled={isDisabled}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
         aria-label={t('setReviewStatus')}
         title={loading ? t('updatingReviewStatus') : t('setReviewStatus')}
+        onClick={() => {
+          if (isDisabled) return
+          setOpen(current => !current)
+        }}
         className={
           overlay
             ? cn('absolute inset-0 z-[1] h-full w-full cursor-pointer rounded-[6px] border-0 bg-transparent p-0 opacity-0 focus:outline-none', className)
             : cn(
-                'relative h-[28px] w-auto min-w-[132px] shrink-0 justify-center gap-2 border-0 bg-muted px-10 py-0 text-xs font-medium text-foreground shadow-none transition-colors hover:bg-accent focus:outline-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0 [&>svg]:absolute [&>svg]:right-2.5 [&>svg]:top-1/2 [&>svg]:-translate-y-1/2 sm:min-w-[132px] sm:rounded-[8px] sm:gap-2 sm:px-10 sm:text-[13px]',
+                'relative inline-flex h-[28px] w-auto min-w-[132px] shrink-0 items-center justify-center gap-2 rounded-[6px] border-0 bg-muted px-8 text-xs font-medium text-foreground shadow-none transition-colors hover:bg-foreground/[0.08] dark:hover:bg-foreground/[0.14] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 sm:rounded-[8px] sm:text-[13px]',
+                open && 'bg-foreground/[0.08] dark:bg-foreground/[0.14]',
                 className
               )
         }
       >
-        <SelectValue placeholder={triggerLabel}>
-          {triggerLabel}
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent align="start" className="min-w-[184px]">
-        {VIDEO_REVIEW_STATUS_OPTIONS.map(option => (
-          <SelectItem key={option.value} value={option.value} className="py-2 pl-11 pr-3">
-            <span
-              aria-hidden="true"
-              className="absolute left-7 h-2.5 w-2.5 rounded-full"
-              style={{ backgroundColor: option.dotColor }}
-            />
-            <span>{t(option.labelKey)}</span>
-          </SelectItem>
-        ))}
-        <SelectSeparator />
-        <SelectItem value={EMPTY_STATUS} className="py-2 pl-8 pr-3 text-muted-foreground">
-          <span className="flex items-center gap-2.5">
-            <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full border-2 border-muted-foreground/45" />
-            <span>{t('removeReviewStatus')}</span>
-          </span>
-        </SelectItem>
-      </SelectContent>
-    </Select>
+        {triggerLabel}
+        {!overlay && (
+          <ChevronDown
+            aria-hidden="true"
+            className={cn(
+              'pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 opacity-60 transition-transform duration-150',
+              open && 'rotate-180'
+            )}
+          />
+        )}
+      </button>
+      <ReviewPopup
+        id={menuId}
+        open={open && !isDisabled}
+        onOpenChange={setOpen}
+        anchor={triggerRef}
+        label={t('setReviewStatus')}
+        role="menu"
+        side="bottom"
+        align="start"
+        width={196}
+      >
+        <SharedHover radius={4} graceMs={80}>
+          {VIDEO_REVIEW_STATUS_OPTIONS.map(option => {
+            const checked = !indeterminate && value === option.value
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="menuitemradio"
+                aria-checked={checked}
+                data-hover-item=""
+                onClick={() => {
+                  setOpen(false)
+                  if (indeterminate || value !== option.value) {
+                    onValueChange(option.value)
+                  }
+                }}
+                className={popupStyles.item}
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: option.dotColor }}
+                />
+                <span className="min-w-0 flex-1 truncate">{t(option.labelKey)}</span>
+                {checked && <Check className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />}
+              </button>
+            )
+          })}
+          <div className="my-1 border-t border-border/60" />
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={!indeterminate && value === null}
+            disabled={!indeterminate && value === null}
+            data-hover-item={!indeterminate && value === null ? undefined : ''}
+            onClick={() => {
+              setOpen(false)
+              onValueChange(null)
+            }}
+            className={cn(
+              popupStyles.item,
+              'text-muted-foreground disabled:cursor-not-allowed disabled:opacity-45'
+            )}
+          >
+            <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full border-2 border-muted-foreground/45" />
+            <span className="min-w-0 flex-1 truncate">{t('removeReviewStatus')}</span>
+          </button>
+        </SharedHover>
+      </ReviewPopup>
+    </>
   )
 }
 

@@ -8,6 +8,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { apiFetch, apiPost } from '@/lib/api-client'
 import { getActiveTeamId, setActiveTeamId } from '@/lib/team-store'
 import { useAuth } from '@/components/AuthProvider'
+import motion from '@/components/ui/surface-motion.module.css'
+import { usePresence } from '@/hooks/usePresence'
+import { cn } from '@/lib/utils'
 
 type TeamItem = {
   role: 'OWNER' | 'ADMIN' | 'MEMBER'
@@ -49,6 +52,7 @@ function formatTeamExpiry(team: TeamItem['team']) {
 export default function TeamSwitcher({ compact = false }: { compact?: boolean } = {}) {
   const { user } = useAuth()
   const [open, setOpen] = useState(false)
+  const menuPresence = usePresence(open, 135)
   const [teams, setTeams] = useState<TeamItem[]>([])
   const [invitations, setInvitations] = useState<InviteItem[]>([])
   const [createOpen, setCreateOpen] = useState(false)
@@ -162,10 +166,20 @@ export default function TeamSwitcher({ compact = false }: { compact?: boolean } 
         {!compact && <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
       </button>
 
-      {open && (
-        <div className={compact
-          ? 'absolute left-full top-0 z-50 ml-2 w-72 overflow-hidden rounded-lg border border-border bg-card shadow-elevation-lg animate-in fade-in-0 zoom-in-95 duration-150'
-          : 'absolute left-0 top-full z-50 mt-1 w-72 overflow-hidden rounded-lg border border-border bg-card shadow-elevation-lg animate-in fade-in-0 zoom-in-95 duration-150'}>
+      {menuPresence.mounted && (
+        <div
+          data-state={menuPresence.state}
+          data-side={compact ? 'right' : 'bottom'}
+          aria-hidden={!open || undefined}
+          inert={!open || undefined}
+          className={cn(
+            motion.surface,
+            motion.anchored,
+            compact
+              ? 'absolute left-full top-0 z-50 ml-2 w-72 origin-top-left overflow-hidden rounded-lg border border-border bg-card shadow-elevation-lg'
+              : 'absolute left-0 top-full z-50 mt-1 w-72 origin-top-left overflow-hidden rounded-lg border border-border bg-card shadow-elevation-lg',
+          )}
+        >
           <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
             <Building2 className="h-4 w-4 text-primary" />
             <div className="min-w-0 flex-1">

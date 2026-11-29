@@ -10,6 +10,7 @@ import { WechatMiniQrLogin } from '@/components/WechatMiniQrLogin'
 import ThemeToggle from '@/components/ThemeToggle'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { SharedHover } from '@/components/ui/SharedHover'
 import { Label } from '@/components/ui/label'
 import { PasswordInput } from '@/components/ui/password-input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -563,18 +564,20 @@ function ProfileContent() {
       <div className="flex flex-1 items-stretch gap-[2px]">
         <aside className="hidden w-60 shrink-0 lg:block lg:rounded-[8px] lg:bg-popover">
           <nav aria-label={t('navigationLabel')} className="sticky top-14 px-4 py-6">
-            <p className="mb-1 px-2 text-xs font-medium text-muted-foreground">{t('groupPersonal')}</p>
-            <a href="#profile-title" className="flex items-center gap-2.5 rounded-md bg-primary/10 px-2 py-2 text-sm font-medium text-primary">
-              <UserRound className="h-4 w-4" />{t('sectionProfile')}
-            </a>
-            <p className="mb-1 mt-6 px-2 text-xs font-medium text-muted-foreground">{t('groupAccount')}</p>
-            <a href="#wechat-title" className="flex items-center gap-2.5 rounded-md px-2 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-              <Link2 className="h-4 w-4" />{t('sectionConnections')}
-            </a>
-            <p className="mb-1 mt-6 px-2 text-xs font-medium text-muted-foreground">{t('groupSecurity')}</p>
-            <a href="#password-title" className="flex items-center gap-2.5 rounded-md px-2 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-              <KeyRound className="h-4 w-4" />{t('sectionSecurity')}
-            </a>
+            <SharedHover radius={6} graceMs={90}>
+              <p className="mb-1 px-2 text-xs font-medium text-muted-foreground">{t('groupPersonal')}</p>
+              <a href="#profile-title" data-hover-item="" data-hover-active="true" className="flex items-center gap-2.5 rounded-md bg-primary/10 px-2 py-2 text-sm font-medium text-primary">
+                <UserRound className="h-4 w-4" />{t('sectionProfile')}
+              </a>
+              <p className="mb-1 mt-6 px-2 text-xs font-medium text-muted-foreground">{t('groupAccount')}</p>
+              <a href="#wechat-title" data-hover-item="" className="flex items-center gap-2.5 rounded-md px-2 py-2 text-sm text-muted-foreground transition-colors hover:bg-transparent hover:text-foreground">
+                <Link2 className="h-4 w-4" />{t('sectionConnections')}
+              </a>
+              <p className="mb-1 mt-6 px-2 text-xs font-medium text-muted-foreground">{t('groupSecurity')}</p>
+              <a href="#password-title" data-hover-item="" className="flex items-center gap-2.5 rounded-md px-2 py-2 text-sm text-muted-foreground transition-colors hover:bg-transparent hover:text-foreground">
+                <KeyRound className="h-4 w-4" />{t('sectionSecurity')}
+              </a>
+            </SharedHover>
           </nav>
         </aside>
 

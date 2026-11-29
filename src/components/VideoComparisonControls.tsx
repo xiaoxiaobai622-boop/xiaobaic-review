@@ -8,6 +8,8 @@ import { formatTimeDisplay } from '@/lib/time-format'
 import { useTimeFormat } from '@/hooks/useTimeFormat'
 import { InitialsAvatar } from './InitialsAvatar'
 import { sanitizeCommentHtml } from '@/lib/security/html-sanitization'
+import motion from '@/components/ui/surface-motion.module.css'
+import { useRetainedValue } from '@/hooks/usePresence'
 
 const SPEED_STEPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2]
 
@@ -90,9 +92,10 @@ export default function VideoComparisonControls({
     return [...groups.values()].sort((a, b) => a.time - b.time)
   }, [comments, videoDuration, videoFps])
   const activeCommentGroup = commentGroups.find(group => group.key === activeCommentGroupKey) || null
+  const retainedCommentGroup = useRetainedValue(activeCommentGroup, 140)
   const safeCommentHtml = useMemo(
-    () => new Map((activeCommentGroup?.comments ?? []).map((comment) => [comment.id, sanitizeCommentHtml(comment.content)])),
-    [activeCommentGroup],
+    () => new Map((retainedCommentGroup.value?.comments ?? []).map((comment) => [comment.id, sanitizeCommentHtml(comment.content)])),
+    [retainedCommentGroup.value],
   )
 
   useEffect(() => {
@@ -178,9 +181,13 @@ export default function VideoComparisonControls({
     <div className="relative rounded-lg border border-border/70 bg-muted/90 p-2 shadow-sm sm:p-3">
       {/* Timeline */}
       <div className="mb-2 sm:mb-3 px-1">
-        {activeCommentGroup && (
+        {retainedCommentGroup.value && (
           <div
-            className="absolute bottom-[7.25rem] left-1/2 z-40 w-[min(30rem,calc(100vw-2rem))] -translate-x-1/2 rounded-md border border-border bg-popover p-3 text-popover-foreground shadow-xl"
+            data-state={retainedCommentGroup.state}
+            data-side="top"
+            aria-hidden={!activeCommentGroup || undefined}
+            inert={!activeCommentGroup || undefined}
+            className={`${motion.surface} ${motion.anchored} absolute bottom-[7.25rem] left-1/2 z-40 w-[min(30rem,calc(100vw-2rem))] -translate-x-1/2 origin-bottom rounded-md border border-border bg-popover p-3 text-popover-foreground shadow-xl`}
             role="dialog"
             aria-label={t('timelineComments')}
             onClick={(event) => event.stopPropagation()}
@@ -189,11 +196,11 @@ export default function VideoComparisonControls({
               <div className="flex min-w-0 items-center gap-2">
                 <MessageSquare className="h-4 w-4 shrink-0 text-primary" />
                 <span className="truncate text-sm font-semibold">{t('timelineComments')}</span>
-                <span className="text-xs tabular-nums text-muted-foreground">{activeCommentGroup.comments.length}</span>
+                <span className="text-xs tabular-nums text-muted-foreground">{retainedCommentGroup.value.comments.length}</span>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                  {formatTimeDisplay(activeCommentGroup.time, videoFps, videoDuration, format)}
+                  {formatTimeDisplay(retainedCommentGroup.value.time, videoFps, videoDuration, format)}
                 </span>
                 <button
                   type="button"
@@ -206,7 +213,7 @@ export default function VideoComparisonControls({
               </div>
             </div>
             <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
-              {activeCommentGroup.comments.map((comment) => (
+              {retainedCommentGroup.value.comments.map((comment) => (
                 <div key={comment.id} className="rounded-md bg-muted/60 px-3 py-2.5">
                   <div className="mb-1.5 flex min-w-0 items-center gap-2 text-xs">
                     <InitialsAvatar

@@ -15,6 +15,8 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import motion from "@/components/ui/surface-motion.module.css"
+import { useRetainedValue } from "@/hooks/usePresence"
 import { cn } from "@/lib/utils"
 
 type DialogKind = "alert" | "confirm" | "prompt"
@@ -166,13 +168,18 @@ function Notice({ notice }: { notice: NoticeItem }) {
   return (
     <div
       role="status"
+      data-state="open"
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
       onFocusCapture={() => setFocused(true)}
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false)
       }}
-      className="pointer-events-auto flex items-start gap-3 rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-elevation-lg"
+      className={cn(
+        motion.surface,
+        motion.floatingCard,
+        "pointer-events-auto flex items-start gap-3 rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-elevation-lg"
+      )}
     >
       <div
         className={cn(
@@ -210,6 +217,8 @@ export function AppDialogProvider({ children }: { children: React.ReactNode }) {
   // Radix 的模态窗关掉时把焦点交还给 Dialog.Trigger，而这一枚窗是队列控的、没有 Trigger 那枚子节点：
   // 它照样 preventDefault 自己那步还原，于是一整串确认走完焦点掉回 <body>。开窗那一刻记下调用者，关窗自己接住。
   const openerRef = useRef<HTMLElement | null>(null)
+  const retainedRequest = useRetainedValue(request, 150)
+  const activeRequest = retainedRequest.value
   const [noticeItems, setNoticeItems] = useState<NoticeItem[]>([])
 
   useEffect(() => {
@@ -262,24 +271,24 @@ export function AppDialogProvider({ children }: { children: React.ReactNode }) {
     finish(inputValue)
   }
 
-  const tone = request ? inferTone(request) : "info"
+  const tone = activeRequest ? inferTone(activeRequest) : "info"
 
   let Icon = Info
-  if (request?.kind === "prompt") {
+  if (activeRequest?.kind === "prompt") {
     Icon = MessageSquareText
   } else if (tone === "success") {
     Icon = CheckCircle2
   } else if (tone === "error" || tone === "destructive") {
     Icon = AlertCircle
-  } else if (request?.kind === "confirm") {
+  } else if (activeRequest?.kind === "confirm") {
     Icon = CircleHelp
   }
 
-  let title = request?.title
+  let title = activeRequest?.title
   if (!title) {
-    if (request?.kind === "prompt") {
+    if (activeRequest?.kind === "prompt") {
       title = t("inputTitle")
-    } else if (request?.kind === "confirm") {
+    } else if (activeRequest?.kind === "confirm") {
       title = t("confirmationTitle")
     } else if (tone === "error") {
       title = t("error")
@@ -291,13 +300,13 @@ export function AppDialogProvider({ children }: { children: React.ReactNode }) {
   return (
     <>
       {children}
-      <Dialog open={Boolean(request)} onOpenChange={(open) => !open && cancel()}>
+      <Dialog open={retainedRequest.open} onOpenChange={(open) => !open && cancel()}>
         <DialogContent
           hideClose
           className="w-[calc(100%-2rem)] max-w-[440px] gap-0 overflow-hidden rounded-2xl border-border/80 bg-card !p-0 shadow-[0_18px_45px_-18px_hsl(var(--foreground)/0.35)] sm:!p-0"
           onOpenAutoFocus={(event) => {
             openerRef.current = document.activeElement as HTMLElement | null
-            if (request?.kind === "prompt") {
+            if (activeRequest?.kind === "prompt") {
               event.preventDefault()
               window.setTimeout(() => inputRef.current?.focus(), 0)
             }
@@ -307,7 +316,7 @@ export function AppDialogProvider({ children }: { children: React.ReactNode }) {
             openerRef.current?.focus()
           }}
         >
-          <form noValidate onSubmit={request?.kind === "prompt" ? submitPrompt : (event) => event.preventDefault()}>
+          <form noValidate onSubmit={activeRequest?.kind === "prompt" ? submitPrompt : (event) => event.preventDefault()}>
             <div className="flex items-start gap-3 px-5 pb-4 pt-5 sm:px-6 sm:pt-6">
               <div
                 className={cn(
@@ -324,16 +333,16 @@ export function AppDialogProvider({ children }: { children: React.ReactNode }) {
               <DialogHeader className="min-w-0 flex-1 space-y-1.5 pr-1 text-left">
                 <DialogTitle className="text-lg font-semibold leading-6">{title}</DialogTitle>
                 <DialogDescription className="whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">
-                  {request?.message}
+                  {activeRequest?.message}
                 </DialogDescription>
               </DialogHeader>
             </div>
 
-            {request?.kind === "prompt" && (
+            {activeRequest?.kind === "prompt" && (
               <div className="px-5 pb-5 sm:px-6">
-                {request.inputLabel && (
+                {activeRequest.inputLabel && (
                   <Label htmlFor="app-dialog-input" className="mb-2 block text-sm font-medium">
-                    {request.inputLabel}
+                    {activeRequest.inputLabel}
                   </Label>
                 )}
                 <Input
@@ -344,9 +353,9 @@ export function AppDialogProvider({ children }: { children: React.ReactNode }) {
                     setInputValue(event.target.value)
                     if (inputError) setInputError("")
                   }}
-                  placeholder={request.placeholder}
-                  aria-required={request.required}
-                  maxLength={request.maxLength}
+                  placeholder={activeRequest.placeholder}
+                  aria-required={activeRequest.required}
+                  maxLength={activeRequest.maxLength}
                   aria-invalid={Boolean(inputError)}
                   aria-describedby={inputError ? "app-dialog-input-error" : undefined}
                   className={cn("h-11 rounded-full bg-muted/45 px-4 text-base sm:text-sm", inputError && "border-destructive focus-visible:ring-destructive")}
@@ -361,16 +370,16 @@ export function AppDialogProvider({ children }: { children: React.ReactNode }) {
 
             <DialogFooter className="!flex !flex-col !items-stretch !justify-start gap-2 border-t border-border/70 bg-muted/35 px-5 py-3 sm:!flex-col sm:!items-stretch sm:!justify-start sm:px-6">
               <Button
-                type={request?.kind === "prompt" ? "submit" : "button"}
+                type={activeRequest?.kind === "prompt" ? "submit" : "button"}
                 variant={tone === "destructive" || tone === "error" ? "destructive" : "default"}
-                onClick={request?.kind === "prompt" ? undefined : () => finish(request?.kind === "confirm" ? true : undefined)}
+                onClick={activeRequest?.kind === "prompt" ? undefined : () => finish(activeRequest?.kind === "confirm" ? true : undefined)}
                 className="order-1 h-10 w-full rounded-full"
               >
-                {request?.confirmLabel || (request?.kind === "alert" ? t("close") : t("confirm"))}
+                {activeRequest?.confirmLabel || (activeRequest?.kind === "alert" ? t("close") : t("confirm"))}
               </Button>
-              {request?.kind !== "alert" && (
+              {activeRequest?.kind !== "alert" && (
                 <Button type="button" variant="outline" onClick={cancel} className="order-2 h-10 w-full rounded-full bg-card">
-                  {request?.cancelLabel || t("cancel")}
+                  {activeRequest?.cancelLabel || t("cancel")}
                 </Button>
               )}
             </DialogFooter>

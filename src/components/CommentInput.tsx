@@ -12,8 +12,10 @@ import { InitialsAvatar } from '@/components/InitialsAvatar'
 import CommentAttachmentButton, { type CommentAttachmentHandle } from './CommentAttachmentButton'
 import EmojiPicker from './EmojiPicker'
 import { cn } from '@/lib/utils'
+import motion from '@/components/ui/surface-motion.module.css'
 import type { DrawingTool } from '@/types/annotations'
 import ReviewPopup from './ReviewPopup'
+import { SharedHover } from './ui/SharedHover'
 import styles from './review-popup.module.css'
 
 interface CommentInputProps {
@@ -488,6 +490,7 @@ export default function CommentInput({
       type="button"
       role="menuitemradio"
       aria-checked={activeDrawingTool === tool}
+      data-hover-item={activeDrawingTool === tool ? undefined : ''}
       onClick={() => {
         setActiveDrawingTool(tool)
         onStartDrawing?.(tool)
@@ -495,7 +498,7 @@ export default function CommentInput({
       }}
       disabled={loading}
       className={cn(
-        'flex h-12 w-14 flex-col items-center justify-center gap-1 rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40',
+        'flex h-12 w-14 flex-col items-center justify-center gap-1 rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.08] [&[data-hover-item]]:hover:bg-transparent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40',
         activeDrawingTool === tool && 'bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground',
       )}
       title={label}
@@ -511,6 +514,7 @@ export default function CommentInput({
       ref={drawBtnRef}
       type="button"
       data-review-popup-trigger
+      data-hover-item={activeDrawingTool ? undefined : ''}
       aria-label="绘制批注"
       title="绘制批注"
       aria-haspopup="menu"
@@ -519,7 +523,7 @@ export default function CommentInput({
       onClick={() => setDrawOpen(open => !open)}
       disabled={loading}
       className={cn(
-        'inline-flex h-8 w-8 items-center justify-center rounded-lg bg-transparent text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40',
+        'inline-flex h-8 w-8 items-center justify-center rounded-lg bg-transparent text-muted-foreground transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40',
         activeDrawingTool && 'bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground',
       )}
     >
@@ -710,7 +714,13 @@ export default function CommentInput({
                 <div
                   role="listbox"
                   aria-label="提及成员"
-                  className="absolute bottom-full left-0 z-30 mb-1 w-64 overflow-hidden rounded-md border border-border bg-popover p-1 shadow-lg"
+                  data-state="open"
+                  data-side="top"
+                  className={cn(
+                    motion.surface,
+                    motion.anchored,
+                    'absolute bottom-full left-0 z-30 mb-1 w-64 origin-bottom-left overflow-hidden rounded-md border border-border bg-popover p-1 shadow-lg',
+                  )}
                 >
                   <p className="px-2 py-1 text-[11px] font-medium text-muted-foreground">提及成员</p>
                   {filteredMentionCandidates.length === 0 ? (
@@ -786,24 +796,27 @@ export default function CommentInput({
                       isWideComposer ? 'absolute left-1/2 top-0 -translate-x-1/2' : 'mr-auto',
                     )}
                   >
-                    {attachmentButton}
-                    {onVisibilityChange && !commentsDisabled && (
-                      <button
-                        ref={emojiBtnRef}
-                        type="button"
-                        onClick={toggleEmojiPicker}
-                        className={cn(styles.trigger, 'pointer-events-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground')}
-                        aria-label="添加表情符号"
-                        aria-expanded={emojiOpen}
-                        aria-haspopup="dialog"
-                        aria-controls={emojiOpen ? emojiId : undefined}
-                        data-review-popup-trigger
-                        title="添加表情符号"
-                      >
-                        <CommentEmojiIcon className="h-[24px] w-[24px]" />
-                      </button>
-                    )}
-                    {onStartDrawing && drawAnnotationTrigger}
+                    <SharedHover className="flex items-center gap-1.5" radius={8} graceMs={90}>
+                      {attachmentButton}
+                      {onVisibilityChange && !commentsDisabled && (
+                        <button
+                          ref={emojiBtnRef}
+                          type="button"
+                          data-hover-item=""
+                          onClick={toggleEmojiPicker}
+                          className={cn(styles.trigger, 'pointer-events-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent hover:text-foreground')}
+                          aria-label="添加表情符号"
+                          aria-expanded={emojiOpen}
+                          aria-haspopup="dialog"
+                          aria-controls={emojiOpen ? emojiId : undefined}
+                          data-review-popup-trigger
+                          title="添加表情符号"
+                        >
+                          <CommentEmojiIcon className="h-[24px] w-[24px]" />
+                        </button>
+                      )}
+                      {onStartDrawing && drawAnnotationTrigger}
+                    </SharedHover>
                     {sendInsideComposer && showTimecodePill && (
                       <div className={cn('shrink-0', isWideComposer && 'absolute left-full top-0 ml-2')}>
                         {renderTimecodePill(true)}
@@ -848,14 +861,15 @@ export default function CommentInput({
             </div>
             {isInlineReply ? (
               <div className="mt-2 flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
+                <SharedHover className="flex min-w-0 items-center gap-1.5 overflow-x-auto" radius={8} graceMs={90}>
                   {attachmentButton}
                   {!commentsDisabled && (
                     <button
                       ref={emojiBtnRef}
                       type="button"
+                      data-hover-item=""
                       onClick={toggleEmojiPicker}
-                      className={cn(styles.trigger, 'inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground')}
+                      className={cn(styles.trigger, 'inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent hover:text-foreground')}
                       aria-label="添加表情符号"
                       aria-expanded={emojiOpen}
                       aria-haspopup="dialog"
@@ -866,7 +880,7 @@ export default function CommentInput({
                       <CommentEmojiIcon className="h-[24px] w-[24px]" />
                     </button>
                   )}
-                </div>
+                </SharedHover>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <Button
                     type="button"
@@ -893,24 +907,27 @@ export default function CommentInput({
             ) : !sendInsideComposer ? (
             <div className="flex h-8 min-w-0 items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
-                {!sendInsideComposer && attachmentButton}
-                {!sendInsideComposer && onVisibilityChange && !commentsDisabled && (
-                  <button
-                    ref={emojiBtnRef}
-                    type="button"
-                    onClick={toggleEmojiPicker}
-                    className={cn(styles.trigger, 'inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground')}
-                    aria-label="添加表情符号"
-                    aria-expanded={emojiOpen}
-                    aria-haspopup="dialog"
-                    aria-controls={emojiOpen ? emojiId : undefined}
-                    data-review-popup-trigger
-                    title="添加表情符号"
-                  >
-                    <CommentEmojiIcon className="h-[24px] w-[24px]" />
-                  </button>
-                )}
-                {!sendInsideComposer && onStartDrawing && drawAnnotationTrigger}
+                <SharedHover className="flex items-center gap-1.5" radius={8} graceMs={90}>
+                  {!sendInsideComposer && attachmentButton}
+                  {!sendInsideComposer && onVisibilityChange && !commentsDisabled && (
+                    <button
+                      ref={emojiBtnRef}
+                      type="button"
+                      data-hover-item=""
+                      onClick={toggleEmojiPicker}
+                      className={cn(styles.trigger, 'inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent hover:text-foreground')}
+                      aria-label="添加表情符号"
+                      aria-expanded={emojiOpen}
+                      aria-haspopup="dialog"
+                      aria-controls={emojiOpen ? emojiId : undefined}
+                      data-review-popup-trigger
+                      title="添加表情符号"
+                    >
+                      <CommentEmojiIcon className="h-[24px] w-[24px]" />
+                    </button>
+                  )}
+                  {!sendInsideComposer && onStartDrawing && drawAnnotationTrigger}
+                </SharedHover>
                 {!sendInsideComposer && showTimecodePill && renderTimecodePill(false)}
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
@@ -951,7 +968,9 @@ export default function CommentInput({
 
             {!isInlineReply && onStartDrawing && (
               <ReviewPopup id={drawId} open={drawOpen} onOpenChange={setDrawOpen} anchor={drawBtnRef} label="绘制批注" role="menu" align="start" width={192}>
-                <div className="flex items-center gap-0.5">{drawingMenuItems}</div>
+                <SharedHover className="flex items-center gap-0.5" radius={6} graceMs={80}>
+                  {drawingMenuItems}
+                </SharedHover>
               </ReviewPopup>
             )}
             <ReviewPopup id={emojiId} open={emojiOpen} onOpenChange={setEmojiOpen} anchor={emojiBtnRef} returnFocus={textareaRef} label="选择表情符号" align="center" width={298}>
@@ -959,23 +978,25 @@ export default function CommentInput({
             </ReviewPopup>
             {!isInlineReply && (
               <ReviewPopup id={visId} open={visOpen} onOpenChange={setVisOpen} anchor={visBtnRef} label="批注可见范围" role="menu" align="end" width={268}>
-                {([
-                  ['PUBLIC', Globe, '公开评论', '所有成员及共享链接查看者均可见'],
-                  ['INTERNAL', Users, '内部评论', '仅限拥有权限的成员查看'],
-                ] as const).map(([value, Icon, label, description]) => (
-                  <button key={value} type="button" role="menuitemradio" aria-checked={visibility === value}
-                    onClick={() => { onVisibilityChange?.(value); setVisOpen(false) }}
-                    className={`${styles.item} ${styles.visibilityItem}`}>
-                    <Icon className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center justify-between gap-2 font-medium">
-                        {label}
-                        {visibility === value && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+                <SharedHover radius={4} graceMs={80}>
+                  {([
+                    ['PUBLIC', Globe, '公开评论', '所有成员及共享链接查看者均可见'],
+                    ['INTERNAL', Users, '内部评论', '仅限拥有权限的成员查看'],
+                  ] as const).map(([value, Icon, label, description]) => (
+                    <button key={value} type="button" role="menuitemradio" aria-checked={visibility === value} data-hover-item=""
+                      onClick={() => { onVisibilityChange?.(value); setVisOpen(false) }}
+                      className={`${styles.item} ${styles.visibilityItem}`}>
+                      <Icon className="mt-0.5 h-4 w-4 shrink-0" />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center justify-between gap-2 font-medium">
+                          {label}
+                          {visibility === value && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+                        </span>
+                        <span className={styles.description}>{description}</span>
                       </span>
-                      <span className={styles.description}>{description}</span>
-                    </span>
-                  </button>
-                ))}
+                    </button>
+                  ))}
+                </SharedHover>
               </ReviewPopup>
             )}
           </div>

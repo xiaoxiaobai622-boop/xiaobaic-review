@@ -171,7 +171,7 @@ export default function ThumbnailGrid({
                   key={name}
                   onClick={() => activateVideo(name)}
                   data-activating={activatingName === name || undefined}
-                  className="share-video-card w-full flex items-center gap-3 p-3 rounded-lg border border-border/70 bg-card shadow-elevation-md hover:border-primary/50 text-left"
+                  className="share-video-card w-full flex items-center gap-3 p-3 rounded-lg border border-border/70 bg-card shadow-elevation-md hover:border-[#c9cbde] dark:hover:border-foreground/20 hover:bg-foreground/[0.02] hover:shadow-elevation-lg text-left"
                 >
                   <div className="relative w-20 h-12 rounded-md overflow-hidden bg-black border border-border flex-shrink-0">
                     {thumbnailUrl ? (
@@ -233,8 +233,8 @@ export default function ThumbnailGrid({
                 className={cn(
                   'share-video-card group relative overflow-hidden rounded-md text-left',
                   'bg-card border border-border/70 shadow-elevation-md',
-                  'hover:border-primary/50',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background'
+                  'hover:-translate-y-0.5 hover:border-[#c9cbde] dark:hover:border-foreground/20 hover:shadow-elevation-lg',
+                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background'
                 )}
               >
                 {/* Thumbnail */}

@@ -312,9 +312,10 @@ const CommentAttachmentButton = forwardRef<CommentAttachmentHandle, CommentAttac
     <>
       <button
         type="button"
+        data-hover-item=""
         onClick={() => fileInputRef.current?.click()}
         disabled={disabled || uploading}
-        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
         title={uploading ? uploadingLabel : t('attachFiles')}
         aria-label={uploading ? uploadingLabel : t('attachFiles')}
         aria-busy={uploading}

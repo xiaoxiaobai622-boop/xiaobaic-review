@@ -1,6 +1,7 @@
 'use client'
 
 import OverlayMenu from '@/components/OverlayMenu'
+import { SharedHover } from '@/components/ui/SharedHover'
 import { appAlert, appConfirm } from '@/components/AppDialogProvider'
 
 import { useState, useRef, type ElementType, type ReactNode } from 'react'
@@ -278,7 +279,7 @@ export default function ProjectActions({ project, videos, onRefresh, bare = fals
               aria-haspopup="menu"
               aria-expanded={projectMenuOpen}
               onClick={() => setProjectMenuOpen((open) => !open)}
-              className="flex w-full min-w-0 items-center gap-[16px] rounded-[8px] text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex w-full min-w-0 items-center gap-[16px] rounded-[8px] text-left outline-none transition-colors hover:bg-foreground/[0.04] dark:hover:bg-foreground/[0.08] focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="relative h-[48px] w-[48px] shrink-0 overflow-hidden rounded-[8px]">
                 <span
@@ -334,6 +335,7 @@ export default function ProjectActions({ project, videos, onRefresh, bare = fals
                   items[next].focus()
                 }}
               >
+                <SharedHover radius={4} graceMs={80}>
                 {capabilities.canManageSettings && (<>
                 <MenuItem
                   icon={<FileText className="h-4 w-4 shrink-0" />}
@@ -356,6 +358,7 @@ export default function ProjectActions({ project, videos, onRefresh, bare = fals
                   label={t('projectMembers')}
                   onSelect={pickMembers}
                 />
+                </SharedHover>
               </OverlayMenu>
           </div>
         </ShellHeader>
@@ -399,9 +402,9 @@ export default function ProjectActions({ project, videos, onRefresh, bare = fals
               工作区导航同一套行：图标 2.5 描边、14px、hover 一层 accent/60，删除只染红不铺整块红。
               横向要拉回 -mx-3：上面那张卡的导航是「栏 p-2 + 行 px-3」，这张卡外面是「section px-2
               + 信息区 px-3」，不抵掉这层，整组会比导航右移 11.25px（只抵 px-2 的那个差是上一版）。 */}
-          <div data-project-actions className="-mx-3 flex flex-col gap-1">
+          <SharedHover data-project-actions className="-mx-3 flex flex-col gap-1" radius={6} graceMs={90}>
             {capabilities.canShare && (
-            <button type="button" onClick={onShareReview} className={ACTION_ROW}>
+            <button type="button" data-hover-item="" onClick={onShareReview} className={ACTION_ROW}>
               <Link2 className="h-4 w-4 shrink-0" strokeWidth={2.5} />
               {t('shareReviewLink')}
             </button>
@@ -411,6 +414,7 @@ export default function ProjectActions({ project, videos, onRefresh, bare = fals
             {capabilities.canShare && project.allowReverseShare && (
               <button
                 type="button"
+                data-hover-item=""
                 data-tutorial="copy-collect-link"
                 disabled={collectLinkBusy}
                 onClick={() => void handleCopyCollectLink()}
@@ -424,6 +428,8 @@ export default function ProjectActions({ project, videos, onRefresh, bare = fals
             {capabilities.canShare && shares && (
               <button
                 type="button"
+                data-hover-item=""
+                data-hover-active={shares.active ? 'true' : undefined}
                 onClick={shares.onOpen}
                 aria-current={shares.active ? 'page' : undefined}
                 className={`${ACTION_ROW} ${shares.active ? 'bg-accent font-semibold text-foreground' : ''}`}
@@ -437,7 +443,7 @@ export default function ProjectActions({ project, videos, onRefresh, bare = fals
             )}
 
             {capabilities.canViewStats && (
-            <button type="button" onClick={() => router.push(`/studio/projects/${project.id}/analytics`)} className={ACTION_ROW}>
+            <button type="button" data-hover-item="" onClick={() => router.push(`/studio/projects/${project.id}/analytics`)} className={ACTION_ROW}>
               <BarChart3 className="h-4 w-4 shrink-0" strokeWidth={2.5} />
               {t('viewAnalytics')}
             </button>
@@ -448,6 +454,7 @@ export default function ProjectActions({ project, videos, onRefresh, bare = fals
               <FeishuPushButton
                 projectId={project.id}
                 variant="ghost"
+                dataHoverItem
                 className={`${ACTION_ROW} justify-start`}
                 size="default"
               />
@@ -457,6 +464,7 @@ export default function ProjectActions({ project, videos, onRefresh, bare = fals
             {capabilities.canApprove && project.status !== 'ARCHIVED' && (
               <button
                 type="button"
+                data-hover-item=""
                 onClick={handleToggleApproval}
                 disabled={isTogglingApproval || (project.status !== 'APPROVED' && !canApproveProject)}
                 title={
@@ -478,6 +486,7 @@ export default function ProjectActions({ project, videos, onRefresh, bare = fals
             {canArchiveProject && (
             <button
               type="button"
+              data-hover-item=""
               onClick={handleToggleArchive}
               disabled={isArchiving}
               className={ACTION_ROW}
@@ -504,7 +513,7 @@ export default function ProjectActions({ project, videos, onRefresh, bare = fals
               {isDeleting ? tc('deleting') : t('deleteProject')}
             </button>
             </>)}
-          </div>
+          </SharedHover>
         </ShellContent>
       </Shell>
 
@@ -521,7 +530,7 @@ export default function ProjectActions({ project, videos, onRefresh, bare = fals
 }
 
 /** 侧栏下半区那组操作行：和上半区工作区导航同一套（图标 2.5、14px、hover 一层 accent/60）。 */
-const ACTION_ROW = 'flex h-auto w-full min-w-0 items-center gap-2 rounded-md px-3 py-2 text-left text-[14px] font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-muted-foreground'
+const ACTION_ROW = 'flex h-auto w-full min-w-0 items-center gap-2 rounded-md px-3 py-2 text-left text-[14px] font-medium text-muted-foreground outline-none transition-colors hover:bg-transparent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-muted-foreground'
 const ACTION_ROW_DESTRUCTIVE = 'flex h-auto w-full min-w-0 items-center gap-2 rounded-md px-3 py-2 text-left text-[14px] font-medium text-destructive outline-none transition-colors hover:bg-destructive/10 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50'
 
 /** 项目菜单的一行。字号与内边距用 px 字面量：紧凑档的控件阶梯会把 text-sm/py-* 压平。 */
@@ -535,8 +544,9 @@ function MenuItem({ icon, label, onSelect }: {
     <button
       type="button"
       role="menuitem"
+      data-hover-item=""
       onClick={onSelect}
-      className="flex w-full items-center gap-3 rounded-[4px] px-3 py-2 text-left text-[14px] text-foreground outline-none transition-colors hover:bg-accent focus-visible:bg-accent [&_svg]:size-6 [&_svg]:shrink-0 [&_svg]:stroke-[1.5]"
+      className="flex w-full items-center gap-3 rounded-[4px] px-3 py-2 text-left text-[14px] text-foreground outline-none transition-colors hover:bg-transparent focus-visible:bg-accent [&_svg]:size-6 [&_svg]:shrink-0 [&_svg]:stroke-[1.5]"
     >
       {icon}
       <span className="min-w-0 truncate">{label}</span>

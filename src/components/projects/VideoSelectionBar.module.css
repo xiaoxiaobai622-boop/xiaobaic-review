@@ -26,6 +26,22 @@
   }
 }
 
+@keyframes bar-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+
+.bar[data-state='closed'] {
+  animation: bar-out 140ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  pointer-events: none;
+}
+
 @keyframes icon-in {
   from {
     transform: translateX(-8px);
@@ -55,8 +71,22 @@
   }
 }
 
+@keyframes menu-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.97);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .bar {
+  .bar,
+  .bar[data-state='closed'],
+  .menu,
+  .menu[data-state='closed'] {
     animation: none;
   }
 
@@ -248,6 +278,11 @@
   z-index: 1600;
 }
 
+.menu[data-state='closed'] {
+  animation: menu-out 110ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  pointer-events: none;
+}
+
 .menuItem {
   align-items: center;
   background: transparent;
@@ -268,6 +303,10 @@
 .menuItem:hover,
 .menuItem:focus-visible {
   background: #f2f3f6;
+}
+
+:global([data-shared-hover-root]) .menuItem[data-hover-item]:hover {
+  background: transparent;
 }
 
 .menuItem:disabled {
@@ -389,6 +428,10 @@
 :global(.dark) .menuItem:hover,
 :global(.dark) .menuItem:focus-visible {
   background: hsl(var(--accent));
+}
+
+:global(.dark) :global([data-shared-hover-root]) .menuItem[data-hover-item]:hover {
+  background: transparent;
 }
 
 :global(.dark) .menuItem:disabled {

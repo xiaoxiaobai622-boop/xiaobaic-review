@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Copy, ExternalLink, FolderUp, History, Link2, Loader2, Settings2, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { SharedHover } from '@/components/ui/SharedHover'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Switch } from '@/components/ui/switch'
 import { appAlert, appConfirm } from '@/components/AppDialogProvider'
 import CreateShareDialog, { type ShareTarget } from '@/components/CreateShareDialog'
+import { useRetainedValue } from '@/hooks/usePresence'
 import { apiFetch } from '@/lib/api-client'
 import { copyTextToClipboard } from '@/lib/clipboard'
 
@@ -45,7 +47,7 @@ function ExpiryCell({ link, nowMs }: { link: LinkExpiryFields, nowMs: number }) 
   </div>
 }
 
-function AccessRecordsDialog({ projectId, link, onOpenChange }: { projectId: string, link: LinkIdentityFields | null, onOpenChange: (open: boolean) => void }) {
+function AccessRecordsDialog({ projectId, link, open, onOpenChange }: { projectId: string, link: LinkIdentityFields | null, open: boolean, onOpenChange: (open: boolean) => void }) {
   const [records, setRecords] = useState<AccessRecord[] | null>(null)
   const [total, setTotal] = useState(0)
   const [trackingEnabled, setTrackingEnabled] = useState(true)
@@ -65,9 +67,11 @@ function AccessRecordsDialog({ projectId, link, onOpenChange }: { projectId: str
       setFailed(true)
     }
   }, [projectId, link])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    if (open) void load()
+  }, [open, load])
 
-  return <Dialog open={Boolean(link)} onOpenChange={onOpenChange}>
+  return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="w-[calc(100%-2rem)] max-w-[560px] !rounded-lg">
       <DialogHeader>
         <DialogTitle>访问记录{link ? ` · ${link.name}` : ''}</DialogTitle>
@@ -95,9 +99,10 @@ function PermissionToggle({ checked, onChange, title, description }: { checked: 
   </div>
 }
 
-function PermissionsDialog({ projectId, link, onOpenChange, onSaved }: {
+function PermissionsDialog({ projectId, link, open, onOpenChange, onSaved }: {
   projectId: string
   link: ShareLink | null
+  open: boolean
   onOpenChange: (open: boolean) => void
   onSaved: () => void
 }) {
@@ -146,7 +151,7 @@ function PermissionsDialog({ projectId, link, onOpenChange, onSaved }: {
     }
   }
 
-  return <Dialog open={Boolean(link)} onOpenChange={onOpenChange}>
+  return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="w-[calc(100%-2rem)] max-w-[460px] !rounded-lg">
       <DialogHeader>
         <DialogTitle>更改链接权限</DialogTitle>
@@ -185,6 +190,9 @@ export default function ShareLinksPanel({ project, onCountChange }: { project: a
   const [accessLink, setAccessLink] = useState<LinkIdentityFields | null>(null)
   const [permissionsLink, setPermissionsLink] = useState<ShareLink | null>(null)
   const [collectTarget, setCollectTarget] = useState<ShareTarget | null>(null)
+  const retainedAccessLink = useRetainedValue(accessLink, 150)
+  const retainedPermissionsLink = useRetainedValue(permissionsLink, 150)
+  const retainedCollectTarget = useRetainedValue(collectTarget, 150)
   const [nowMs, setNowMs] = useState(0)
   const folders = useMemo(() => Array.isArray(project.folders) ? project.folders : [], [project.folders])
   const videos = useMemo(() => Array.isArray(project.videos) ? project.videos : [], [project.videos])
@@ -234,9 +242,9 @@ export default function ShareLinksPanel({ project, onCountChange }: { project: a
       {/* 上传接口在项目没开「允许客户提交素材」时一律 403，所以入口只在开着时才给。 */}
       {project.allowReverseShare && <Button variant="outline" size="sm" className="h-8 shrink-0 gap-1.5 px-2.5 text-xs" onClick={() => setCollectTarget({ scopeType: 'PROJECT', scopeId: '', name: project.title })}><FolderUp className="h-4 w-4" />创建收录链接</Button>}
     </div>
-    <div className="overflow-x-auto"><table className="w-full min-w-[860px] text-left text-sm"><thead className="bg-muted/30 text-xs text-muted-foreground"><tr><th className="px-4 py-2.5 font-medium">分享名称</th><th className="px-4 py-2.5 font-medium">范围</th><th className="px-4 py-2.5 font-medium">有效期</th><th className="px-4 py-2.5 font-medium">查看次数</th><th className="px-4 py-2.5 font-medium">创建时间</th><th className="px-4 py-2.5 font-medium">状态</th><th className="px-4 py-2.5 font-medium">操作</th></tr></thead><tbody className="divide-y divide-border">{links.map(link => <tr key={link.id}><td className="px-4 py-3"><div className="font-medium">{link.name}</div><div className="text-xs text-muted-foreground">{link.type === 'COLLECT' ? '收录分享' : link.permissions.includes('comment') ? '审阅分享' : '交付分享'}</div></td><td className="px-4 py-3">{scopeLabel(link)}</td><td className="px-4 py-3"><ExpiryCell link={link} nowMs={nowMs} /></td><td className="px-4 py-3 tabular-nums">{link.viewCount}{link.maxViews !== null ? ` / ${link.maxViews}` : ''}</td><td className="px-4 py-3 text-xs text-muted-foreground">{new Date(link.createdAt).toLocaleString()}</td><td className="px-4 py-3"><span className={link.status === 'ACTIVE' ? 'text-emerald-600' : 'text-muted-foreground'}>{link.status === 'ACTIVE' ? '有效' : link.status === 'REVOKED' ? '已取消' : '已过期'}</span></td><td className="px-4 py-3"><div className="flex items-center gap-1"><Button variant="ghost" size="icon" className="h-8 w-8" title="访问记录" aria-label="查看这条链接的访问记录" onClick={() => setAccessLink(link)}><History className="h-4 w-4" /></Button><Button variant="ghost" size="icon" className="h-8 w-8" title="复制链接" aria-label="复制链接" onClick={async () => { if (await copyTextToClipboard(link.url)) { if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current); setCopiedId(link.id); copyTimerRef.current = window.setTimeout(() => { setCopiedId(null); copyTimerRef.current = null }, 1500) } }} >{copiedId === link.id ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}</Button><Button variant="ghost" size="icon" className="h-8 w-8" title="打开链接" aria-label="打开链接" onClick={() => window.open(link.url, '_blank', 'noopener,noreferrer')}><ExternalLink className="h-4 w-4" /></Button>{link.status === 'ACTIVE' && link.type !== 'COLLECT' && <Button variant="ghost" size="icon" className="h-8 w-8" title="更改链接权限" aria-label="更改链接权限" onClick={() => setPermissionsLink(link)}><Settings2 className="h-4 w-4" /></Button>}<Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" title="删除记录" aria-label="删除分享记录" onClick={() => void deleteLink(link)}><Trash2 className="h-4 w-4" /></Button></div></td></tr>)}{links.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center text-sm text-muted-foreground">还没有分享记录</td></tr>}</tbody></table></div>
-    <AccessRecordsDialog projectId={project.id} link={accessLink} onOpenChange={(open) => { if (!open) setAccessLink(null) }} />
-    <PermissionsDialog projectId={project.id} link={permissionsLink} onOpenChange={(open) => { if (!open) setPermissionsLink(null) }} onSaved={() => void load()} />
-    {collectTarget && <CreateShareDialog projectId={project.id} open preset="COLLECT" target={collectTarget} onOpenChange={(open) => { if (!open) setCollectTarget(null) }} onCreated={() => void load()} />}
+    <div className="overflow-x-auto"><table className="w-full min-w-[860px] text-left text-sm"><thead className="bg-muted/30 text-xs text-muted-foreground"><tr><th className="px-4 py-2.5 font-medium">分享名称</th><th className="px-4 py-2.5 font-medium">范围</th><th className="px-4 py-2.5 font-medium">有效期</th><th className="px-4 py-2.5 font-medium">查看次数</th><th className="px-4 py-2.5 font-medium">创建时间</th><th className="px-4 py-2.5 font-medium">状态</th><th className="px-4 py-2.5 font-medium">操作</th></tr></thead><tbody className="divide-y divide-border">{links.map(link => <tr key={link.id}><td className="px-4 py-3"><div className="font-medium">{link.name}</div><div className="text-xs text-muted-foreground">{link.type === 'COLLECT' ? '收录分享' : link.permissions.includes('comment') ? '审阅分享' : '交付分享'}</div></td><td className="px-4 py-3">{scopeLabel(link)}</td><td className="px-4 py-3"><ExpiryCell link={link} nowMs={nowMs} /></td><td className="px-4 py-3 tabular-nums">{link.viewCount}{link.maxViews !== null ? ` / ${link.maxViews}` : ''}</td><td className="px-4 py-3 text-xs text-muted-foreground">{new Date(link.createdAt).toLocaleString()}</td><td className="px-4 py-3"><span className={link.status === 'ACTIVE' ? 'text-emerald-600' : 'text-muted-foreground'}>{link.status === 'ACTIVE' ? '有效' : link.status === 'REVOKED' ? '已取消' : '已过期'}</span></td><td className="px-4 py-3"><div className="flex items-center gap-1"><SharedHover className="flex items-center gap-1" radius={6} graceMs={80}><Button variant="ghost" size="icon" data-hover-item="" className="h-8 w-8 hover:bg-transparent dark:hover:bg-transparent" title="访问记录" aria-label="查看这条链接的访问记录" onClick={() => setAccessLink(link)}><History className="h-4 w-4" /></Button><Button variant="ghost" size="icon" data-hover-item="" className="h-8 w-8 hover:bg-transparent dark:hover:bg-transparent" title="复制链接" aria-label="复制链接" onClick={async () => { if (await copyTextToClipboard(link.url)) { if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current); setCopiedId(link.id); copyTimerRef.current = window.setTimeout(() => { setCopiedId(null); copyTimerRef.current = null }, 1500) } }} >{copiedId === link.id ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}</Button><Button variant="ghost" size="icon" data-hover-item="" className="h-8 w-8 hover:bg-transparent dark:hover:bg-transparent" title="打开链接" aria-label="打开链接" onClick={() => window.open(link.url, '_blank', 'noopener,noreferrer')}><ExternalLink className="h-4 w-4" /></Button>{link.status === 'ACTIVE' && link.type !== 'COLLECT' && <Button variant="ghost" size="icon" data-hover-item="" className="h-8 w-8 hover:bg-transparent dark:hover:bg-transparent" title="更改链接权限" aria-label="更改链接权限" onClick={() => setPermissionsLink(link)}><Settings2 className="h-4 w-4" /></Button>}</SharedHover><Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive" title="删除记录" aria-label="删除分享记录" onClick={() => void deleteLink(link)}><Trash2 className="h-4 w-4" /></Button></div></td></tr>)}{links.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center text-sm text-muted-foreground">还没有分享记录</td></tr>}</tbody></table></div>
+    <AccessRecordsDialog projectId={project.id} link={retainedAccessLink.value} open={retainedAccessLink.open} onOpenChange={(open) => { if (!open) setAccessLink(null) }} />
+    <PermissionsDialog projectId={project.id} link={retainedPermissionsLink.value} open={retainedPermissionsLink.open} onOpenChange={(open) => { if (!open) setPermissionsLink(null) }} onSaved={() => void load()} />
+    {retainedCollectTarget.mounted && <CreateShareDialog projectId={project.id} open={retainedCollectTarget.open} preset="COLLECT" target={retainedCollectTarget.value} onOpenChange={(open) => { if (!open) setCollectTarget(null) }} onCreated={() => void load()} />}
   </div>
 }

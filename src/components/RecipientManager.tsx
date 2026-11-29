@@ -10,6 +10,9 @@ import { Label } from './ui/label'
 import { Mail, Phone, Edit, Trash2, Plus, Star, Check, Bell, BellOff, User, Eye } from 'lucide-react'
 import { apiFetch, apiPost, apiPatch, apiDelete } from '@/lib/api-client'
 import { maskPhoneDisplay } from '@/lib/phone-display'
+import motion from '@/components/ui/surface-motion.module.css'
+import { usePresence } from '@/hooks/usePresence'
+import { cn } from '@/lib/utils'
 
 interface Recipient {
   id?: string
@@ -125,6 +128,8 @@ export function RecipientManager({ projectId, companyId, onError, onRecipientsCh
   const filteredContacts = companyContacts.filter(contact =>
     contact.name.toLowerCase().includes(newName.toLowerCase())
   )
+  const contactDropdownOpen = showContactDropdown && filteredContacts.length > 0
+  const contactDropdownPresence = usePresence(contactDropdownOpen, 130)
 
   function handleSelectContact(contact: CompanyContact) {
     setNewName(contact.name)
@@ -458,8 +463,18 @@ export function RecipientManager({ projectId, companyId, onError, onRecipientsCh
                   />
                   
                   {/* Contact autocomplete dropdown */}
-                  {showContactDropdown && filteredContacts.length > 0 && (
-                    <div className="absolute z-50 w-full mt-1 bg-popover border border-border rounded-md shadow-lg max-h-48 overflow-y-auto animate-in fade-in-0 zoom-in-95 duration-150 origin-top">
+                  {contactDropdownPresence.mounted && (
+                    <div
+                      data-state={contactDropdownPresence.state}
+                      data-side="bottom"
+                      aria-hidden={!contactDropdownOpen || undefined}
+                      inert={!contactDropdownOpen || undefined}
+                      className={cn(
+                        motion.surface,
+                        motion.anchored,
+                        'absolute z-50 w-full mt-1 origin-top bg-popover border border-border rounded-md shadow-lg max-h-48 overflow-y-auto',
+                      )}
+                    >
                       {filteredContacts.map((contact) => (
                         <button
                           key={contact.id}

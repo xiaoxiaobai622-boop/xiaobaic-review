@@ -18,6 +18,8 @@ import ThemeToggle from '@/components/ThemeToggle'
 import LanguageToggle from '@/components/LanguageToggle'
 import ReviewLoginActions from '@/components/ReviewLoginActions'
 import ReviewMoreMenu from '@/components/ReviewMoreMenu'
+import { SharedHover } from '@/components/ui/SharedHover'
+import { useRetainedValue } from '@/hooks/usePresence'
 import { InitialsAvatar } from '@/components/InitialsAvatar'
 import ReviewWorkspace from '@/components/review/ReviewWorkspace'
 import CreateShareDialog from '@/components/CreateShareDialog'
@@ -177,6 +179,7 @@ export default function AdminSharePage() {
   const [viewState, setViewState] = useState<'grid' | 'player'>('grid')
   const [shareDialogOpen, setShareDialogOpen] = useState(false)
   const [shareDialogVideo, setShareDialogVideo] = useState<{ id: string; name: string } | null>(null)
+  const retainedShareVideo = useRetainedValue(shareDialogVideo, 150)
   const [thumbnailsByName, setThumbnailsByName] = useState<Map<string, string>>(new Map())
   const [thumbnailsLoading, setThumbnailsLoading] = useState(true)
   const tokenCacheRef = useRef<Map<string, any>>(new Map())
@@ -1043,8 +1046,10 @@ export default function AdminSharePage() {
             <ReviewLoginActions compact />
             <ReviewMoreMenu showSupport />
             <span aria-hidden="true" className="h-[20px] w-px shrink-0 rounded-full bg-border" />
-            <LanguageToggle compact />
-            <ThemeToggle compact />
+            <SharedHover className="flex items-center gap-1" radius={6} graceMs={90}>
+              <LanguageToggle compact />
+              <ThemeToggle compact />
+            </SharedHover>
           </div>
         </div>
 
@@ -1083,11 +1088,11 @@ export default function AdminSharePage() {
     )
   }
 
-  const shareDialogTarget = shareDialogVideo ? {
+  const shareDialogTarget = retainedShareVideo.value ? {
     scopeType: 'VIDEO' as const,
-    scopeId: shareDialogVideo.id,
-    name: shareDialogVideo.name,
-    versions: (project.videosByName?.[shareDialogVideo.name] || []).map((video: any) => ({
+    scopeId: retainedShareVideo.value.id,
+    name: retainedShareVideo.value.name,
+    versions: (project.videosByName?.[retainedShareVideo.value.name] || []).map((video: any) => ({
       id: video.id,
       version: video.version,
       versionLabel: video.versionLabel,

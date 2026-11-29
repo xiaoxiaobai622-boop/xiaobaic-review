@@ -28,6 +28,7 @@ import SharePhotoSection from '@/components/SharePhotoSection'
 import ShareViewToggle, { loadShareViewMode, type ShareViewMode } from '@/components/ShareViewToggle'
 import ReviewLoginActions from '@/components/ReviewLoginActions'
 import ReviewMoreMenu from '@/components/ReviewMoreMenu'
+import { SharedHover } from '@/components/ui/SharedHover'
 import { ShareTutorial } from '@/components/ShareTutorial'
 import { useStorageProvider } from '@/components/StorageConfigProvider'
 
@@ -1579,8 +1580,10 @@ export default function SharePageClient({ token }: SharePageClientProps) {
             />
             <ReviewMoreMenu />
             <span aria-hidden="true" className="h-[20px] w-px shrink-0 rounded-full bg-border" />
-            <LanguageToggle compact />
-            <ThemeToggle compact />
+            <SharedHover className="flex items-center gap-1" radius={6} graceMs={90}>
+              <LanguageToggle compact />
+              <ThemeToggle compact />
+            </SharedHover>
             <ShareViewToggle viewMode={viewMode} onChange={handleViewModeChange} />
             {project.showClientTutorial && (
               <ShareTutorial

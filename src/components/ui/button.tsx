@@ -17,10 +17,10 @@ const buttonVariants = cva(
         success:
           "btn-success hover:opacity-90 shadow-elevation active:shadow-none active:translate-y-px active:transition-none",
         outline:
-          "border border-border bg-card hover:bg-accent hover:text-accent-foreground hover:border-primary/50 shadow-elevation-sm active:bg-accent active:border-primary/60 active:shadow-none active:translate-y-px active:transition-none",
+          "border border-border bg-card hover:bg-foreground/[0.05] hover:text-foreground hover:border-[#c9cbde] dark:hover:bg-foreground/[0.09] dark:hover:border-foreground/20 shadow-elevation-sm active:bg-foreground/[0.09] active:border-[#bfc2d8] dark:active:border-foreground/25 active:shadow-none active:translate-y-px active:transition-none",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-secondary/80 shadow-elevation-sm active:bg-secondary/70 active:shadow-none active:translate-y-px active:transition-none",
-        ghost: "hover:bg-accent hover:text-accent-foreground active:bg-accent/80 active:transition-none",
+        ghost: "hover:bg-foreground/[0.07] hover:text-foreground dark:hover:bg-foreground/[0.12] active:bg-foreground/[0.12] active:transition-none",
         link: "text-primary underline-offset-4 hover:underline active:opacity-70 active:transition-none",
       },
       size: {

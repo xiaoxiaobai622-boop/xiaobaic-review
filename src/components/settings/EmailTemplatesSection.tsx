@@ -10,6 +10,9 @@ import { useTranslations } from 'next-intl'
 import { logError } from '@/lib/logging'
 import { groupBy } from '@/lib/array-compat'
 import { copyTextToClipboard } from '@/lib/clipboard'
+import motion from '@/components/ui/surface-motion.module.css'
+import { usePresence, useRetainedValue } from '@/hooks/usePresence'
+import { cn } from '@/lib/utils'
 
 interface PlaceholderDefinition {
   key: string
@@ -61,6 +64,13 @@ export function EmailTemplatesEditor({ emailHeaderStyle, setEmailHeaderStyle }: 
 
   // Copy state
   const [copiedPlaceholder, setCopiedPlaceholder] = useState<string | null>(null)
+  const retainedTemplate = useRetainedValue(selectedTemplate, 150)
+  const previewOpen = Boolean(showPreview && previewHtml)
+  const previewPresence = usePresence(previewOpen, 150)
+  const placeholdersOpen = Boolean(showPlaceholders && selectedTemplate)
+  const placeholdersPresence = usePresence(placeholdersOpen, 150)
+  const editorOpen = Boolean(editMode && selectedTemplate)
+  const editorPresence = usePresence(editorOpen, 150)
 
   // Load templates
   const loadTemplates = useCallback(async () => {
@@ -262,9 +272,27 @@ export function EmailTemplatesEditor({ emailHeaderStyle, setEmailHeaderStyle }: 
       </div>
       
       {/* Preview Modal - z-[60] to appear above Editor modal */}
-      {showPreview && previewHtml && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 sm:p-6">
-          <div className="relative w-full max-w-4xl max-h-[85vh] sm:max-h-[90vh] bg-background rounded-lg shadow-xl overflow-hidden flex flex-col">
+      {previewPresence.mounted && previewHtml && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-hidden={!previewOpen || undefined}
+          inert={!previewOpen || undefined}
+          data-state={previewPresence.state}
+          className={cn(
+            motion.surface,
+            motion.overlay,
+            'fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 sm:p-6',
+          )}
+        >
+          <div
+            data-state={previewPresence.state}
+            className={cn(
+              motion.surface,
+              motion.modalCard,
+              'relative w-full max-w-4xl max-h-[85vh] sm:max-h-[90vh] bg-background rounded-lg shadow-xl overflow-hidden flex flex-col',
+            )}
+          >
             {/* Modal Header */}
             <div className="flex items-center justify-between px-3 sm:px-4 py-2.5 sm:py-3 border-b border-border bg-muted/50">
               <div className="min-w-0 flex-1">
@@ -306,9 +334,27 @@ export function EmailTemplatesEditor({ emailHeaderStyle, setEmailHeaderStyle }: 
       )}
 
       {/* Placeholders Modal - z-[60] to appear above Editor modal */}
-      {showPlaceholders && selectedTemplate && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 sm:p-6">
-          <div className="relative w-full max-w-2xl max-h-[80vh] sm:max-h-[90vh] bg-background rounded-lg shadow-xl overflow-hidden flex flex-col">
+      {placeholdersPresence.mounted && retainedTemplate.value && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-hidden={!placeholdersOpen || undefined}
+          inert={!placeholdersOpen || undefined}
+          data-state={placeholdersPresence.state}
+          className={cn(
+            motion.surface,
+            motion.overlay,
+            'fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 sm:p-6',
+          )}
+        >
+          <div
+            data-state={placeholdersPresence.state}
+            className={cn(
+              motion.surface,
+              motion.modalCard,
+              'relative w-full max-w-2xl max-h-[80vh] sm:max-h-[90vh] bg-background rounded-lg shadow-xl overflow-hidden flex flex-col',
+            )}
+          >
             {/* Modal Header */}
             <div className="flex items-center justify-between px-3 sm:px-4 py-2.5 sm:py-3 border-b border-border bg-muted/50">
               <div className="min-w-0 flex-1">
@@ -329,7 +375,7 @@ export function EmailTemplatesEditor({ emailHeaderStyle, setEmailHeaderStyle }: 
             <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4">
               {/* Placeholders list */}
               <div className="grid gap-2 grid-cols-1 sm:grid-cols-2">
-                {selectedTemplate.placeholders.map(placeholder => (
+                {retainedTemplate.value.placeholders.map(placeholder => (
                   <button
                     key={placeholder.key}
                     type="button"
@@ -430,15 +476,33 @@ export function EmailTemplatesEditor({ emailHeaderStyle, setEmailHeaderStyle }: 
       )}
 
       {/* Editor Modal */}
-      {editMode && selectedTemplate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 sm:p-6">
-          <div className="relative w-full max-w-4xl max-h-[95vh] sm:max-h-[90vh] bg-background rounded-lg shadow-xl overflow-hidden flex flex-col">
+      {editorPresence.mounted && retainedTemplate.value && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-hidden={!editorOpen || undefined}
+          inert={!editorOpen || undefined}
+          data-state={editorPresence.state}
+          className={cn(
+            motion.surface,
+            motion.overlay,
+            'fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 sm:p-6',
+          )}
+        >
+          <div
+            data-state={editorPresence.state}
+            className={cn(
+              motion.surface,
+              motion.modalCard,
+              'relative w-full max-w-4xl max-h-[95vh] sm:max-h-[90vh] bg-background rounded-lg shadow-xl overflow-hidden flex flex-col',
+            )}
+          >
             {/* Modal Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between px-3 sm:px-4 py-2.5 sm:py-3 border-b border-border bg-muted/50 gap-2 sm:gap-0">
               <div className="min-w-0 flex-1 flex items-start justify-between sm:block">
                 <div>
-                  <h3 className="text-sm font-semibold truncate">{selectedTemplate.name}</h3>
-                  <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{selectedTemplate.description}</p>
+                  <h3 className="text-sm font-semibold truncate">{retainedTemplate.value.name}</h3>
+                  <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{retainedTemplate.value.description}</p>
                 </div>
                 {/* Close button - mobile only in header row */}
                 <button
@@ -450,7 +514,7 @@ export function EmailTemplatesEditor({ emailHeaderStyle, setEmailHeaderStyle }: 
                 </button>
               </div>
               <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap">
-                {selectedTemplate.isCustom && (
+                {retainedTemplate.value.isCustom && (
                   <button
                     type="button"
                     onClick={handleReset}

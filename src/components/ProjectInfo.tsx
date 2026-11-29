@@ -500,7 +500,7 @@ function ProjectInfo({
 
 
       {/* Download Modal - Only for clients with assets */}
-      {showDownloadModal && hasAssets && (
+      {hasAssets && (
         <VideoAssetDownloadModal
           videoId={selectedVideo.id}
           videoName={(selectedVideo as any).name || ''}

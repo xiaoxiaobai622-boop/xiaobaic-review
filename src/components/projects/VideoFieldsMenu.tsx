@@ -22,6 +22,7 @@ export default function VideoFieldsMenu({ showStatusField, onChange }: VideoFiel
       <button
         ref={triggerRef}
         type="button"
+        data-hover-item=""
         className={toolbarStyles.menuButton}
         onClick={() => setOpen((current) => !current)}
         aria-haspopup="dialog"

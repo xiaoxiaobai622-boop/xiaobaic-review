@@ -93,6 +93,10 @@
   background: hsl(var(--foreground) / .08);
 }
 
+:global([data-shared-hover-root]) .item[data-hover-item]:hover {
+  background: transparent;
+}
+
 .item[aria-checked='true'] {
   background: hsl(var(--foreground) / .05);
 }
@@ -133,9 +137,18 @@
   transition: background-color 100ms cubic-bezier(.2, .4, .1, 1);
 }
 
-.emojiTab { color: hsl(var(--muted-foreground)); }
+.emojiTab {
+  position: relative;
+  z-index: 1;
+  color: hsl(var(--muted-foreground));
+}
 .emoji { width: 100%; font-size: 22px; }
-.emojiTab:hover, .emoji:hover, .emojiTab[aria-selected='true'] { background: hsl(var(--foreground) / .08); color: hsl(var(--foreground)); }
+.emojiTab:hover, .emoji:hover { background: hsl(var(--foreground) / .08); color: hsl(var(--foreground)); }
+.emojiTab[aria-selected='true'] { color: hsl(var(--foreground)); }
+:global([data-shared-hover-root]) .emojiTab[data-hover-item]:hover,
+:global([data-shared-hover-root]) .emoji[data-hover-item]:hover {
+  background: transparent;
+}
 .emoji:active { background: hsl(var(--foreground) / .15); transition: none; }
 
 @keyframes popup-retain {

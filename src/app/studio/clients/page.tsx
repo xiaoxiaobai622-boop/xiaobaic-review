@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { SharedHover } from '@/components/ui/SharedHover'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose } from '@/components/ui/dialog'
 import { Building2, Plus, Search, Users, Trash2, Edit, FolderKanban, User, Mail, ChevronRight, RefreshCw, AlertCircle, Check, Globe } from 'lucide-react'
@@ -414,7 +415,7 @@ export default function ClientsPage() {
             {companies.map((company) => (
               <div
                 key={company.id}
-                className="flex items-center justify-between p-3 rounded-lg border border-border hover:bg-accent/50 transition-colors"
+                className="flex items-center justify-between p-3 rounded-lg border border-border transition-colors hover:border-[#c9cbde] hover:bg-foreground/[0.02] dark:hover:border-foreground/20 dark:hover:bg-foreground/[0.04]"
               >
                 <div className="flex items-center gap-3 flex-1 min-w-0">
                   <div className="p-2 rounded-lg bg-primary/10">
@@ -437,31 +438,36 @@ export default function ClientsPage() {
                   </div>
                     </div>
                     <div className="flex items-center gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => openEditCompany(company)}
-                        title={t('editCompany')}
-                      >
-                        <Edit className="w-4 h-4" />
-                      </Button>
+                      <SharedHover className="flex items-center gap-1" radius={6} graceMs={80}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          data-hover-item=""
+                          className="hover:bg-transparent dark:hover:bg-transparent"
+                          onClick={() => openEditCompany(company)}
+                          title={t('editCompany')}
+                        >
+                          <Edit className="w-4 h-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          data-hover-item=""
+                          onClick={() => openContactsModal(company)}
+                          className="ml-1 hover:bg-transparent dark:hover:bg-transparent"
+                        >
+                          <span className="hidden sm:inline mr-1">{t('contacts')}</span>
+                          <ChevronRight className="w-4 h-4" />
+                        </Button>
+                      </SharedHover>
                       <Button
                         variant="ghost"
                         size="icon"
                         onClick={() => confirmDelete('company', company.id, company.name)}
                         title={t('deleteCompany')}
-                        className="text-destructive hover:text-destructive"
+                        className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                       >
                         <Trash2 className="w-4 h-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => openContactsModal(company)}
-                        className="ml-2"
-                      >
-                        <span className="hidden sm:inline mr-1">{t('contacts')}</span>
-                        <ChevronRight className="w-4 h-4" />
                       </Button>
                     </div>
                   </div>
@@ -622,7 +628,7 @@ export default function ClientsPage() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-8 w-8 text-destructive hover:text-destructive"
+                        className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
                         onClick={() => confirmDelete('contact', contact.id, contact.name)}
                       >
                         <Trash2 className="w-3 h-3" />

@@ -7,6 +7,7 @@ import { Check, CheckCircle2, ChevronLeft, ChevronRight, FileDown, Film, ArrowLe
 import { cn } from '@/lib/utils'
 import { InitialsAvatar } from '@/components/InitialsAvatar'
 import ReviewMoreMenu from '@/components/ReviewMoreMenu'
+import { SharedHover } from '@/components/ui/SharedHover'
 import popupStyles from '@/components/review-popup.module.css'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -223,7 +224,7 @@ export default function ThumbnailReel({
               aria-haspopup="menu"
               aria-expanded={isExpanded}
               aria-controls={isExpanded ? menuId : undefined}
-              className="min-w-0 truncate text-left text-sm font-semibold text-foreground hover:text-primary sm:text-[13px] sm:font-medium"
+              className="-mx-1.5 min-w-0 truncate rounded-[6px] px-1.5 py-0.5 text-left text-sm font-semibold text-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-foreground/[0.12] sm:text-[13px] sm:font-medium"
               title={activeVideoName}
             >
               {activeVideoName}
@@ -283,8 +284,12 @@ export default function ThumbnailReel({
             <span aria-hidden="true" className="h-[20px] w-px shrink-0 rounded-full bg-border" />
 
             {/* Language and theme toggles */}
-            {showLanguageToggle && <LanguageToggle compact />}
-            {showThemeToggle && <ThemeToggle compact />}
+            {(showLanguageToggle || showThemeToggle) && (
+              <SharedHover className="flex items-center gap-0.5 sm:gap-1" radius={6} graceMs={90}>
+                {showLanguageToggle && <LanguageToggle compact />}
+                {showThemeToggle && <ThemeToggle compact />}
+              </SharedHover>
+            )}
             <TooltipProvider delayDuration={150}>
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -351,6 +356,7 @@ export default function ThumbnailReel({
         data-open={isExpanded ? 'true' : 'false'}
         className="scrollbar-hidden absolute left-2 top-full z-40 mt-1 max-h-[calc(100dvh-84px)] w-[270px] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-md border border-border/70 bg-background/95 p-1.5 shadow-lg backdrop-blur-md sm:max-h-[calc(100dvh-58px)]"
       >
+        <SharedHover radius={4} graceMs={80}>
           {videoNames.map((name) => {
             const videos = videosByName[name]
             const hasApprovedVideo = videos.some((v: any) => v.approved === true)
@@ -367,6 +373,7 @@ export default function ThumbnailReel({
                 role="menuitemradio"
                 aria-checked={isActive}
                 data-video-option
+                data-hover-item=""
                 onClick={() => {
                   onVideoSelect(name)
                   setIsExpanded(false)
@@ -417,6 +424,7 @@ export default function ThumbnailReel({
               </button>
             )
           })}
+        </SharedHover>
       </div>
     </div>
   )

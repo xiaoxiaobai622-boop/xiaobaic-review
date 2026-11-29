@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, Download, Grid3X3, ImageIcon, Images, Loader
 import PhotoGrid, { GalleryPhoto } from './PhotoGrid'
 import type { ShareViewMode } from './ShareViewToggle'
 import PhotoLightbox from './PhotoLightbox'
+import { useRetainedValue } from '@/hooks/usePresence'
 import { Button } from './ui/button'
 import ThemeToggle from './ThemeToggle'
 import LanguageToggle from './LanguageToggle'
@@ -51,6 +52,7 @@ export default function SharePhotoSection({ projectId, shareToken, allowPhotoDow
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
+  const lightboxPresence = useRetainedValue(lightboxIndex, 150)
   const [downloading, setDownloading] = useState(false)
   const [reelExpanded, setReelExpanded] = useState(false)
 
@@ -445,10 +447,11 @@ export default function SharePhotoSection({ projectId, shareToken, allowPhotoDow
         )
       })()}
 
-      {lightboxIndex !== null && (
+      {lightboxPresence.value !== null && (
         <PhotoLightbox
           photos={photos}
-          index={lightboxIndex}
+          index={lightboxPresence.value}
+          open={lightboxPresence.open}
           buildPhotoUrl={buildPhotoUrl}
           onClose={() => setLightboxIndex(null)}
           onNavigate={setLightboxIndex}

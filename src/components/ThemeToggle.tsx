@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl'
 import { cn } from '@/lib/utils'
 import { applyThemeChoice, readThemeFromDom, type ThemeChoice } from '@/lib/theme'
 import ReviewPopup from './ReviewPopup'
+import { SharedHover } from './ui/SharedHover'
 import popupStyles from './review-popup.module.css'
 
 interface ThemeToggleProps {
@@ -76,10 +77,11 @@ export default function ThemeToggle({ className, compact = false, row = false }:
   if (!mounted) {
     return (
       <button
+        data-hover-item={compact ? '' : undefined}
         className={cn(
           compact
-            ? 'inline-flex h-[28px] w-[28px] items-center justify-center rounded-[6px] transition-colors hover:bg-accent'
-            : 'inline-flex h-9 w-9 items-center justify-center rounded-md border border-border bg-background transition-colors hover:bg-accent',
+            ? 'inline-flex h-[28px] w-[28px] items-center justify-center rounded-[6px] transition-colors hover:bg-foreground/[0.06] [&[data-hover-item]]:hover:bg-transparent'
+            : 'inline-flex h-9 w-9 items-center justify-center rounded-md border border-border bg-background transition-colors hover:bg-foreground/[0.06] hover:border-[#c9cbde] dark:hover:bg-foreground/[0.1] dark:hover:border-foreground/20',
           className
         )}
         aria-label={t('toggleTheme')}
@@ -98,6 +100,7 @@ export default function ThemeToggle({ className, compact = false, row = false }:
           ref={compactTriggerRef}
           type="button"
           data-review-popup-trigger
+          data-hover-item=""
           onClick={() => setCompactOpen((open) => !open)}
           aria-haspopup="menu"
           aria-expanded={compactOpen}
@@ -105,7 +108,7 @@ export default function ThemeToggle({ className, compact = false, row = false }:
           aria-label={labels[theme]}
           title={labels[theme]}
           className={cn(
-            'inline-flex h-[28px] w-[28px] shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
+            'inline-flex h-[28px] w-[28px] shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground [&[data-hover-item]]:hover:bg-transparent focus-visible:ring-2 focus-visible:ring-ring',
             className
           )}
         >
@@ -123,23 +126,26 @@ export default function ThemeToggle({ className, compact = false, row = false }:
           width={190}
         >
           <p className={popupStyles.heading}>{t('toggleTheme')}</p>
-          {(['light', 'mint', 'frame', 'dark'] as ThemeChoice[]).map((choice) => {
-            const ChoiceIcon = choice === 'mint' ? Leaf : choice === 'frame' ? Aperture : choice === 'dark' ? Moon : Sun
-            return (
-              <button
-                key={choice}
-                type="button"
-                role="menuitemradio"
-                aria-checked={theme === choice}
-                onClick={() => chooseTheme(choice)}
-                className={popupStyles.item}
-              >
-                <ChoiceIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate">{labels[choice]}</span>
-                {theme === choice && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-              </button>
-            )
-          })}
+          <SharedHover radius={4} graceMs={80}>
+            {(['light', 'mint', 'frame', 'dark'] as ThemeChoice[]).map((choice) => {
+              const ChoiceIcon = choice === 'mint' ? Leaf : choice === 'frame' ? Aperture : choice === 'dark' ? Moon : Sun
+              return (
+                <button
+                  key={choice}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={theme === choice}
+                  data-hover-item=""
+                  onClick={() => chooseTheme(choice)}
+                  className={popupStyles.item}
+                >
+                  <ChoiceIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">{labels[choice]}</span>
+                  {theme === choice && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                </button>
+              )
+            })}
+          </SharedHover>
         </ReviewPopup>
       </>
     )
@@ -147,7 +153,7 @@ export default function ThemeToggle({ className, compact = false, row = false }:
 
   return (
     <label className={cn(
-      'flex h-9 items-center gap-2 rounded-md border border-border bg-background px-2 shadow-sm transition-colors hover:bg-accent',
+      'flex h-9 items-center gap-2 rounded-md border border-border bg-background px-2 shadow-sm transition-colors hover:bg-foreground/[0.06] hover:border-[#c9cbde] dark:hover:bg-foreground/[0.1] dark:hover:border-foreground/20',
       className
     )}>
       <Icon className="h-4 w-4 shrink-0 text-foreground" aria-hidden="true" />

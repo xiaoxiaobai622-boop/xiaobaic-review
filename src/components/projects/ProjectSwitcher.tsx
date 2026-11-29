@@ -6,6 +6,7 @@ import { ChevronDown, Loader2, Search } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { apiFetch } from '@/lib/api-client'
 import ReviewPopup from '@/components/ReviewPopup'
+import { SharedHover } from '@/components/ui/SharedHover'
 
 interface SwitchProject {
   id: string
@@ -86,8 +87,9 @@ export default function ProjectSwitcher({ currentProjectId, currentTitle }: Proj
       <button
         ref={triggerRef}
         type="button"
+        data-hover-item=""
         onClick={() => setOpen((current) => !current)}
-        className="flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-sm font-semibold text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-sm font-semibold text-foreground outline-none hover:bg-foreground/[0.06] [&[data-hover-item]]:hover:bg-transparent focus-visible:ring-2 focus-visible:ring-ring"
         aria-haspopup="dialog"
         aria-expanded={open}
         title={t('switchProject')}
@@ -138,22 +140,25 @@ export default function ProjectSwitcher({ currentProjectId, currentTitle }: Proj
           ) : visible.length === 0 ? (
             <p className="px-2 py-3 text-[12px] text-muted-foreground">{t('noMatchingAssets')}</p>
           ) : (
-            visible.map((project) => (
-              <button
-                key={project.id}
-                type="button"
-                aria-current={project.id === currentProjectId ? 'page' : undefined}
-                onClick={() => choose(project)}
-                className={`flex w-full items-center gap-2 rounded px-2 py-2 text-left text-[12.5px] hover:bg-accent focus-visible:bg-accent ${
-                  project.id === currentProjectId ? 'font-semibold text-foreground' : 'text-foreground'
-                }`}
-              >
-                <span className="min-w-0 flex-1 truncate">{project.title}</span>
-                {project.projectCode && (
-                  <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{project.projectCode}</span>
-                )}
-              </button>
-            ))
+            <SharedHover radius={4} graceMs={80}>
+              {visible.map((project) => (
+                <button
+                  key={project.id}
+                  type="button"
+                  data-hover-item=""
+                  aria-current={project.id === currentProjectId ? 'page' : undefined}
+                  onClick={() => choose(project)}
+                  className={`flex w-full items-center gap-2 rounded px-2 py-2 text-left text-[12.5px] hover:bg-transparent focus-visible:bg-accent ${
+                    project.id === currentProjectId ? 'font-semibold text-foreground' : 'text-foreground'
+                  }`}
+                >
+                  <span className="min-w-0 flex-1 truncate">{project.title}</span>
+                  {project.projectCode && (
+                    <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{project.projectCode}</span>
+                  )}
+                </button>
+              ))}
+            </SharedHover>
           )}
         </div>
       </ReviewPopup>

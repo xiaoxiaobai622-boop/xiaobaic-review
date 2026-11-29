@@ -111,3 +111,92 @@
   transition: background-color 100ms cubic-bezier(.2, .4, .1, 1),
     color 100ms cubic-bezier(.2, .4, .1, 1);
 }
+
+/* 全屏或自定义弹层里的主卡片与右下/左下悬浮卡片 */
+.surface.modalCard {
+  transform-origin: center center;
+}
+
+.surface.modalCard[data-state='open'] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+@starting-style {
+  .surface.modalCard[data-state='open'] {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+
+.surface.modalCard[data-state='closed'] {
+  opacity: 0;
+  transform: translateY(6px) scale(0.975);
+}
+
+.surface.floatingCard {
+  transform-origin: bottom right;
+}
+
+.surface.floatingCard[data-state='open'] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+@starting-style {
+  .surface.floatingCard[data-state='open'] {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+}
+
+.surface.floatingCard[data-state='closed'] {
+  opacity: 0;
+  transform: translateY(8px) scale(0.975);
+}
+
+/* 侧向二级子菜单使用独立状态属性，避免干扰父级菜单的 [data-state='open'] 选择器 */
+.submenu {
+  transition:
+    opacity 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+
+.submenu[data-submenu-state='open'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+@starting-style {
+  .submenu[data-submenu-state='open'] {
+    opacity: 0;
+    transform: translate3d(-6px, 0, 0) scale(0.97);
+  }
+
+  .submenu[data-submenu-side='left'][data-submenu-state='open'] {
+    opacity: 0;
+    transform: translate3d(6px, 0, 0) scale(0.97);
+  }
+}
+
+.submenu[data-submenu-state='closed'] {
+  opacity: 0;
+  transform: translate3d(-4px, 0, 0) scale(0.98);
+  pointer-events: none;
+  transition-duration: 115ms;
+}
+
+.submenu[data-submenu-side='left'][data-submenu-state='closed'] {
+  transform: translate3d(4px, 0, 0) scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .surface.modalCard,
+  .surface.floatingCard,
+  .submenu {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+

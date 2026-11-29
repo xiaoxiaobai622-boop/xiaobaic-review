@@ -81,7 +81,10 @@ export default function TeamInviteButton({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" className="h-9 gap-1.5 px-2.5 text-sm">
+        <Button
+          variant="outline"
+          className="h-9 gap-1.5 px-2.5 text-sm shadow-none bg-transparent hover:bg-foreground/[0.06] hover:text-foreground hover:border-[#c9cbde] dark:hover:bg-foreground/[0.12] dark:hover:border-[#9195ae8c]"
+        >
           <UserPlus className="h-4 w-4" />
           邀请
         </Button>

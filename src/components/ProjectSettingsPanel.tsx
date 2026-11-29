@@ -13,6 +13,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { CollapsibleSection } from '@/components/ui/collapsible-section'
 import { ProjectOverlay } from '@/components/ProjectOverlay'
+import { SharedHover } from '@/components/ui/SharedHover'
 import { ReprocessModal } from '@/components/ReprocessModal'
 import { RecipientManager } from '@/components/RecipientManager'
 import { ScheduleSelector } from '@/components/ScheduleSelector'
@@ -53,10 +54,11 @@ interface ProjectSettingsPanelProps {
   /** page＝/settings 那条路由；overlay＝项目页里浮起来的那一层。两种外壳共用下面这一份内容。 */
   variant: 'page' | 'overlay'
   initialSection?: ProjectSettingsSection
+  open?: boolean
   onClose?: () => void
 }
 
-export function ProjectSettingsPanel({ projectId, variant, initialSection = 'project-details', onClose }: ProjectSettingsPanelProps) {
+export function ProjectSettingsPanel({ projectId, variant, initialSection = 'project-details', open = true, onClose }: ProjectSettingsPanelProps) {
   const router = useRouter()
   const t = useTranslations('projects')
   const tc = useTranslations('common')
@@ -582,22 +584,27 @@ export function ProjectSettingsPanel({ projectId, variant, initialSection = 'pro
       {/* Desktop: sidebar nav + content panel */}
       <div className="hidden lg:flex gap-6">
         <div className="w-56 flex-shrink-0">
-          <nav className="space-y-1 sticky top-6">
-            {settingSections.map((section) => (
-              <button
-                key={section.id}
-                onClick={() => setActiveSection(section.id)}
-                className={cn(
-                  'w-full text-left px-3 py-2.5 rounded-md text-sm flex items-center gap-2.5 transition-colors',
-                  activeSection === section.id
-                    ? 'bg-accent text-accent-foreground font-medium'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
-                )}
-              >
-                <section.icon className="w-4 h-4 flex-shrink-0" />
-                {section.label}
-              </button>
-            ))}
+          <nav className="sticky top-6">
+            <SharedHover className="space-y-1" radius={6} graceMs={90}>
+              {settingSections.map((section) => (
+                <button
+                  key={section.id}
+                  type="button"
+                  data-hover-item=""
+                  data-hover-active={activeSection === section.id ? 'true' : undefined}
+                  onClick={() => setActiveSection(section.id)}
+                  className={cn(
+                    'w-full text-left px-3 py-2.5 rounded-md text-sm flex items-center gap-2.5 transition-colors',
+                    activeSection === section.id
+                      ? 'bg-accent text-foreground font-medium'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-transparent'
+                  )}
+                >
+                  <section.icon className="w-4 h-4 flex-shrink-0" />
+                  {section.label}
+                </button>
+              ))}
+            </SharedHover>
           </nav>
         </div>
 
@@ -690,6 +697,7 @@ export function ProjectSettingsPanel({ projectId, variant, initialSection = 'pro
         subtitle={project.title}
         actions={saveButton}
         width={760}
+        open={open}
         onClose={onClose}
       >
         <div className="px-3 py-3 sm:px-4 sm:py-4 lg:px-6">

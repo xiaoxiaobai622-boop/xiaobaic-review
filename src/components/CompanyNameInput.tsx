@@ -6,6 +6,9 @@ import { Input } from '@/components/ui/input'
 import { Building2, Check, Plus } from 'lucide-react'
 import { apiFetch, apiPost } from '@/lib/api-client'
 import { logError } from '@/lib/logging'
+import motion from '@/components/ui/surface-motion.module.css'
+import { usePresence } from '@/hooks/usePresence'
+import { cn } from '@/lib/utils'
 
 interface ClientCompany {
   id: string
@@ -31,6 +34,7 @@ export function CompanyNameInput({
   const [search, setSearch] = useState(value)
   const [companies, setCompanies] = useState<ClientCompany[]>([])
   const [showDropdown, setShowDropdown] = useState(false)
+  const dropdownPresence = usePresence(showDropdown, 130)
 
   useEffect(() => {
     if (!showDropdown) return
@@ -145,8 +149,18 @@ export function CompanyNameInput({
         )}
       </div>
       
-      {showDropdown && (
-        <div className="absolute z-50 w-full mt-1 bg-popover border border-border rounded-md shadow-lg max-h-60 overflow-y-auto animate-in fade-in-0 zoom-in-95 duration-150 origin-top">
+      {dropdownPresence.mounted && (
+        <div
+          data-state={dropdownPresence.state}
+          data-side="bottom"
+          aria-hidden={!showDropdown || undefined}
+          inert={!showDropdown || undefined}
+          className={cn(
+            motion.surface,
+            motion.anchored,
+            'absolute z-50 w-full mt-1 origin-top bg-popover border border-border rounded-md shadow-lg max-h-60 overflow-y-auto',
+          )}
+        >
           {loading ? (
             <div className="px-3 py-2 text-sm text-muted-foreground">{tc('loading')}</div>
           ) : (

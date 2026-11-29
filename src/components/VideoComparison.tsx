@@ -13,6 +13,8 @@ import { ComparisonSide, useDualVideoSync } from '@/hooks/useDualVideoSync'
 import { formatTimecodeAs } from '@/lib/time-format'
 import { toSorted } from '@/lib/array-compat'
 import { useTimeFormat } from '@/hooks/useTimeFormat'
+import motion from '@/components/ui/surface-motion.module.css'
+import { usePresence } from '@/hooks/usePresence'
 import type { AnnotationData } from '@/types/annotations'
 
 export interface VideoComparisonComment {
@@ -37,6 +39,7 @@ interface VideoComparisonTimelineComment extends VideoComparisonComment {
 
 interface VideoComparisonProps {
   videoVersions: Video[]
+  open?: boolean
   defaultQuality?: '720p' | '1080p' | '2160p'
   defaultVersionA?: number
   defaultVersionB?: number
@@ -56,6 +59,7 @@ function getVideoFallbackUrl(video: Video, quality: '720p' | '1080p' | '2160p'):
 
 export default function VideoComparison({
   videoVersions,
+  open = true,
   defaultQuality = '720p',
   defaultVersionA,
   defaultVersionB,
@@ -81,6 +85,8 @@ export default function VideoComparison({
   const [audioSide, setAudioSide] = useState<'none' | ComparisonSide>('none')
   const [showSelectorA, setShowSelectorA] = useState(false)
   const [showSelectorB, setShowSelectorB] = useState(false)
+  const selectorAPresence = usePresence(showSelectorA, 130)
+  const selectorBPresence = usePresence(showSelectorB, 130)
 
   const videoRefA = useRef<HTMLVideoElement | null>(null)
   const videoRefB = useRef<HTMLVideoElement | null>(null)
@@ -264,7 +270,14 @@ export default function VideoComparison({
   )
 
   return (
-    <div className="fixed inset-0 z-50 bg-background/95 backdrop-blur-sm flex flex-col">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-hidden={!open || undefined}
+      inert={!open || undefined}
+      data-state={open ? 'open' : 'closed'}
+      className={`${motion.surface} ${motion.modalCard} fixed inset-0 z-50 bg-background/95 backdrop-blur-sm flex flex-col`}
+    >
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-border flex-shrink-0">
         <div className="flex items-center gap-3 flex-1 min-w-0">
@@ -287,8 +300,15 @@ export default function VideoComparison({
               版本 A · {versionA?.versionLabel}
               <ChevronDown className="w-3 h-3" />
             </button>
-            {showSelectorA && (
-              <div className="absolute top-full mt-1 right-0 bg-popover border border-border rounded-lg shadow-xl z-50 min-w-[120px] py-1">
+            {selectorAPresence.mounted && (
+              <div
+                role="listbox"
+                data-state={selectorAPresence.state}
+                data-side="bottom"
+                aria-hidden={!showSelectorA || undefined}
+                inert={!showSelectorA || undefined}
+                className={`${motion.surface} ${motion.anchored} absolute top-full mt-1 right-0 origin-top-right bg-popover border border-border rounded-lg shadow-xl z-50 min-w-[120px] py-1`}
+              >
                 {sorted.map((v, i) => (
                   <button
                     key={v.id}
@@ -314,8 +334,15 @@ export default function VideoComparison({
               版本 B · {versionB?.versionLabel}
               <ChevronDown className="w-3 h-3" />
             </button>
-            {showSelectorB && (
-              <div className="absolute top-full mt-1 right-0 bg-popover border border-border rounded-lg shadow-xl z-50 min-w-[120px] py-1">
+            {selectorBPresence.mounted && (
+              <div
+                role="listbox"
+                data-state={selectorBPresence.state}
+                data-side="bottom"
+                aria-hidden={!showSelectorB || undefined}
+                inert={!showSelectorB || undefined}
+                className={`${motion.surface} ${motion.anchored} absolute top-full mt-1 right-0 origin-top-right bg-popover border border-border rounded-lg shadow-xl z-50 min-w-[120px] py-1`}
+              >
                 {sorted.map((v, i) => (
                   <button
                     key={v.id}

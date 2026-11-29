@@ -3,6 +3,7 @@
 import { useId, useRef, useState } from 'react'
 import { ChevronDown, Check } from 'lucide-react'
 import ReviewPopup from '@/components/ReviewPopup'
+import { SharedHover } from '@/components/ui/SharedHover'
 import { cn } from '@/lib/utils'
 
 export interface FrameioMenuSelectOption {
@@ -69,26 +70,29 @@ export default function FrameioMenuSelect({
         menuSurface
       >
         <div data-frameio-select-layer="true" className="py-2" role="none">
-          {options.map((option) => {
-            const active = option.value === value
-            return (
-              <button
-                key={option.value}
-                type="button"
-                role="menuitemradio"
-                aria-checked={active}
-                className="flex min-h-[34px] w-full items-center gap-2 px-4 text-left text-[13px] font-[420] leading-5 text-[#181b29] outline-none hover:bg-[#2c30410d] focus-visible:bg-[#2c30410d] dark:text-foreground dark:hover:bg-foreground/10 dark:focus-visible:bg-foreground/10"
-                onClick={() => {
-                  onChange(option.value)
-                  setOpen(false)
-                  triggerRef.current?.focus({ preventScroll: true })
-                }}
-              >
-                <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                {active && <Check className="h-4 w-4 shrink-0 text-[#181b29] dark:text-foreground" aria-hidden="true" />}
-              </button>
-            )
-          })}
+          <SharedHover radius={4} graceMs={80}>
+            {options.map((option) => {
+              const active = option.value === value
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={active}
+                  data-hover-item=""
+                  className="flex min-h-[34px] w-full items-center gap-2 px-4 text-left text-[13px] font-[420] leading-5 text-[#181b29] outline-none hover:bg-transparent focus-visible:bg-[#2c30410d] dark:text-foreground dark:hover:bg-transparent dark:focus-visible:bg-foreground/10"
+                  onClick={() => {
+                    onChange(option.value)
+                    setOpen(false)
+                    triggerRef.current?.focus({ preventScroll: true })
+                  }}
+                >
+                  <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                  {active && <Check className="h-4 w-4 shrink-0 text-[#181b29] dark:text-foreground" aria-hidden="true" />}
+                </button>
+              )
+            })}
+          </SharedHover>
         </div>
       </ReviewPopup>
     </div>

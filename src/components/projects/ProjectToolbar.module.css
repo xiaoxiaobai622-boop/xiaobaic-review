@@ -22,6 +22,10 @@
   flex-shrink: 0;
 }
 
+.menuButton:hover {
+  background: rgba(44, 48, 65, .05);
+}
+
 .menuButton:focus-visible {
   outline: 1px solid #63677d;
 }
@@ -70,6 +74,10 @@
   color: hsl(var(--foreground));
 }
 
+:global(.dark) .menuButton:hover {
+  background: hsl(var(--foreground) / 0.08);
+}
+
 :global(.dark) .menuButton:focus-visible {
   outline-color: hsl(var(--muted-foreground));
 }
@@ -92,4 +100,11 @@
 
 :global(.dark) .separator {
   background: hsl(var(--foreground) / 0.12);
+}
+
+:global([data-shared-hover-root]) .menuButton:hover,
+:global([data-shared-hover-root]) .iconButton:hover,
+:global(.dark) :global([data-shared-hover-root]) .menuButton:hover,
+:global(.dark) :global([data-shared-hover-root]) .iconButton:hover {
+  background: transparent;
 }

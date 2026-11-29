@@ -18,6 +18,7 @@ interface ProjectOverlayProps {
    * 而这张卡片要的就是「屏宽不够时自己缩、够的时候钉死这个数」。
    */
   width: number
+  open?: boolean
   onClose?: () => void
   children: ReactNode
 }
@@ -29,7 +30,7 @@ interface ProjectOverlayProps {
  * （移除成员那一步的确认框叠在它上面时不该把窗也带走）、关掉把焦点还给打开它的按钮——
  * 这四件事复制第二遍，下次只会修其中一遍。
  */
-export function ProjectOverlay({ tutorial, title, subtitle, actions, width, onClose, children }: ProjectOverlayProps) {
+export function ProjectOverlay({ tutorial, title, subtitle, actions, width, open = true, onClose, children }: ProjectOverlayProps) {
   const tc = useTranslations('common')
   /**
    * Radix 把这扇窗的焦点还原交给 Dialog.Trigger，而这两扇窗是页面用 open 状态控的、没有 Trigger 那枚子节点，
@@ -38,7 +39,7 @@ export function ProjectOverlay({ tutorial, title, subtitle, actions, width, onCl
   const openerRef = useRef<HTMLElement | null>(null)
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose?.() }}>
+    <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose?.() }}>
       <DialogContent
         hideClose
         aria-label={title}

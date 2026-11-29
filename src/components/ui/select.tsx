@@ -3,6 +3,7 @@ import * as SelectPrimitive from "@radix-ui/react-select"
 import { Check, ChevronDown, ChevronUp } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { SharedHover } from "./SharedHover"
 import motion from "./surface-motion.module.css"
 
 const Select = SelectPrimitive.Root
@@ -93,7 +94,9 @@ const SelectContent = React.forwardRef<
             "h-[var(--radix-select-trigger-height)] w-full min-w-[var(--radix-select-trigger-width)]"
         )}
       >
-        {children}
+        <SharedHover radius={4} graceMs={80}>
+          {children}
+        </SharedHover>
       </SelectPrimitive.Viewport>
       <SelectScrollDownButton />
     </SelectPrimitive.Content>
@@ -119,8 +122,9 @@ const SelectItem = React.forwardRef<
 >(({ className, children, ...props }, ref) => (
   <SelectPrimitive.Item
     ref={ref}
+    data-hover-item=""
     className={cn(
-      "relative flex w-full cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-2 text-sm outline-none transition-colors duration-[var(--motion-base)] focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+      "relative flex w-full cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-2 text-sm outline-none transition-colors duration-[var(--motion-base)] focus:bg-foreground/[0.075] focus:text-foreground dark:focus:bg-foreground/[0.14] [&[data-hover-item]]:hover:bg-transparent [&[data-hover-item]]:hover:focus:bg-transparent data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       className
     )}
     {...props}

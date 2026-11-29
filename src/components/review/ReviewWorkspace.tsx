@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ReviewCapabilities } from '@/lib/review-capabilities'
+import { usePresence } from '@/hooks/usePresence'
 import { cn } from '@/lib/utils'
 import { getLatestVideo } from '@/lib/video-comment-counts'
 
@@ -197,6 +198,7 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
   const nextVideoName = activeIndex >= 0 && activeIndex < playableNames.length - 1 ? playableNames[activeIndex + 1] : null
   const selectedVideo = pinnedVideo ?? latestByName(videos, activeVideoName)
   const showCommentPanel = commentPanelAvailable && !hideComments
+  const commentPanelPresence = usePresence(showCommentPanel, 200)
   const canCompare = capabilities.canCompareVersions && videos.length > 1
   const menuExtra = slots?.menuExtra ? (
     <>
@@ -356,7 +358,9 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
                 className={`max-h-[calc(100vh-56px)] overflow-hidden rounded-[8px] bg-card sm:h-full sm:max-h-full sm:flex-none ${
                   showCommentPanel
                     ? 'flex w-full opacity-100 sm:w-[350px] lg:w-[390px]'
-                    : 'hidden opacity-0 sm:flex sm:w-0'
+                    : commentPanelPresence.mounted
+                      ? 'flex w-full opacity-0 pointer-events-none sm:w-0'
+                      : 'hidden opacity-0 sm:flex sm:w-0'
                 }`}
               >
                 <div className="flex h-full w-full min-w-0 flex-col sm:w-[350px] sm:min-w-[350px] lg:w-[390px] lg:min-w-[390px]">

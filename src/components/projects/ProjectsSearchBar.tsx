@@ -21,7 +21,7 @@ export default function ProjectsSearchBar({ value, onChange, placeholder }: Proj
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder || t('searchPlaceholder')}
-        className="h-9 pl-3 pr-14 text-sm"
+        className="h-9 pl-3 pr-14 text-sm hover:border-[#c9cbde] dark:hover:border-[#9195ae8c] focus-visible:hover:border-primary"
       />
       {value && (
         <button

@@ -8,6 +8,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import Link from 'next/link'
 import AdminVideoManager from '@/components/AdminVideoManager'
 import OverlayMenu from '@/components/OverlayMenu'
+import { SharedHover } from '@/components/ui/SharedHover'
+import motion from '@/components/ui/surface-motion.module.css'
+import { usePresence, useRetainedValue } from '@/hooks/usePresence'
 import { useSubmenuClamp } from '@/hooks/useSubmenuClamp'
 import ProjectActions from '@/components/ProjectActions'
 import ProjectMembersButton from '@/components/ProjectMembersButton'
@@ -68,7 +71,7 @@ const REVIEW_COMMENTS_PANE_KEY = 'vitransfer-admin-project-review-comments-pane'
 // 服务端令牌按会话缓存，客户端只挡住「每 5 秒轮询都重签一遍」；真过期交给播放器的 onStreamAuthExpired 重签。
 const REVIEW_STREAM_TTL_MS = 10 * 60 * 1000
 
-const CONTEXT_MENU_ITEM_CLASS_NAME = 'flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm hover:bg-accent'
+const CONTEXT_MENU_ITEM_CLASS_NAME = 'flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent'
 const MENU_SEPARATOR_CLASS_NAME = 'my-1 border-t border-border'
 
 // 页内审阅的宽屏列模板（基础两列是「项目侧栏 + 素材网格」，打开面板后按对标追加等高竖栏：
@@ -271,6 +274,7 @@ type ProjectOverlayState = { kind: 'settings'; section: ProjectSettingsSection }
 function TeamExpiryText() {
   const [state, setState] = useState<{ plan: string; days: string; danger: boolean } | null>(null)
   const [tipOpen, setTipOpen] = useState(false)
+  const tipPresence = usePresence(tipOpen, 140)
 
   useEffect(() => {
     let cancelled = false
@@ -315,8 +319,18 @@ function TeamExpiryText() {
         免费内测
       </span>
       <span className={`text-xs ${state.danger ? 'font-medium text-destructive' : 'text-muted-foreground'}`}>{state.days}</span>
-      {tipOpen && (
-        <div className="absolute left-1/2 top-full z-50 mt-2 w-72 -translate-x-1/2 rounded-xl bg-popover p-4 text-center shadow-lg">
+      {tipPresence.mounted && (
+        <div
+          data-state={tipPresence.state}
+          data-side="bottom"
+          aria-hidden={!tipOpen || undefined}
+          inert={!tipOpen || undefined}
+          className={cn(
+            motion.surface,
+            motion.anchored,
+            'absolute left-1/2 top-full z-50 mt-2 w-72 -translate-x-1/2 origin-top rounded-xl bg-popover p-4 text-center shadow-lg',
+          )}
+        >
           <button
             type="button"
             aria-label="关闭"
@@ -391,6 +405,7 @@ export default function ProjectPage() {
   const reviewTokenCacheRef = useRef(new Map<string, { token: string; mintedAt: number }>())
   const reviewStreamSignatureRef = useRef('')
   const [rollbackTarget, setRollbackTarget] = useState<any | null>(null)
+  const retainedRollbackTarget = useRetainedValue(rollbackTarget, 150)
   const [rollingBackVideoId, setRollingBackVideoId] = useState<string | null>(null)
   const [rollbackError, setRollbackError] = useState('')
   const [deletingVersionId, setDeletingVersionId] = useState<string | null>(null)
@@ -450,6 +465,7 @@ export default function ProjectPage() {
   }, [loading, project?.id, sidebarCollapsed, infoAreaCollapsed, reviewPaneVisible, reviewCommentsVisible, shellCols.player, shellCols.comments])
   // 项目设置与项目成员不再是另一条路由：null＝没开，开了记着开的是哪一扇、设置窗要落在哪一节。
   const [overlay, setOverlay] = useState<ProjectOverlayState>(null)
+  const retainedOverlay = useRetainedValue(overlay, 150)
   const openSettings = (section: ProjectSettingsSection) => setOverlay({ kind: 'settings', section })
   const openMembers = () => setOverlay({ kind: 'members' })
   const closeOverlay = () => setOverlay(null)
@@ -460,6 +476,7 @@ export default function ProjectPage() {
   const [folderMenu, setFolderMenu] = useState<{ id: string } | null>(null)
   const [folderMenuOpen, setFolderMenuOpen] = useState(false)
   const [folderShareMenuId, setFolderShareMenuId] = useState<string | null>(null)
+  const retainedFolderShareId = useRetainedValue(folderShareMenuId, 120)
   const folderMenuRef = useRef<HTMLDivElement | null>(null)
   const folderMenuTriggerRef = useRef<HTMLButtonElement | null>(null)
   const folderShareSubmenuRef = useRef<HTMLDivElement | null>(null)
@@ -520,6 +537,7 @@ export default function ProjectPage() {
     items[next]?.focus()
   }
   const [shareDialog, setShareDialog] = useState<{ preset: SharePreset; target: ShareTarget; mode?: 'create' | 'copy' } | null>(null)
+  const retainedShareDialog = useRetainedValue(shareDialog, 150)
   const [copiedFolderId, setCopiedFolderId] = useState<string | null>(null)
   const [folderDropTargetId, setFolderDropTargetId] = useState<string | null | undefined>(undefined)
   const [folderCoverUrls, setFolderCoverUrls] = useState<Record<string, string[]>>({})
@@ -1687,16 +1705,17 @@ export default function ProjectPage() {
             css x 2545-2546、底沿 y 1245-1246 都是画布），圆角统一 8px（他栏面四角实测 R≈8：
             左栏顶角从 x69/y59 收到 x63/y65，右列底角从 x2544/y1239 收到 x2539/y1244）。 */}
         <div className={`mb-[2px] flex flex-wrap items-center justify-between gap-3 rounded-[8px] bg-popover px-3 py-1 ${STUDIO_HEADER_SHELL_CLASS}`}>
-          <div className="flex min-w-0 items-center gap-1.5 text-sm">
+          <SharedHover className="flex min-w-0 items-center gap-1.5 text-sm" radius={4} graceMs={90}>
             <Link
               href="/studio/projects"
-              className="max-w-[12rem] shrink-0 truncate rounded px-1 py-0.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              data-hover-item=""
+              className="max-w-[12rem] shrink-0 truncate rounded px-1 py-0.5 text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               {activeTeamName || tu('allProjects')}
             </Link>
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             <ProjectSwitcher currentProjectId={project.id} currentTitle={project.title} />
-          </div>
+          </SharedHover>
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
             <TeamExpiryText />
             <ProjectMembersButton
@@ -1748,7 +1767,7 @@ export default function ProjectPage() {
             // lg:hidden 不能省：lg:grid 的 display 在 lg 起会盖掉 hidden，收起时侧栏会摊成整行。
             sidebarCollapsed && 'hidden lg:hidden'
           )}>
-            <nav className="scrollbar-hidden flex gap-1 overflow-x-auto rounded-[8px] bg-popover p-2 lg:flex-col lg:overflow-y-auto lg:py-4">
+            <SharedHover as="nav" radius={6} graceMs={90} className="scrollbar-hidden flex gap-1 overflow-x-auto rounded-[8px] bg-popover p-2 lg:flex-col lg:overflow-y-auto lg:py-4">
               {([
                 { id: 'videos' as const, label: t('videos'), count: videoGroupNames.length, icon: Video },
                 { id: 'documents' as const, label: '文档', count: 0, icon: FileText },
@@ -1766,6 +1785,8 @@ export default function ProjectPage() {
                   <button
                     key={item.id}
                     type="button"
+                    data-hover-item=""
+                    data-hover-active={active ? 'true' : undefined}
                     onClick={() => changeWorkspace(item.id)}
                     aria-current={active ? 'page' : undefined}
                     className={cn(
@@ -1774,7 +1795,7 @@ export default function ProjectPage() {
                         // 选中行只靠底色区分，字色走中性前景：全仓那套 `bg-accent text-accent-foreground`
                         // 会把主题强调色画进导航文字里，换主题时这一栏跟着变色。
                         ? 'bg-accent text-foreground font-semibold'
-                        : 'font-medium text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+                        : 'font-medium text-muted-foreground hover:bg-transparent hover:text-foreground'
                     )}
                   >
                     <Icon className="h-4 w-4" strokeWidth={2.5} />
@@ -1783,7 +1804,7 @@ export default function ProjectPage() {
                   </button>
                 )
               })}
-            </nav>
+            </SharedHover>
 
             {/* 侧栏下半区（信息区）：自己一枚白色栏面，和上半区之间隔 2px 画布当缝；
                 内容左边缘与上半区的工作区入口对齐（px-2 + px-3）。选中素材时版本信息顶替项目信息。
@@ -1810,16 +1831,18 @@ export default function ProjectPage() {
               onKeyDown={handleContextMenuKeyDown}
               returnFocusRef={workspaceRef}
             >
+                <SharedHover radius={4} graceMs={80}>
                 {canUpload && (<>
-                <button type="button" role="menuitem" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => { setContextMenuOpen(false); setUploadRequestFiles(undefined); setUploadRequestFolderId(null); changeWorkspace('videos'); setUploadRequestKey((key) => key + 1) }}><Upload className="h-4 w-4" />上传文件</button>
-                <button type="button" role="menuitem" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => { setContextMenuOpen(false); changeWorkspace('videos'); openFolderUpload() }}><FolderUp className="h-4 w-4" />上传文件夹</button>
+                <button type="button" role="menuitem" data-hover-item="" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => { setContextMenuOpen(false); setUploadRequestFiles(undefined); setUploadRequestFolderId(null); changeWorkspace('videos'); setUploadRequestKey((key) => key + 1) }}><Upload className="h-4 w-4" />上传文件</button>
+                <button type="button" role="menuitem" data-hover-item="" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => { setContextMenuOpen(false); changeWorkspace('videos'); openFolderUpload() }}><FolderUp className="h-4 w-4" />上传文件夹</button>
                 </>)}
                 <div className={MENU_SEPARATOR_CLASS_NAME} />
-                {canEdit && <button type="button" role="menuitem" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => { setContextMenuOpen(false); void createProjectFolder() }}><Plus className="h-4 w-4" />新建文件夹</button>}
-                <button type="button" role="menuitem" disabled={workspaceRefreshing} className={cn(CONTEXT_MENU_ITEM_CLASS_NAME, 'disabled:opacity-60')} onClick={() => { setContextMenuOpen(false); void refreshWorkspace() }}>{workspaceRefreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}{workspaceRefreshing ? '刷新中…' : '刷新'}</button>
+                {canEdit && <button type="button" role="menuitem" data-hover-item="" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => { setContextMenuOpen(false); void createProjectFolder() }}><Plus className="h-4 w-4" />新建文件夹</button>}
+                <button type="button" role="menuitem" data-hover-item="" disabled={workspaceRefreshing} className={cn(CONTEXT_MENU_ITEM_CLASS_NAME, 'disabled:opacity-60')} onClick={() => { setContextMenuOpen(false); void refreshWorkspace() }}>{workspaceRefreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}{workspaceRefreshing ? '刷新中…' : '刷新'}</button>
                 <div className={MENU_SEPARATOR_CLASS_NAME} />
-                {canManageSettings && <button type="button" role="menuitem" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => { setContextMenuOpen(false); openSettings('project-details') }}><Settings className="h-4 w-4" />项目设置</button>}
-                <Link href="/studio/team" role="menuitem" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => setContextMenuOpen(false)}><Users className="h-4 w-4" />邀请成员</Link>
+                {canManageSettings && <button type="button" role="menuitem" data-hover-item="" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => { setContextMenuOpen(false); openSettings('project-details') }}><Settings className="h-4 w-4" />项目设置</button>}
+                <Link href="/studio/team" role="menuitem" data-hover-item="" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => setContextMenuOpen(false)}><Users className="h-4 w-4" />邀请成员</Link>
+                </SharedHover>
             </OverlayMenu>
             <section className={activeWorkspace === 'videos' ? undefined : 'hidden'}>
               {/* 页内播放器与批注栏不在这块里：它们是和素材网格并排的独立竖栏，见 </main> 之后。 */}
@@ -1839,6 +1862,7 @@ export default function ProjectPage() {
                   只有 16px 同色留白，读起来是一整片；补一条和顶栏/栏面之间同款的画布带，才分成两块。
                   跟着吸顶条一起走，滚过的卡片被这条线切齐。 */}
               <div className="sticky top-0 z-30 -mx-3 mb-4 flex flex-wrap items-center gap-2 bg-popover px-3 py-2 before:pointer-events-none before:absolute before:inset-x-0 before:-top-4 before:h-4 before:bg-popover before:content-[''] lg:-mt-4 lg:-top-4 lg:before:hidden after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-[2px] after:h-[2px] after:bg-background after:content-[''] sm:-mx-4 sm:px-4">
+                <SharedHover className="flex flex-wrap items-center gap-2" radius={4} graceMs={90}>
                 <VideoDisplayMenu
                   value={videoDisplay}
                   onChange={setVideoDisplay}
@@ -1878,6 +1902,7 @@ export default function ProjectPage() {
                 ) : (
                   <button
                     type="button"
+                    data-hover-item=""
                     className={toolbarStyles.iconButton}
                     onClick={() => setVideoSearchOpen(true)}
                     aria-label={tu('searchAssets')}
@@ -1895,6 +1920,7 @@ export default function ProjectPage() {
                 )}
                 <button
                   type="button"
+                  data-hover-item=""
                   className={toolbarStyles.iconButton}
                   onClick={openVideoUpload}
                   aria-label={tu('upload')}
@@ -1907,6 +1933,7 @@ export default function ProjectPage() {
                     />
                   </svg>
                 </button>
+                </SharedHover>
               </div>
               {activeFolderId && (
                 <button
@@ -1974,7 +2001,7 @@ export default function ProjectPage() {
               {folderMenu && (() => {
                 const folder = projectFolders.find((item) => item.id === folderMenu.id)
                 if (!folder) return null
-                const menuItemClass = 'flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+                const menuItemClass = 'flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
                 return (
                   <OverlayMenu
                     open={folderMenuOpen}
@@ -1991,40 +2018,55 @@ export default function ProjectPage() {
                       return true
                     }}
                   >
-                    <div className="relative" onMouseEnter={() => setFolderShareMenuId(folder.id)} onMouseLeave={() => setFolderShareMenuId(null)}>
-                      <button type="button" role="menuitem" className={menuItemClass} data-submenu-trigger="folder-share" onClick={(event) => { event.stopPropagation(); setFolderShareMenuId(folder.id); focusFolderShareMenu(true) }} aria-haspopup="menu" aria-expanded={folderShareMenuId === folder.id}>
-                        <Share2 className="h-4 w-4" /><span className="flex-1">分享</span><ChevronRight className="h-4 w-4 text-muted-foreground" />
+                    <SharedHover radius={4} graceMs={80}>
+                      <div className="relative" onMouseEnter={() => setFolderShareMenuId(folder.id)} onMouseLeave={() => setFolderShareMenuId(null)}>
+                        <button type="button" role="menuitem" data-hover-item="" className={menuItemClass} data-submenu-trigger="folder-share" onClick={(event) => { event.stopPropagation(); setFolderShareMenuId(folder.id); focusFolderShareMenu(true) }} aria-haspopup="menu" aria-expanded={folderShareMenuId === folder.id}>
+                          <Share2 className="h-4 w-4" /><span className="flex-1">分享</span><ChevronRight className="h-4 w-4 text-muted-foreground" />
+                        </button>
+                        {retainedFolderShareId.value === folder.id && (
+                          <div
+                            ref={folderShareSubmenuRef}
+                            role="menu"
+                            aria-label={`${folder.name} 分享类型`}
+                            aria-hidden={folderShareMenuId !== folder.id || undefined}
+                            inert={folderShareMenuId !== folder.id || undefined}
+                            data-submenu-panel="folder-share"
+                            data-submenu-state={folderShareMenuId === folder.id ? 'open' : 'closed'}
+                            className={cn(motion.submenu, 'absolute left-full top-0 z-[100] -ml-px w-40 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-xl')}
+                          >
+                            <SharedHover radius={4} graceMs={80}>
+                              <button type="button" role="menuitem" data-hover-item="" className={menuItemClass} onClick={() => openObjectShare('REVIEW', { scopeType: 'FOLDER', scopeId: folder.id, name: folder.name })}><MessageSquare className="h-4 w-4" />审阅分享</button>
+                              <button type="button" role="menuitem" data-hover-item="" className={menuItemClass} onClick={() => openObjectShare('DELIVERY', { scopeType: 'FOLDER', scopeId: folder.id, name: folder.name })}><PackageCheck className="h-4 w-4" />交付分享</button>
+                            </SharedHover>
+                          </div>
+                        )}
+                      </div>
+                      <button type="button" role="menuitem" data-hover-item="" className={menuItemClass} onClick={() => openFolderInNewTab(folder.id)}>
+                        <ExternalLink className="h-4 w-4" />新标签页打开
                       </button>
-                      {folderShareMenuId === folder.id && <div ref={folderShareSubmenuRef} role="menu" aria-label={`${folder.name} 分享类型`} data-submenu-panel="folder-share" className="absolute left-full top-0 z-[100] -ml-px w-40 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-xl animate-in fade-in-0 zoom-in-95 duration-150">
-                        <button type="button" role="menuitem" className={menuItemClass} onClick={() => openObjectShare('REVIEW', { scopeType: 'FOLDER', scopeId: folder.id, name: folder.name })}><MessageSquare className="h-4 w-4" />审阅分享</button>
-                        <button type="button" role="menuitem" className={menuItemClass} onClick={() => openObjectShare('DELIVERY', { scopeType: 'FOLDER', scopeId: folder.id, name: folder.name })}><PackageCheck className="h-4 w-4" />交付分享</button>
-                      </div>}
-                    </div>
-                    <button type="button" role="menuitem" className={menuItemClass} onClick={() => openFolderInNewTab(folder.id)}>
-                      <ExternalLink className="h-4 w-4" />新标签页打开
-                    </button>
-                    <button type="button" role="menuitem" className={menuItemClass} onClick={() => void copyFolderShareLink(folder.id, folder.name)}>
-                      {copiedFolderId === folder.id ? <Check className="h-4 w-4 text-success" /> : <Link2 className="h-4 w-4" />}
-                      {copiedFolderId === folder.id ? tc('copied') : '复制文件链接'}
-                    </button>
-                    <div className={MENU_SEPARATOR_CLASS_NAME} />
-                    <button type="button" role="menuitem" className={menuItemClass} onClick={() => void downloadFolderZip(folder.id)}>
-                      <Package className="h-4 w-4" />打包下载
-                    </button>
-                    <button type="button" role="menuitem" className={menuItemClass} onClick={() => void downloadFolderOriginals(folder.id)}>
-                      <Download className="h-4 w-4" />下载原文件
-                    </button>
-                    {canEdit && (
-                      <>
-                        <button type="button" role="menuitem" className={menuItemClass} onClick={() => void renameProjectFolder(folder)}>
-                          <Pencil className="h-4 w-4" />重命名
-                        </button>
-                        <div className={MENU_SEPARATOR_CLASS_NAME} />
-                        <button type="button" role="menuitem" className={cn(menuItemClass, 'text-destructive hover:bg-destructive/10')} onClick={() => void deleteProjectFolder(folder.id)}>
-                          <Trash2 className="h-4 w-4" />放入回收站
-                        </button>
-                      </>
-                    )}
+                      <button type="button" role="menuitem" data-hover-item="" className={menuItemClass} onClick={() => void copyFolderShareLink(folder.id, folder.name)}>
+                        {copiedFolderId === folder.id ? <Check className="h-4 w-4 text-success" /> : <Link2 className="h-4 w-4" />}
+                        {copiedFolderId === folder.id ? tc('copied') : '复制文件链接'}
+                      </button>
+                      <div className={MENU_SEPARATOR_CLASS_NAME} />
+                      <button type="button" role="menuitem" data-hover-item="" className={menuItemClass} onClick={() => void downloadFolderZip(folder.id)}>
+                        <Package className="h-4 w-4" />打包下载
+                      </button>
+                      <button type="button" role="menuitem" data-hover-item="" className={menuItemClass} onClick={() => void downloadFolderOriginals(folder.id)}>
+                        <Download className="h-4 w-4" />下载原文件
+                      </button>
+                      {canEdit && (
+                        <>
+                          <button type="button" role="menuitem" data-hover-item="" className={menuItemClass} onClick={() => void renameProjectFolder(folder)}>
+                            <Pencil className="h-4 w-4" />重命名
+                          </button>
+                          <div className={MENU_SEPARATOR_CLASS_NAME} />
+                          <button type="button" role="menuitem" className={cn(menuItemClass, 'text-destructive hover:bg-destructive/10')} onClick={() => void deleteProjectFolder(folder.id)}>
+                            <Trash2 className="h-4 w-4" />放入回收站
+                          </button>
+                        </>
+                      )}
+                    </SharedHover>
                   </OverlayMenu>
                 )
               })()}
@@ -2161,7 +2203,7 @@ export default function ProjectPage() {
       </div>
 
       <Dialog
-        open={Boolean(rollbackTarget)}
+        open={retainedRollbackTarget.open}
         onOpenChange={(open) => {
           if (!open && !rollingBackVideoId) {
             setRollbackTarget(null)
@@ -2174,10 +2216,10 @@ export default function ProjectPage() {
             <div className="mb-1 flex h-10 w-10 items-center justify-center rounded-md bg-destructive/10 text-destructive">
               <TriangleAlert className="h-5 w-5" />
             </div>
-            <DialogTitle>{t('rollbackVersionTitle', { version: rollbackTarget?.versionLabel || '' })}</DialogTitle>
+            <DialogTitle>{t('rollbackVersionTitle', { version: retainedRollbackTarget.value?.versionLabel || '' })}</DialogTitle>
             <DialogDescription className="leading-6">
               {t('rollbackVersionDescription', {
-                version: rollbackTarget?.versionLabel || '',
+                version: retainedRollbackTarget.value?.versionLabel || '',
                 previousVersion: selectedVideoGroup?.videos[1]?.versionLabel || '',
               })}
             </DialogDescription>
@@ -2185,7 +2227,7 @@ export default function ProjectPage() {
 
           <div className="rounded-md border border-destructive/25 bg-destructive/5 px-3 py-2.5 text-sm leading-6 text-foreground">
             {t('rollbackVersionCommentWarning', {
-              count: rollbackTarget ? countVideoComments(project.comments || [], rollbackTarget.id) : 0,
+              count: retainedRollbackTarget.value ? countVideoComments(project.comments || [], retainedRollbackTarget.value.id) : 0,
             })}
           </div>
 
@@ -2221,19 +2263,21 @@ export default function ProjectPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <CreateShareDialog projectId={project.id} open={Boolean(shareDialog)} preset={shareDialog?.preset || 'REVIEW'} target={shareDialog?.target || null} initialMode={shareDialog?.mode} onOpenChange={(open) => { if (!open) setShareDialog(null) }} onCreated={() => window.dispatchEvent(new Event('shareLinksChanged'))} />
-      {overlay?.kind === 'settings' && (
+      <CreateShareDialog projectId={project.id} open={retainedShareDialog.open} preset={retainedShareDialog.value?.preset || 'REVIEW'} target={retainedShareDialog.value?.target || null} initialMode={retainedShareDialog.value?.mode} onOpenChange={(open) => { if (!open) setShareDialog(null) }} onCreated={() => window.dispatchEvent(new Event('shareLinksChanged'))} />
+      {retainedOverlay.value?.kind === 'settings' && (
         <ProjectSettingsPanel
           projectId={project.id}
           variant="overlay"
-          initialSection={overlay.section}
+          initialSection={retainedOverlay.value.section}
+          open={retainedOverlay.open}
           onClose={closeOverlay}
         />
       )}
-      {overlay?.kind === 'members' && (
+      {retainedOverlay.value?.kind === 'members' && (
         <ProjectMembersPanel
           projectId={project.id}
           projectTitle={project.title}
+          open={retainedOverlay.open}
           onClose={closeOverlay}
           onMembersChange={fetchProject}
         />

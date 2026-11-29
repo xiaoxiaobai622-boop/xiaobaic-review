@@ -23,8 +23,10 @@ import { useTranslations } from 'next-intl'
 import VideoComparison, { type VideoComparisonComment } from './VideoComparison'
 import { useHlsSource, type PlaybackFailureCause } from '@/hooks/useHlsSource'
 import { useAnchoredPosition } from '@/hooks/useAnchoredPosition'
+import { usePresence, useRetainedValue } from '@/hooks/usePresence'
 import { useSubmenuClamp } from '@/hooks/useSubmenuClamp'
 import OverlayMenu from '@/components/OverlayMenu'
+import { SharedHover } from '@/components/ui/SharedHover'
 import { isEditableContextTarget, contextMenuPoint as contextMenuPointFromEvent, elementContextPoint, type ContextMenuPoint } from '@/lib/context-menu'
 import { pickQuickPreviewSource, type QuickPreviewSource } from '@/lib/video-playback'
 import { getLatestVideo } from '@/lib/video-comment-counts'
@@ -315,6 +317,15 @@ export default function AdminVideoManager({
   const bulkMoveTriggerRef = useRef<HTMLButtonElement | null>(null)
   const selectionOverflowTriggerRef = useRef<HTMLButtonElement | null>(null)
   const [selectionToolbarTarget, setSelectionToolbarTarget] = useState<HTMLElement | null>(null)
+  const retainedPreview = useRetainedValue(preview, 150)
+  const comparisonPresence = useRetainedValue(comparisonVideos, 160)
+  const selectionBarPresence = usePresence(selectedGroups.size > 0, 145)
+  const retainedSelectedCount = useRetainedValue(selectedGroups.size > 0 ? selectedGroups.size : null, 145)
+  const selectionOverflowPresence = usePresence(selectionOverflowOpen, 120)
+  const bulkMovePresence = usePresence(bulkMoveOpen, 120)
+  const retainedShareGroup = useRetainedValue(shareTypeMenuGroup, 120)
+  const retainedStatusGroup = useRetainedValue(reviewStatusMenuGroup, 120)
+  const retainedVersionGroup = useRetainedValue(versionSourceMenuGroup, 120)
 
   const closeActionMenus = useCallback((restoreFocus = true) => {
     setActionMenuGroup(null)
@@ -1220,8 +1231,16 @@ export default function AdminVideoManager({
     }
   }
 
-  const selectionToolbar = selectedGroups.size > 0 ? (
-    <section className={selectionBarStyles.bar} data-selection-bar aria-atomic="true" aria-live="polite">
+  const selectionToolbar = selectionBarPresence.mounted ? (
+    <section
+      className={selectionBarStyles.bar}
+      data-selection-bar
+      data-state={selectionBarPresence.state}
+      aria-hidden={selectedGroups.size === 0 || undefined}
+      inert={selectedGroups.size === 0 || undefined}
+      aria-atomic="true"
+      aria-live="polite"
+    >
       <div className={selectionBarStyles.info}>
         <button
           type="button"
@@ -1238,7 +1257,7 @@ export default function AdminVideoManager({
         </button>
         <div className={selectionBarStyles.text}>
           <span className={selectionBarStyles.primary}>
-            {t('selectionBarAssets', { count: selectedGroups.size })}
+            {t('selectionBarAssets', { count: retainedSelectedCount.value ?? selectedGroups.size })}
           </span>
           {selectedMetaText && (
             <span className={selectionBarStyles.secondary}>&nbsp; • {selectedMetaText}</span>
@@ -1264,70 +1283,82 @@ export default function AdminVideoManager({
               ? <Loader2 className={selectionBarStyles.spinner} />
               : <SelectionIconMore />}
           </button>
-          {selectionOverflowOpen && (
+          {selectionOverflowPresence.mounted && (
             <>
-              <div aria-hidden className="fixed inset-0 z-[80] cursor-default" onClick={() => setSelectionOverflowOpen(false)} />
-              <div role="menu" data-selection-overflow-menu className={selectionBarStyles.menu}>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={selectionBarStyles.menuItem}
-                  disabled={allGroupsSelected}
-                  onClick={() => {
-                    setSelectionOverflowOpen(false)
-                    setSelectedGroups(new Set(sortedGroupNames))
-                  }}
-                >
-                  {tc('selectAll')}
-                  {allGroupsSelected && <Check className={selectionBarStyles.menuCheck} />}
-                </button>
-                <div className={selectionBarStyles.menuSeparator} />
-                <div className={selectionBarStyles.menuLabel}>{tc('status')}</div>
-                {VIDEO_REVIEW_STATUS_OPTIONS.map((option) => {
-                  const checked = selectedStatusesAreUniform && bulkStatusValue === option.value
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={checked}
-                      className={selectionBarStyles.menuItem}
-                      disabled={bulkStatusLoading}
-                      onClick={() => {
-                        setSelectionOverflowOpen(false)
-                        void handleBulkReviewStatus(option.value)
-                      }}
-                    >
-                      <span
-                        className={selectionBarStyles.statusDot}
-                        style={{ backgroundColor: option.dotColor }}
-                        aria-hidden="true"
-                      />
-                      <span>{t(option.labelKey)}</span>
-                      {checked && <Check className={selectionBarStyles.menuCheck} />}
-                    </button>
-                  )
-                })}
-                <button
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={selectedStatusesAreUniform && bulkStatusValue === null}
-                  className={selectionBarStyles.menuItem}
-                  disabled={bulkStatusLoading}
-                  onClick={() => {
-                    setSelectionOverflowOpen(false)
-                    void handleBulkReviewStatus(null)
-                  }}
-                >
-                  <span
-                    className={`${selectionBarStyles.statusDot} ${selectionBarStyles.statusDotEmpty}`}
-                    aria-hidden="true"
-                  />
-                  <span>{t('removeReviewStatus')}</span>
-                  {selectedStatusesAreUniform && bulkStatusValue === null && (
-                    <Check className={selectionBarStyles.menuCheck} />
-                  )}
-                </button>
+              <div aria-hidden className={cn('fixed inset-0 z-[80] cursor-default', !selectionOverflowOpen && 'pointer-events-none')} onClick={() => setSelectionOverflowOpen(false)} />
+              <div
+                role="menu"
+                data-selection-overflow-menu
+                data-state={selectionOverflowPresence.state}
+                aria-hidden={!selectionOverflowOpen || undefined}
+                inert={!selectionOverflowOpen || undefined}
+                className={selectionBarStyles.menu}
+              >
+                <SharedHover radius={4} graceMs={80}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-hover-item={allGroupsSelected ? undefined : ''}
+                    className={selectionBarStyles.menuItem}
+                    disabled={allGroupsSelected}
+                    onClick={() => {
+                      setSelectionOverflowOpen(false)
+                      setSelectedGroups(new Set(sortedGroupNames))
+                    }}
+                  >
+                    {tc('selectAll')}
+                    {allGroupsSelected && <Check className={selectionBarStyles.menuCheck} />}
+                  </button>
+                  <div className={selectionBarStyles.menuSeparator} />
+                  <div className={selectionBarStyles.menuLabel}>{tc('status')}</div>
+                  {VIDEO_REVIEW_STATUS_OPTIONS.map((option) => {
+                    const checked = selectedStatusesAreUniform && bulkStatusValue === option.value
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={checked}
+                        data-hover-item={bulkStatusLoading ? undefined : ''}
+                        className={selectionBarStyles.menuItem}
+                        disabled={bulkStatusLoading}
+                        onClick={() => {
+                          setSelectionOverflowOpen(false)
+                          void handleBulkReviewStatus(option.value)
+                        }}
+                      >
+                        <span
+                          className={selectionBarStyles.statusDot}
+                          style={{ backgroundColor: option.dotColor }}
+                          aria-hidden="true"
+                        />
+                        <span>{t(option.labelKey)}</span>
+                        {checked && <Check className={selectionBarStyles.menuCheck} />}
+                      </button>
+                    )
+                  })}
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={selectedStatusesAreUniform && bulkStatusValue === null}
+                    data-hover-item={bulkStatusLoading ? undefined : ''}
+                    className={selectionBarStyles.menuItem}
+                    disabled={bulkStatusLoading}
+                    onClick={() => {
+                      setSelectionOverflowOpen(false)
+                      void handleBulkReviewStatus(null)
+                    }}
+                  >
+                    <span
+                      className={`${selectionBarStyles.statusDot} ${selectionBarStyles.statusDotEmpty}`}
+                      aria-hidden="true"
+                    />
+                    <span>{t('removeReviewStatus')}</span>
+                    {selectedStatusesAreUniform && bulkStatusValue === null && (
+                      <Check className={selectionBarStyles.menuCheck} />
+                    )}
+                  </button>
+                </SharedHover>
                 {canDelete && (
                   <>
                     <div className={selectionBarStyles.menuSeparator} />
@@ -1373,16 +1404,25 @@ export default function AdminVideoManager({
                 : <SelectionIconFolder />}
               <span className={selectionBarStyles.actionText}>{tu('moveTo')}</span>
             </button>
-            {bulkMoveOpen && (
+            {bulkMovePresence.mounted && (
               <>
                 {/* 点外关闭的捕获面：铺满整屏，所以不进 Tab 顺序、也不报给读屏。
                     键盘出口在 bulkMoveOpen 那条文档级 Esc 上。 */}
-                <div aria-hidden className="fixed inset-0 z-[80] cursor-default" onClick={() => setBulkMoveOpen(false)} />
-                <div role="menu" data-bulk-move-menu className={selectionBarStyles.menu}>
-                  <button type="button" role="menuitem" onClick={() => void handleBulkMove(null)} className={selectionBarStyles.menuItem}>{tu('rootFolder')}</button>
-                  {folders.map((folder) => (
-                    <button key={folder.id} type="button" role="menuitem" onClick={() => void handleBulkMove(folder.id)} className={selectionBarStyles.menuItem}>{folder.name}</button>
-                  ))}
+                <div aria-hidden className={cn('fixed inset-0 z-[80] cursor-default', !bulkMoveOpen && 'pointer-events-none')} onClick={() => setBulkMoveOpen(false)} />
+                <div
+                  role="menu"
+                  data-bulk-move-menu
+                  data-state={bulkMovePresence.state}
+                  aria-hidden={!bulkMoveOpen || undefined}
+                  inert={!bulkMoveOpen || undefined}
+                  className={selectionBarStyles.menu}
+                >
+                  <SharedHover radius={4} graceMs={80}>
+                    <button type="button" role="menuitem" data-hover-item="" onClick={() => void handleBulkMove(null)} className={selectionBarStyles.menuItem}>{tu('rootFolder')}</button>
+                    {folders.map((folder) => (
+                      <button key={folder.id} type="button" role="menuitem" data-hover-item="" onClick={() => void handleBulkMove(folder.id)} className={selectionBarStyles.menuItem}>{folder.name}</button>
+                    ))}
+                  </SharedHover>
                 </div>
               </>
             )}
@@ -1510,25 +1550,42 @@ export default function AdminVideoManager({
             : 'text-lg'
         )
         const renderActionMenuItems = (submenuSide: 'left' | 'right') => (
-          <>
+          <SharedHover radius={4} graceMs={80}>
             <div className="relative" onMouseEnter={() => { cancelActionSubmenuClose(); setVersionSourceMenuGroup(null); setReviewStatusMenuGroup(null); setShareTypeMenuGroup(groupName) }} onMouseLeave={scheduleActionSubmenuClose}>
-              <button type="button" role="menuitem" onClick={(event) => { event.stopPropagation(); setShareTypeMenuGroup(groupName); focusSubmenuFirstItem('share', true) }} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm hover:bg-accent" aria-haspopup="menu" aria-expanded={shareTypeMenuGroup === groupName} data-submenu-trigger="share">
+              <button type="button" role="menuitem" data-hover-item="" onClick={(event) => { event.stopPropagation(); setShareTypeMenuGroup(groupName); focusSubmenuFirstItem('share', true) }} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent" aria-haspopup="menu" aria-expanded={shareTypeMenuGroup === groupName} data-submenu-trigger="share">
                 <Share2 className="h-4 w-4" /><span className="flex-1">分享</span><ChevronRight className="h-4 w-4 text-muted-foreground" />
               </button>
-              {shareTypeMenuGroup === groupName && <div ref={shareSubmenuRef} role="menu" aria-label={`${groupName} 分享类型`} data-submenu-panel="share" onMouseEnter={cancelActionSubmenuClose} onMouseLeave={scheduleActionSubmenuClose} className={cn('absolute top-0 z-[100] w-40 rounded-[8px] border border-border bg-popover p-1 text-popover-foreground', submenuSide === 'left' ? 'right-full mr-[8.25px]' : 'left-full ml-[8.25px]')}>
-                <button type="button" role="menuitem" onClick={(event) => { event.stopPropagation(); setActionMenuGroup(null); setShareTypeMenuGroup(null); onCreateShare?.('REVIEW', { scopeType: 'VIDEO', scopeId: latestVideo.id, name: groupName, versions: groupVideos.map(video => ({ id: video.id, version: video.version, versionLabel: video.versionLabel })) }) }} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm hover:bg-accent"><MessageSquare className="h-4 w-4" />审阅分享</button>
-                <button type="button" role="menuitem" onClick={(event) => { event.stopPropagation(); setActionMenuGroup(null); setShareTypeMenuGroup(null); onCreateShare?.('DELIVERY', { scopeType: 'VIDEO', scopeId: latestVideo.id, name: groupName, versions: groupVideos.map(video => ({ id: video.id, version: video.version, versionLabel: video.versionLabel })) }) }} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm hover:bg-accent"><CheckCircle2 className="h-4 w-4" />交付分享</button>
-              </div>}
+              {retainedShareGroup.value === groupName && (
+                <div
+                  ref={shareSubmenuRef}
+                  role="menu"
+                  aria-label={`${groupName} 分享类型`}
+                  aria-hidden={shareTypeMenuGroup !== groupName || undefined}
+                  inert={shareTypeMenuGroup !== groupName || undefined}
+                  data-submenu-panel="share"
+                  data-submenu-state={shareTypeMenuGroup === groupName ? 'open' : 'closed'}
+                  data-submenu-side={submenuSide === 'left' ? 'left' : undefined}
+                  onMouseEnter={cancelActionSubmenuClose}
+                  onMouseLeave={scheduleActionSubmenuClose}
+                  className={cn(motion.submenu, 'absolute top-0 z-[100] w-40 rounded-[8px] border border-border bg-popover p-1 text-popover-foreground shadow-md', submenuSide === 'left' ? 'right-full mr-[8.25px]' : 'left-full ml-[8.25px]')}
+                >
+                <SharedHover radius={4} graceMs={80}>
+                  <button type="button" role="menuitem" data-hover-item="" onClick={(event) => { event.stopPropagation(); setActionMenuGroup(null); setShareTypeMenuGroup(null); onCreateShare?.('REVIEW', { scopeType: 'VIDEO', scopeId: latestVideo.id, name: groupName, versions: groupVideos.map(video => ({ id: video.id, version: video.version, versionLabel: video.versionLabel })) }) }} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent"><MessageSquare className="h-4 w-4" />审阅分享</button>
+                  <button type="button" role="menuitem" data-hover-item="" onClick={(event) => { event.stopPropagation(); setActionMenuGroup(null); setShareTypeMenuGroup(null); onCreateShare?.('DELIVERY', { scopeType: 'VIDEO', scopeId: latestVideo.id, name: groupName, versions: groupVideos.map(video => ({ id: video.id, version: video.version, versionLabel: video.versionLabel })) }) }} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent"><CheckCircle2 className="h-4 w-4" />交付分享</button>
+                </SharedHover>
+              </div>
+              )}
             </div>
-            <button type="button" role="menuitem" disabled={previewingGroup === groupName} aria-busy={previewingGroup === groupName} onClick={(e) => { setActionMenuGroup(null); setVersionSourceMenuGroup(null); setReviewStatusMenuGroup(null); handlePreview(groupName, e) }} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm hover:bg-accent disabled:cursor-wait disabled:opacity-70">
+            <button type="button" role="menuitem" data-hover-item="" disabled={previewingGroup === groupName} aria-busy={previewingGroup === groupName} onClick={(e) => { setActionMenuGroup(null); setVersionSourceMenuGroup(null); setReviewStatusMenuGroup(null); handlePreview(groupName, e) }} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent disabled:cursor-wait disabled:opacity-70">
               {previewingGroup === groupName ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{t('previewVideo')}
             </button>
-            <button type="button" role="menuitem" onClick={(e) => handleOpenReview(groupName, e)} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm hover:bg-accent">
+            <button type="button" role="menuitem" data-hover-item="" onClick={(e) => handleOpenReview(groupName, e)} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent">
               <ExternalLink className="h-4 w-4" />{t('openReviewPage')}
             </button>
             <button
               type="button"
               role="menuitem"
+              data-hover-item=""
               onClick={(e) => {
                 e.stopPropagation()
                 setActionMenuGroup(null)
@@ -1539,7 +1596,7 @@ export default function AdminVideoManager({
                   videos: toSorted(groupVideos, (a, b) => b.version - a.version),
                 })
               }}
-              className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm hover:bg-accent"
+              className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent"
             >
               <Layers3 className="h-4 w-4" />{t('versionInfo')}
             </button>
@@ -1556,13 +1613,14 @@ export default function AdminVideoManager({
               <button
                 type="button"
                 role="menuitem"
+                data-hover-item=""
                 onClick={(e) => {
                   e.stopPropagation()
                   setVersionSourceMenuGroup(null)
                   setReviewStatusMenuGroup(groupName)
                   focusSubmenuFirstItem('status', true)
                 }}
-                className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm hover:bg-accent"
+                className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent"
                 aria-haspopup="menu"
                 aria-expanded={reviewStatusMenuGroup === groupName}
                 data-submenu-trigger="status"
@@ -1571,43 +1629,58 @@ export default function AdminVideoManager({
                 <span className="flex-1">{t('setReviewStatus')}</span>
                 <ChevronRight className="h-4 w-4 text-muted-foreground" />
               </button>
-              {reviewStatusMenuGroup === groupName && (
-                <div ref={statusSubmenuRef} data-submenu-panel="status" onMouseEnter={cancelActionSubmenuClose} onMouseLeave={scheduleActionSubmenuClose} className={cn('absolute top-0 z-[60] w-44 overflow-hidden rounded-[8px] border border-border bg-popover p-1 text-popover-foreground', submenuSide === 'left' ? 'right-full mr-[8.25px]' : 'left-full ml-[8.25px]')} role="menu">
-                  {VIDEO_REVIEW_STATUS_OPTIONS.map(option => {
-                    const isCurrent = getEffectiveVideoReviewStatus(displayLatestVideo) === option.value
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        role="menuitem"
-                        disabled={reviewStatusUpdatingVideoId === latestVideo.id || isCurrent}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          void handleVideoReviewStatus(latestVideo, option.value)
-                        }}
-                        className="flex w-full items-center gap-2.5 rounded-sm px-3 py-2 text-left text-sm hover:bg-accent disabled:cursor-wait disabled:opacity-60"
-                      >
-                        <span className="h-2 w-2 flex-shrink-0 rounded-full" style={{ backgroundColor: option.dotColor }} />
-                        <span className="flex-1">{t(option.labelKey)}</span>
-                        {isCurrent && <Check className="h-4 w-4 text-primary" aria-hidden="true" />}
-                      </button>
-                    )
-                  })}
-                  <div className="my-1 border-t border-border" />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={reviewStatusUpdatingVideoId === latestVideo.id || getEffectiveVideoReviewStatus(displayLatestVideo) === null}
-                    onClick={async (e) => {
-                      e.stopPropagation()
-                      if (!(await appConfirm(t('removeReviewStatusConfirm')))) return
-                      void handleVideoReviewStatus(latestVideo, null)
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-sm px-3 py-2 text-left text-sm hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <CircleOff className="h-4 w-4 text-muted-foreground" />
-                    {t('removeReviewStatus')}
-                  </button>
+              {retainedStatusGroup.value === groupName && (
+                <div
+                  ref={statusSubmenuRef}
+                  data-submenu-panel="status"
+                  data-submenu-state={reviewStatusMenuGroup === groupName ? 'open' : 'closed'}
+                  data-submenu-side={submenuSide === 'left' ? 'left' : undefined}
+                  aria-hidden={reviewStatusMenuGroup !== groupName || undefined}
+                  inert={reviewStatusMenuGroup !== groupName || undefined}
+                  onMouseEnter={cancelActionSubmenuClose}
+                  onMouseLeave={scheduleActionSubmenuClose}
+                  className={cn(motion.submenu, 'absolute top-0 z-[60] w-44 overflow-hidden rounded-[8px] border border-border bg-popover p-1 text-popover-foreground shadow-md', submenuSide === 'left' ? 'right-full mr-[8.25px]' : 'left-full ml-[8.25px]')}
+                  role="menu"
+                >
+                  <SharedHover radius={4} graceMs={80}>
+                    {VIDEO_REVIEW_STATUS_OPTIONS.map(option => {
+                      const isCurrent = getEffectiveVideoReviewStatus(displayLatestVideo) === option.value
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          role="menuitem"
+                          data-hover-item=""
+                          disabled={reviewStatusUpdatingVideoId === latestVideo.id || isCurrent}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void handleVideoReviewStatus(latestVideo, option.value)
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent disabled:cursor-wait disabled:opacity-60"
+                        >
+                          <span className="h-2 w-2 flex-shrink-0 rounded-full" style={{ backgroundColor: option.dotColor }} />
+                          <span className="flex-1">{t(option.labelKey)}</span>
+                          {isCurrent && <Check className="h-4 w-4 text-primary" aria-hidden="true" />}
+                        </button>
+                      )
+                    })}
+                    <div className="my-1 border-t border-border" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-hover-item=""
+                      disabled={reviewStatusUpdatingVideoId === latestVideo.id || getEffectiveVideoReviewStatus(displayLatestVideo) === null}
+                      onClick={async (e) => {
+                        e.stopPropagation()
+                        if (!(await appConfirm(t('removeReviewStatusConfirm')))) return
+                        void handleVideoReviewStatus(latestVideo, null)
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <CircleOff className="h-4 w-4 text-muted-foreground" />
+                      {t('removeReviewStatus')}
+                    </button>
+                  </SharedHover>
                 </div>
               )}
             </div>
@@ -1626,13 +1699,14 @@ export default function AdminVideoManager({
                 <button
                   type="button"
                   role="menuitem"
+                  data-hover-item=""
                   onClick={(e) => {
                     e.stopPropagation()
                     setReviewStatusMenuGroup(null)
                     setVersionSourceMenuGroup(groupName)
                     focusSubmenuFirstItem('version', true)
                   }}
-                  className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm hover:bg-accent"
+                  className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent"
                   aria-haspopup="menu"
                   aria-expanded={versionSourceMenuGroup === groupName}
                   data-submenu-trigger="version"
@@ -1641,42 +1715,56 @@ export default function AdminVideoManager({
                   <span className="flex-1">{t('uploadNewVersion')}</span>
                   <ChevronRight className="h-4 w-4 text-muted-foreground" />
                 </button>
-                {versionSourceMenuGroup === groupName && (
-                  <div ref={versionSubmenuRef} data-submenu-panel="version" onMouseEnter={cancelActionSubmenuClose} onMouseLeave={scheduleActionSubmenuClose} className={cn('absolute top-0 z-[60] w-40 overflow-hidden rounded-[8px] border border-border bg-popover p-1 text-popover-foreground', submenuSide === 'left' ? 'right-full mr-[8.25px]' : 'left-full ml-[8.25px]')} role="menu">
-                    <button type="button" onClick={(e) => openLocalVersionPicker(groupName, e)} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm hover:bg-accent">
-                      <Upload className="h-4 w-4" />{t('localUpload')}
-                    </button>
-                    <button type="button" onClick={(e) => openCollectionVersionPicker(groupName, e)} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm hover:bg-accent">
-                      <FolderInput className="h-4 w-4" />{t('collectionReplace')}
-                    </button>
+                {retainedVersionGroup.value === groupName && (
+                  <div
+                    ref={versionSubmenuRef}
+                    data-submenu-panel="version"
+                    data-submenu-state={versionSourceMenuGroup === groupName ? 'open' : 'closed'}
+                    data-submenu-side={submenuSide === 'left' ? 'left' : undefined}
+                    aria-hidden={versionSourceMenuGroup !== groupName || undefined}
+                    inert={versionSourceMenuGroup !== groupName || undefined}
+                    onMouseEnter={cancelActionSubmenuClose}
+                    onMouseLeave={scheduleActionSubmenuClose}
+                    className={cn(motion.submenu, 'absolute top-0 z-[60] w-40 overflow-hidden rounded-[8px] border border-border bg-popover p-1 text-popover-foreground shadow-md', submenuSide === 'left' ? 'right-full mr-[8.25px]' : 'left-full ml-[8.25px]')}
+                    role="menu"
+                  >
+                    <SharedHover radius={4} graceMs={80}>
+                      <button type="button" data-hover-item="" onClick={(e) => openLocalVersionPicker(groupName, e)} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent">
+                        <Upload className="h-4 w-4" />{t('localUpload')}
+                      </button>
+                      <button type="button" data-hover-item="" onClick={(e) => openCollectionVersionPicker(groupName, e)} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent">
+                        <FolderInput className="h-4 w-4" />{t('collectionReplace')}
+                      </button>
+                    </SharedHover>
                   </div>
                 )}
               </div>
             )}
             <button
               type="button"
+              data-hover-item=""
               disabled={groupVideos.filter(v => v.status === 'READY').length < 2}
               onClick={(e) => { setActionMenuGroup(null); setVersionSourceMenuGroup(null); setReviewStatusMenuGroup(null); handleCompare(groupName, e) }}
-              className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
             >
               <GitCompareArrows className="h-4 w-4" />{t('compareVersions')}
             </button>
             {projectStatus !== 'APPROVED' && (
               <>
-                <button type="button" onClick={(e) => { setActionMenuGroup(null); setVersionSourceMenuGroup(null); setReviewStatusMenuGroup(null); handleStartEditGroupName(groupName, e) }} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm hover:bg-accent">
+                <button type="button" data-hover-item="" onClick={(e) => { setActionMenuGroup(null); setVersionSourceMenuGroup(null); setReviewStatusMenuGroup(null); handleStartEditGroupName(groupName, e) }} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent">
                   <Pencil className="h-4 w-4" />{t('editVideoName')}
                 </button>
                 {canDelete && (
                   <>
                     <div className="my-1 border-t border-border" />
-                    <button type="button" onClick={(e) => { setActionMenuGroup(null); setVersionSourceMenuGroup(null); setReviewStatusMenuGroup(null); handleDeleteGroup(groupName, e) }} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm text-destructive hover:bg-destructive/10">
+                    <button type="button" onClick={(e) => { setActionMenuGroup(null); setVersionSourceMenuGroup(null); setReviewStatusMenuGroup(null); handleDeleteGroup(groupName, e) }} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm text-destructive transition-colors hover:bg-destructive/10">
                       <Trash2 className="h-4 w-4" />{t('deleteVideo')}
                     </button>
                   </>
                 )}
               </>
             )}
-          </>
+          </SharedHover>
         )
 
         return (
@@ -2225,7 +2313,7 @@ export default function AdminVideoManager({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!preview} onOpenChange={(open) => !open && setPreview(null)}>
+      <Dialog open={retainedPreview.open} onOpenChange={(open) => !open && setPreview(null)}>
         <DialogContent
           className="sm:max-w-3xl"
           onCloseAutoFocus={(event) => {
@@ -2234,32 +2322,33 @@ export default function AdminVideoManager({
           }}
         >
           <DialogHeader>
-            <DialogTitle className="truncate">{preview?.name} — {preview?.label}</DialogTitle>
+            <DialogTitle className="truncate">{retainedPreview.value?.name} — {retainedPreview.value?.label}</DialogTitle>
           </DialogHeader>
-          {preview && (preview.source === 'unavailable' || preview.failure) ? (
+          {retainedPreview.value && (retainedPreview.value.source === 'unavailable' || retainedPreview.value.failure) ? (
             <div className="space-y-4 rounded-lg border border-border bg-muted/30 p-6 text-center">
               <p className="text-sm text-muted-foreground">
-                {preview.source === 'unavailable'
+                {retainedPreview.value.source === 'unavailable'
                   ? t('previewUnavailable')
-                  : preview.failure === 'hls-unsupported'
+                  : retainedPreview.value.failure === 'hls-unsupported'
                     ? t('previewHlsOnly')
                     : t('previewLoadFailed')}
               </p>
               <Button
                 type="button"
                 onClick={(event) => {
+                  const targetName = retainedPreview.value?.name
                   setPreview(null)
-                  handleOpenReview(preview.name, event)
+                  if (targetName) handleOpenReview(targetName, event)
                 }}
               >
                 <ExternalLink className="mr-2 h-4 w-4" />
                 {t('openReviewPage')}
               </Button>
             </div>
-          ) : preview ? (
+          ) : retainedPreview.value ? (
             <QuickPreviewPlayer
-              progressiveUrl={preview.source === 'progressive' ? preview.progressiveUrl : undefined}
-              hlsUrl={preview.source === 'hls' ? preview.hlsUrl : undefined}
+              progressiveUrl={retainedPreview.value.source === 'progressive' ? retainedPreview.value.progressiveUrl : undefined}
+              hlsUrl={retainedPreview.value.source === 'hls' ? retainedPreview.value.hlsUrl : undefined}
               onPlaybackError={(cause) => {
                 setPreview(current => {
                   if (!current || current.failure) return current
@@ -2271,9 +2360,10 @@ export default function AdminVideoManager({
         </DialogContent>
       </Dialog>
 
-      {comparisonVideos && (
+      {comparisonPresence.value && (
         <VideoComparison
-          videoVersions={comparisonVideos}
+          open={comparisonPresence.open}
+          videoVersions={comparisonPresence.value}
           comments={comparisonComments}
           defaultQuality="720p"
           onClose={() => {

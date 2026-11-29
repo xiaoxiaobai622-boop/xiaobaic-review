@@ -3,11 +3,14 @@
 import { useEffect, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { X, ChevronLeft, ChevronRight, Download, ImageOff } from 'lucide-react'
+import motion from '@/components/ui/surface-motion.module.css'
+import { cn } from '@/lib/utils'
 import type { GalleryPhoto } from './PhotoGrid'
 
 interface PhotoLightboxProps {
   photos: GalleryPhoto[]
   index: number
+  open?: boolean
   buildPhotoUrl: (photoId: string, variant: 'thumb' | 'full') => string
   onClose: () => void
   onNavigate: (index: number) => void
@@ -17,6 +20,7 @@ interface PhotoLightboxProps {
 export default function PhotoLightbox({
   photos,
   index,
+  open = true,
   buildPhotoUrl,
   onClose,
   onNavigate,
@@ -34,6 +38,7 @@ export default function PhotoLightbox({
   }, [index, photos.length, onNavigate])
 
   useEffect(() => {
+    if (!open) return
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
       else if (e.key === 'ArrowLeft') goPrev()
@@ -41,7 +46,7 @@ export default function PhotoLightbox({
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [onClose, goPrev, goNext])
+  }, [open, onClose, goPrev, goNext])
 
   if (!photo) return null
 
@@ -57,7 +62,18 @@ export default function PhotoLightbox({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-background/95 backdrop-blur-sm flex flex-col">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-hidden={!open || undefined}
+      inert={!open || undefined}
+      data-state={open ? 'open' : 'closed'}
+      className={cn(
+        motion.surface,
+        motion.modalCard,
+        'fixed inset-0 z-50 bg-background/95 backdrop-blur-sm flex flex-col',
+      )}
+    >
       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-border flex-shrink-0">
         <p className="text-sm font-medium truncate min-w-0">
           {photo.fileName}

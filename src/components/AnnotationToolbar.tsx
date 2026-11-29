@@ -5,9 +5,11 @@ import { createPortal } from 'react-dom'
 import { useTranslations } from 'next-intl'
 import { Pencil, Undo2, X, Minus, Plus, ChevronUp, ChevronDown, ArrowUpRight, Square } from 'lucide-react'
 import { AnnotationColor, ANNOTATION_COLORS, DrawingTool } from '@/types/annotations'
+import motion from '@/components/ui/surface-motion.module.css'
 import { cn } from '@/lib/utils'
 
 interface AnnotationToolbarProps {
+  open?: boolean
   activeTool: DrawingTool
   activeColor: AnnotationColor
   strokeWidth: number
@@ -49,6 +51,7 @@ function closestStepIndex(value: number): number {
 }
 
 export default function AnnotationToolbar({
+  open = true,
   activeTool,
   activeColor,
   strokeWidth,
@@ -98,7 +101,17 @@ export default function AnnotationToolbar({
       : null
 
     return propertiesTarget ? createPortal(
-        <div className="flex h-8 w-max max-w-full items-center gap-0.5 overflow-x-auto rounded-md border border-border/70 bg-popover px-0.5 text-popover-foreground shadow-sm">
+        <div
+          data-state={open ? 'open' : 'closed'}
+          data-side="bottom"
+          aria-hidden={!open || undefined}
+          inert={!open || undefined}
+          className={cn(
+            motion.surface,
+            motion.anchored,
+            'flex h-8 w-max max-w-full origin-top items-center gap-0.5 overflow-x-auto rounded-md border border-border/70 bg-popover px-0.5 text-popover-foreground shadow-sm',
+          )}
+        >
           <div className="flex shrink-0 items-center gap-1 px-0.5" aria-label="批注颜色">
             {ANNOTATION_COLORS.map((color) => (
               <button
@@ -205,8 +218,14 @@ export default function AnnotationToolbar({
       <button
         type="button"
         onClick={() => setMinimized(false)}
+        data-state={open ? 'open' : 'closed'}
+        data-side="bottom"
+        aria-hidden={!open || undefined}
+        inert={!open || undefined}
         className={cn(
-          'z-30 flex shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-black/85 px-2.5 py-1.5 text-white/80 shadow-2xl backdrop-blur-sm transition-colors hover:text-white',
+          motion.surface,
+          motion.anchored,
+          'z-30 flex shrink-0 origin-top items-center gap-1.5 rounded-lg border border-white/10 bg-black/85 px-2.5 py-1.5 text-white/80 shadow-2xl backdrop-blur-sm transition-colors hover:text-white',
           placement === 'overlay' && 'absolute left-3 top-3'
         )}
         title={t('showDrawingTools')}
@@ -219,8 +238,14 @@ export default function AnnotationToolbar({
 
   return (
     <div
+      data-state={open ? 'open' : 'closed'}
+      data-side="bottom"
+      aria-hidden={!open || undefined}
+      inert={!open || undefined}
       className={cn(
-        'z-30 flex w-max items-center gap-1.5 rounded-xl border border-white/10 bg-black/85 px-2.5 py-2 shadow-2xl backdrop-blur-sm sm:px-3',
+        motion.surface,
+        motion.anchored,
+        'z-30 flex w-max origin-top items-center gap-1.5 rounded-xl border border-white/10 bg-black/85 px-2.5 py-2 shadow-2xl backdrop-blur-sm sm:px-3',
         placement === 'overlay'
           ? 'absolute left-1/2 top-3 max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-col'
           : 'relative flex-row'

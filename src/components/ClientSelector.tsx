@@ -7,6 +7,9 @@ import { Label } from '@/components/ui/label'
 import { Building2, User, Plus, Check } from 'lucide-react'
 import { apiFetch, apiPost } from '@/lib/api-client'
 import { logError } from '@/lib/logging'
+import motion from '@/components/ui/surface-motion.module.css'
+import { usePresence } from '@/hooks/usePresence'
+import { cn } from '@/lib/utils'
 
 interface ClientContact {
   id: string
@@ -51,6 +54,9 @@ export function ClientSelector({
   const [contacts, setContacts] = useState<ClientContact[]>([])
   const [showCompanyDropdown, setShowCompanyDropdown] = useState(false)
   const [showContactDropdown, setShowContactDropdown] = useState(false)
+  const companyDropdownPresence = usePresence(showCompanyDropdown, 130)
+  const contactDropdownOpen = showContactDropdown && contacts.length > 0
+  const contactDropdownPresence = usePresence(contactDropdownOpen, 130)
 
   useEffect(() => {
     if (!showCompanyDropdown && !showContactDropdown) return
@@ -239,8 +245,18 @@ export function ClientSelector({
             )}
           </div>
           
-          {showCompanyDropdown && (
-            <div className="absolute z-50 w-full mt-1 bg-popover border border-border rounded-md shadow-lg max-h-60 overflow-y-auto animate-in fade-in-0 zoom-in-95 duration-150 origin-top">
+          {companyDropdownPresence.mounted && (
+            <div
+              data-state={companyDropdownPresence.state}
+              data-side="bottom"
+              aria-hidden={!showCompanyDropdown || undefined}
+              inert={!showCompanyDropdown || undefined}
+              className={cn(
+                motion.surface,
+                motion.anchored,
+                'absolute z-50 w-full mt-1 origin-top bg-popover border border-border rounded-md shadow-lg max-h-60 overflow-y-auto',
+              )}
+            >
               {loading ? (
                 <div className="px-3 py-2 text-sm text-muted-foreground">{tc('loading')}</div>
               ) : (
@@ -307,8 +323,18 @@ export function ClientSelector({
               />
             </div>
             
-            {showContactDropdown && contacts.length > 0 && (
-              <div className="absolute z-50 w-full mt-1 bg-popover border border-border rounded-md shadow-lg max-h-60 overflow-y-auto animate-in fade-in-0 zoom-in-95 duration-150 origin-top">
+            {contactDropdownPresence.mounted && (
+              <div
+                data-state={contactDropdownPresence.state}
+                data-side="bottom"
+                aria-hidden={!contactDropdownOpen || undefined}
+                inert={!contactDropdownOpen || undefined}
+                className={cn(
+                  motion.surface,
+                  motion.anchored,
+                  'absolute z-50 w-full mt-1 origin-top bg-popover border border-border rounded-md shadow-lg max-h-60 overflow-y-auto',
+                )}
+              >
                 {contacts.map((contact) => (
                   <button
                     key={contact.id}

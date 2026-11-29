@@ -7,6 +7,7 @@ import { Funnel } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useTranslations } from 'next-intl'
 import ReviewPopup from '@/components/ReviewPopup'
+import { SharedHover } from '@/components/ui/SharedHover'
 
 interface FilterOption {
   value: string
@@ -28,9 +29,11 @@ interface FilterDropdownProps {
   triggerLabel?: string
   triggerIcon?: React.ReactNode
   width?: number
+  triggerClassName?: string
+  sharedHover?: boolean
 }
 
-export default function FilterDropdown({ groups, triggerLabel, triggerIcon, width = 220 }: FilterDropdownProps) {
+export default function FilterDropdown({ groups, triggerLabel, triggerIcon, width = 220, triggerClassName, sharedHover = false }: FilterDropdownProps) {
   const t = useTranslations('common')
   const [isOpen, setIsOpen] = useState(false)
   const [searchByGroup, setSearchByGroup] = useState<Record<string, string>>({})
@@ -43,16 +46,108 @@ export default function FilterDropdown({ groups, triggerLabel, triggerIcon, widt
     return g.options.length > 0 && g.selected.size > 0 && g.selected.size < g.options.length
   })
 
+  const renderGroups = () => groups.map((group, index) => {
+    const allSelected = group.options.length > 0 && group.selected.size === group.options.length
+    const search = (searchByGroup[group.key] || '').toLowerCase().trim()
+    const visibleOptions = group.searchable && search
+      ? group.options.filter(o => o.label.toLowerCase().includes(search))
+      : group.options
+
+    const toggleAll = () => {
+      if (allSelected) {
+        group.onChange(new Set())
+      } else {
+        group.onChange(new Set(group.options.map(o => o.value)))
+      }
+    }
+
+    const toggleOption = (value: string) => {
+      const newSelected = new Set(group.selected)
+      if (newSelected.has(value)) {
+        newSelected.delete(value)
+      } else {
+        newSelected.add(value)
+      }
+      group.onChange(newSelected)
+    }
+
+    if (group.options.length === 0) return null
+
+    const optionRowClass = sharedHover
+      ? 'flex items-center gap-2 rounded px-2 py-1 cursor-pointer focus-within:bg-foreground/[0.06] dark:focus-within:bg-foreground/[0.12]'
+      : 'flex items-center gap-2 rounded px-2 py-1 cursor-pointer hover:bg-accent focus-within:bg-accent'
+
+    return (
+      <div key={group.key}>
+        {index > 0 && <div className="border-t border-border my-2" />}
+
+        <div className="px-2 py-1 text-xs font-medium text-muted-foreground flex items-center justify-between">
+          <span>{group.label}</span>
+          <span className="text-muted-foreground">
+            {group.selected.size}/{group.options.length}
+          </span>
+        </div>
+
+        {group.searchable && group.options.length > 5 && (
+          <Input
+            type="text"
+            value={searchByGroup[group.key] || ''}
+            onChange={(e) => setSearchByGroup(prev => ({ ...prev, [group.key]: e.target.value }))}
+            placeholder={group.searchPlaceholder || t('search')}
+            aria-label={group.searchPlaceholder || t('search')}
+            className="h-7 text-xs my-1"
+          />
+        )}
+
+        <label data-hover-item={sharedHover ? '' : undefined} className={optionRowClass}>
+          <input
+            type="checkbox"
+            checked={allSelected}
+            onChange={toggleAll}
+            className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary"
+          />
+          <span className="text-xs font-medium">{t('all')}</span>
+        </label>
+
+        {visibleOptions.map((option) => (
+          <label
+            key={option.value}
+            data-hover-item={sharedHover ? '' : undefined}
+            className={optionRowClass}
+          >
+            <input
+              type="checkbox"
+              checked={group.selected.has(option.value)}
+              onChange={() => toggleOption(option.value)}
+              className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary"
+            />
+            <span className="text-xs truncate">{option.label}</span>
+          </label>
+        ))}
+
+        {group.searchable && search && visibleOptions.length === 0 && (
+          <div className="px-2 py-1 text-xs italic text-muted-foreground">
+            {t('noResults')}
+          </div>
+        )}
+      </div>
+    )
+  })
+
   return (
     <div className="relative">
       <Button
         ref={triggerRef}
         variant="outline"
         size="sm"
+        data-hover-item={sharedHover ? '' : undefined}
+        data-hover-active={sharedHover && isOpen ? 'true' : undefined}
         onClick={() => setIsOpen(!isOpen)}
         disabled={!hasAnyOption}
         className={cn(
-          isFiltering && 'text-primary border-primary'
+          triggerClassName,
+          sharedHover && isOpen && 'bg-foreground/[0.07] dark:bg-foreground/[0.14]',
+          isFiltering && 'text-primary border-primary hover:text-primary hover:border-primary'
         )}
         title={triggerLabel || t('filter')}
         aria-haspopup="dialog"
@@ -78,90 +173,15 @@ export default function FilterDropdown({ groups, triggerLabel, triggerIcon, widt
         align="end"
         width={width}
       >
-        <div className="p-1">
-          {groups.map((group, index) => {
-            const allSelected = group.options.length > 0 && group.selected.size === group.options.length
-            const search = (searchByGroup[group.key] || '').toLowerCase().trim()
-            const visibleOptions = group.searchable && search
-              ? group.options.filter(o => o.label.toLowerCase().includes(search))
-              : group.options
-
-            const toggleAll = () => {
-              if (allSelected) {
-                group.onChange(new Set())
-              } else {
-                group.onChange(new Set(group.options.map(o => o.value)))
-              }
-            }
-
-            const toggleOption = (value: string) => {
-              const newSelected = new Set(group.selected)
-              if (newSelected.has(value)) {
-                newSelected.delete(value)
-              } else {
-                newSelected.add(value)
-              }
-              group.onChange(newSelected)
-            }
-
-            if (group.options.length === 0) return null
-
-            return (
-              <div key={group.key}>
-                {index > 0 && <div className="border-t border-border my-2" />}
-
-                <div className="px-2 py-1 text-xs font-medium text-muted-foreground flex items-center justify-between">
-                  <span>{group.label}</span>
-                  <span className="text-muted-foreground">
-                    {group.selected.size}/{group.options.length}
-                  </span>
-                </div>
-
-                {group.searchable && group.options.length > 5 && (
-                  <Input
-                    type="text"
-                    value={searchByGroup[group.key] || ''}
-                    onChange={(e) => setSearchByGroup(prev => ({ ...prev, [group.key]: e.target.value }))}
-                    placeholder={group.searchPlaceholder || t('search')}
-                    aria-label={group.searchPlaceholder || t('search')}
-                    className="h-7 text-xs my-1"
-                  />
-                )}
-
-                <label className="flex items-center gap-2 rounded px-2 py-1 cursor-pointer hover:bg-accent focus-within:bg-accent">
-                  <input
-                    type="checkbox"
-                    checked={allSelected}
-                    onChange={toggleAll}
-                    className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary"
-                  />
-                  <span className="text-xs font-medium">{t('all')}</span>
-                </label>
-
-                {visibleOptions.map((option) => (
-                  <label
-                    key={option.value}
-                    className="flex items-center gap-2 rounded px-2 py-1 cursor-pointer hover:bg-accent focus-within:bg-accent"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={group.selected.has(option.value)}
-                      onChange={() => toggleOption(option.value)}
-                      className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary"
-                    />
-                    <span className="text-xs truncate">{option.label}</span>
-                  </label>
-                ))}
-
-                {group.searchable && search && visibleOptions.length === 0 && (
-                  <div className="px-2 py-1 text-xs italic text-muted-foreground">
-                    {t('noResults')}
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
+        {sharedHover ? (
+          <SharedHover className="p-1" radius={4} graceMs={80}>
+            {renderGroups()}
+          </SharedHover>
+        ) : (
+          <div className="p-1">
+            {renderGroups()}
+          </div>
+        )}
       </ReviewPopup>
     </div>
   )

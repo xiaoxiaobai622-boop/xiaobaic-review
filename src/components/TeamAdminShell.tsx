@@ -1,6 +1,7 @@
 'use client'
 
 import { useSlidingIndicator } from '@/hooks/useSlidingIndicator'
+import { SharedHover } from '@/components/ui/SharedHover'
 import { useLayoutEffect } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
@@ -93,22 +94,24 @@ export default function TeamAdminShell({ children }: { children: React.ReactNode
           <div className="px-4 py-4 lg:px-5 lg:py-6">
             <p className="text-base font-semibold">团队管理</p>
           </div>
-          <nav aria-label="团队管理菜单" className="grid min-w-0 grid-cols-2 gap-1 px-3 pb-3 lg:block lg:space-y-1 lg:px-3 lg:pb-0">
+          <SharedHover as="nav" aria-label="团队管理菜单" radius={6} graceMs={90} className="grid min-w-0 grid-cols-2 gap-1 px-3 pb-3 lg:block lg:space-y-1 lg:px-3 lg:pb-0">
             {visibleSections.map(({ key, label, href, icon: Icon }) => {
               const active = key === section.key
               return (
                 <Link
                   key={key}
                   href={href}
+                  data-hover-item=""
+                  data-hover-active={active ? 'true' : undefined}
                   aria-current={active ? 'page' : undefined}
-                  className={`flex min-w-0 items-center gap-2 rounded-md px-3 py-2.5 text-sm transition-colors lg:w-full ${active ? 'bg-primary-visible font-medium text-primary' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}
+                  className={`flex min-w-0 items-center gap-2 rounded-md px-3 py-2.5 text-sm transition-colors lg:w-full ${active ? 'bg-primary-visible font-medium text-primary' : 'text-muted-foreground hover:bg-transparent hover:text-foreground'}`}
                 >
                   <Icon className="h-4 w-4" />
                   {label}
                 </Link>
               )
             })}
-          </nav>
+          </SharedHover>
         </aside>
 
         <main className="scrollbar-hidden min-w-0 flex-1 px-4 py-5 sm:px-6 lg:min-h-0 lg:overflow-y-auto lg:rounded-[8px] lg:bg-popover lg:px-8 lg:py-7">

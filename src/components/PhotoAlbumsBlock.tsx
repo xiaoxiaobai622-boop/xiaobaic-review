@@ -15,6 +15,7 @@ import { Input } from './ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from './ui/dialog'
 import type { GalleryPhoto } from './PhotoGrid'
 import PhotoLightbox from './PhotoLightbox'
+import { useRetainedValue } from '@/hooks/usePresence'
 import { usePhotoUploadQueue } from '@/hooks/usePhotoUploadQueue'
 import { apiFetch } from '@/lib/api-client'
 import { ALLOWED_PHOTO_TYPES } from '@/lib/file-validation'
@@ -63,6 +64,7 @@ export default function PhotoAlbumsBlock({ projectId, sortMode = 'date', onCount
   const [savingAlbum, setSavingAlbum] = useState(false)
 
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
+  const lightboxPresence = useRetainedValue(lightboxIndex, 150)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [isDragOver, setIsDragOver] = useState(false)
 
@@ -620,10 +622,11 @@ export default function PhotoAlbumsBlock({ projectId, sortMode = 'date', onCount
         </>
       )}
 
-      {lightboxIndex !== null && (
+      {lightboxPresence.value !== null && (
         <PhotoLightbox
           photos={photos}
-          index={lightboxIndex}
+          index={lightboxPresence.value}
+          open={lightboxPresence.open}
           buildPhotoUrl={buildPhotoUrl}
           onClose={() => setLightboxIndex(null)}
           onNavigate={setLightboxIndex}

@@ -5,6 +5,7 @@ import { useSlidingIndicator } from '@/hooks/useSlidingIndicator'
 import { useRouter } from 'next/navigation'
 import { Search, X } from 'lucide-react'
 import { Input } from '@/components/ui/input'
+import { SharedHover } from '@/components/ui/SharedHover'
 import { apiFetch } from '@/lib/api-client'
 import { initialsFromName } from '@/components/InitialsAvatar'
 import { formatDuration, formatDate } from '@/lib/utils'
@@ -165,41 +166,45 @@ export default function RailSearchPage() {
             <Empty title="没有匹配的结果" hint="换个关键字，或把类型切回全部" />
           )}
 
-          {(type !== 'assets' ? projects : []).map((row) => (
-            <button
-              key={`p-${row.id}`}
-              type="button"
-              data-search-row
-              onClick={() => router.push(`/studio/projects/${row.id}`)}
-              className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-accent focus-visible:bg-accent"
-            >
-              <Tile text={row.title} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium text-foreground">{row.title}</span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  项目 {row.projectCode} · {row.videoCount} 个视频 · {t(STATUS_LABEL_KEY[row.status] || 'statusInReview')}
+          <SharedHover radius={6} graceMs={85}>
+            {(type !== 'assets' ? projects : []).map((row) => (
+              <button
+                key={`p-${row.id}`}
+                type="button"
+                data-search-row
+                data-hover-item=""
+                onClick={() => router.push(`/studio/projects/${row.id}`)}
+                className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-transparent focus-visible:bg-accent"
+              >
+                <Tile text={row.title} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium text-foreground">{row.title}</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    项目 {row.projectCode} · {row.videoCount} 个视频 · {t(STATUS_LABEL_KEY[row.status] || 'statusInReview')}
+                  </span>
                 </span>
-              </span>
-            </button>
-          ))}
+              </button>
+            ))}
 
-          {(type !== 'projects' ? assets : []).map((row) => (
-            <button
-              key={`a-${row.id}`}
-              type="button"
-              data-search-row
-              onClick={() => openAsset(row)}
-              className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-accent focus-visible:bg-accent"
-            >
-              <Tile text={row.name} duration={formatDuration(row.duration)} src={thumbs[row.id]} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium text-foreground">{row.name}</span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  {row.projectTitle} › {row.folderName || '根目录'} · {row.versionLabel} · {formatDate(row.createdAt)}
+            {(type !== 'projects' ? assets : []).map((row) => (
+              <button
+                key={`a-${row.id}`}
+                type="button"
+                data-search-row
+                data-hover-item=""
+                onClick={() => openAsset(row)}
+                className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-transparent focus-visible:bg-accent"
+              >
+                <Tile text={row.name} duration={formatDuration(row.duration)} src={thumbs[row.id]} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium text-foreground">{row.name}</span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {row.projectTitle} › {row.folderName || '根目录'} · {row.versionLabel} · {formatDate(row.createdAt)}
+                  </span>
                 </span>
-              </span>
-            </button>
-          ))}
+              </button>
+            ))}
+          </SharedHover>
 
           {status === 'ready' && total > 0 && (
             <p className="px-2 py-3 text-xs text-muted-foreground">

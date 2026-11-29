@@ -9,6 +9,7 @@ import { useRouter } from 'next/navigation'
 import { Upload, Pause, Play, X } from 'lucide-react'
 import * as tus from 'tus-js-client'
 import { cn, formatFileSize } from '@/lib/utils'
+import motion from '@/components/ui/surface-motion.module.css'
 import { apiPost, apiDelete } from '@/lib/api-client'
 import { getAccessToken } from '@/lib/token-store'
 import { getTusUploadErrorMessage, createTusAfterResponseHandler, createTusShouldRetryHandler, resetTusAuthRetry } from '@/lib/tus-error'
@@ -411,7 +412,10 @@ export default function VideoUpload({ projectId, videoName, onUploadComplete, in
 
   if (compact) {
     return (
-      <div className="fixed bottom-4 right-4 z-[80] w-[min(24rem,calc(100vw-2rem))] rounded-lg border border-border bg-popover p-4 text-popover-foreground shadow-xl">
+      <div
+        data-state="open"
+        className={cn(motion.surface, motion.floatingCard, 'fixed bottom-4 right-4 z-[80] w-[min(24rem,calc(100vw-2rem))] rounded-lg border border-border bg-popover p-4 text-popover-foreground shadow-xl')}
+      >
         <div className="flex items-start gap-3">
           <span className="rounded-md bg-primary/10 p-2 text-primary">
             <Upload className="h-4 w-4" />

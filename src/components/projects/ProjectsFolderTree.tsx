@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
+import { SharedHover } from '@/components/ui/SharedHover'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
   MAX_FOLDER_DEPTH, PROJECT_DND_MIME, collectDescendantIds, folderDepth, folderPath,
@@ -372,21 +373,22 @@ export default function ProjectsFolderTree({
 
   const rowClass = (active: boolean, isDropTarget: boolean, contextActive = false) => [
     'group/row w-full flex items-center gap-1 pr-1.5 h-9 rounded-lg text-sm transition-colors',
-    active || contextActive ? 'bg-primary-visible text-foreground border-2 border-primary-visible font-semibold' : 'hover:bg-accent/60 border-2 border-transparent text-foreground',
+    active || contextActive ? 'bg-primary-visible text-foreground border-2 border-primary-visible font-semibold' : 'border-2 border-transparent text-foreground',
     isDropTarget ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : '',
   ].join(' ')
 
   return (
     <nav aria-label={t('folder')} className="min-w-0">
-      <div className="flex items-center gap-1.5 px-1 pb-1.5">
+      <SharedHover className="flex items-center gap-1.5 px-1 pb-1.5" radius={6} graceMs={80}>
         <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('folder')}</span>
         {isAdmin && (
           <button
             type="button"
+            data-hover-item
             onClick={() => { setEditor({ mode: 'create', parentId: null }); setDraft(''); setEditorError('') }}
             aria-label={t('folderNew')}
             title={t('folderNew')}
-            className="ml-auto w-7 h-7 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring inline-flex items-center justify-center"
+            className="ml-auto w-7 h-7 rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring inline-flex items-center justify-center"
           >
             <FolderPlus className="w-4 h-4" />
           </button>
@@ -395,112 +397,129 @@ export default function ProjectsFolderTree({
         {onCollapseRail && (
           <button
             type="button"
+            data-hover-item
             onClick={onCollapseRail}
             aria-label={t('folderRailCollapse')}
             title={t('folderRailCollapse')}
-            className={`${isAdmin ? '' : 'ml-auto'} w-7 h-7 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring inline-flex items-center justify-center`}
+            className={`${isAdmin ? '' : 'ml-auto'} w-7 h-7 rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring inline-flex items-center justify-center`}
           >
             <PanelLeftClose className="w-4 h-4" />
           </button>
         )}
-      </div>
+      </SharedHover>
 
-      <ul className="space-y-0.5">
-        <li>
-          <button type="button" onClick={() => onOpen(null)} className={rowClass(openFolderId === null, false)}>
-            <Home className="w-4 h-4 flex-shrink-0 ml-1.5" aria-hidden />
-            <span className="flex-1 min-w-0 truncate text-left">{t('statAll')}</span>
-            <CountBadge value={total} onActive={openFolderId === null} />
-          </button>
-        </li>
+      <SharedHover radius={8} graceMs={90}>
+        <ul className="space-y-0.5">
+          <li>
+            <button
+              type="button"
+              data-hover-item
+              data-hover-active={openFolderId === null ? 'true' : undefined}
+              onClick={() => onOpen(null)}
+              className={rowClass(openFolderId === null, false)}
+            >
+              <Home className="w-4 h-4 flex-shrink-0 ml-1.5" aria-hidden />
+              <span className="flex-1 min-w-0 truncate text-left">{t('statAll')}</span>
+              <CountBadge value={total} onActive={openFolderId === null} />
+            </button>
+          </li>
 
-        {rows.length === 0 && (
-          <li className="px-2 py-2 text-[13px] text-muted-foreground">{t('folderNoFolders')}</li>
-        )}
+          {rows.length === 0 && (
+            <li className="px-2 py-2 text-[13px] text-muted-foreground">{t('folderNoFolders')}</li>
+          )}
 
-        {rows.map((row) => {
-          if (row.kind === 'editor') return renderEditor(row.parentId, row.depth)
-          const { folder, depth } = row
-          const kids = childrenByParent.get(folder.id) || []
-          const isCollapsed = collapsed.has(folder.id)
-          const count = counts.get(folder.id) ?? 0
-          const active = openFolderId === folder.id
-          const contextActive = menu?.id === folder.id && menu.point !== null
-          return (
-            <li key={folder.id} className="py-0.5">
-              <div
-                className={rowClass(active, dropKey === folder.id, contextActive)}
-                data-card-context
-                data-context-active={contextActive || undefined}
-                style={{ paddingLeft: indentOf(depth) }}
-                onContextMenu={isAdmin ? (event) => openFolderContextMenu(folder, event, event.currentTarget) : undefined}
-                onKeyDown={isAdmin ? (event) => {
-                  if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
-                  openFolderContextMenu(folder, event, event.currentTarget)
-                } : undefined}
-                {...dropHandlers(folder.id, folder.id)}
-              >
-                {kids.length > 0 ? (
-                  <button
-                    type="button"
-                    aria-label={isCollapsed ? t('folderExpand') : t('folderCollapse')}
-                    aria-expanded={!isCollapsed}
-                    onClick={() => {
-                      setCollapsed((prev) => {
-                        const next = new Set(prev)
-                        if (next.has(folder.id)) next.delete(folder.id)
-                        else next.add(folder.id)
-                        return next
-                      })
-                    }}
-                    className="w-4 h-4 flex items-center justify-center text-muted-foreground hover:text-foreground flex-shrink-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {isCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                  </button>
-                ) : (
-                  <span className="w-4 flex-shrink-0" aria-hidden />
-                )}
-                <button type="button" onClick={() => onOpen(folder.id)} className="flex-1 min-w-0 flex items-center gap-1.5 text-left h-full rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                  {active ? <FolderOpen className="w-4 h-4 flex-shrink-0" aria-hidden /> : <Folder className="w-4 h-4 flex-shrink-0" aria-hidden />}
-                  <span className="truncate">{folder.name}</span>
-                  {(folder.restricted || restrictedByAncestor(folder.id)) && (
-                    <span className="flex-shrink-0 text-warning" title={t('folderRestricted')} aria-label={t('folderRestricted')}>
-                      <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                    </span>
-                  )}
-                  <CountBadge value={count} className="ml-auto" onActive={active} />
-                </button>
-                {isAdmin && (
-                  <div className="flex-shrink-0">
+          {rows.map((row) => {
+            if (row.kind === 'editor') return renderEditor(row.parentId, row.depth)
+            const { folder, depth } = row
+            const kids = childrenByParent.get(folder.id) || []
+            const isCollapsed = collapsed.has(folder.id)
+            const count = counts.get(folder.id) ?? 0
+            const active = openFolderId === folder.id
+            const contextActive = menu?.id === folder.id && menu.point !== null
+            return (
+              <li key={folder.id} className="py-0.5">
+                <div
+                  className={rowClass(active, dropKey === folder.id, contextActive)}
+                  data-hover-item
+                  data-hover-active={(active || contextActive) ? 'true' : undefined}
+                  data-card-context
+                  data-context-active={contextActive || undefined}
+                  style={{ paddingLeft: indentOf(depth) }}
+                  onContextMenu={isAdmin ? (event) => openFolderContextMenu(folder, event, event.currentTarget) : undefined}
+                  onKeyDown={isAdmin ? (event) => {
+                    if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+                    openFolderContextMenu(folder, event, event.currentTarget)
+                  } : undefined}
+                  {...dropHandlers(folder.id, folder.id)}
+                >
+                  {kids.length > 0 ? (
                     <button
                       type="button"
-                      aria-label={t('folderActions')}
-                      aria-haspopup="menu"
-                      aria-expanded={menu?.id === folder.id}
-                      onClick={(e) => toggleMenu(folder.id, e.currentTarget)}
-                      className="w-6 h-6 rounded text-muted-foreground hover:bg-muted hover:text-foreground inline-flex items-center justify-center opacity-0 focus:opacity-100 group-hover/row:opacity-100 transition-opacity [@media(pointer:coarse)]:opacity-100"
+                      aria-label={isCollapsed ? t('folderExpand') : t('folderCollapse')}
+                      aria-expanded={!isCollapsed}
+                      onClick={() => {
+                        setCollapsed((prev) => {
+                          const next = new Set(prev)
+                          if (next.has(folder.id)) next.delete(folder.id)
+                          else next.add(folder.id)
+                          return next
+                        })
+                      }}
+                      className="w-4 h-4 flex items-center justify-center text-muted-foreground hover:text-foreground flex-shrink-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <MoreHorizontal className="w-4 h-4" />
+                      {isCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                     </button>
-                  </div>
-                )}
-              </div>
-            </li>
-          )
-        })}
+                  ) : (
+                    <span className="w-4 flex-shrink-0" aria-hidden />
+                  )}
+                  <button type="button" onClick={() => onOpen(folder.id)} className="flex-1 min-w-0 flex items-center gap-1.5 text-left h-full rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    {active ? <FolderOpen className="w-4 h-4 flex-shrink-0" aria-hidden /> : <Folder className="w-4 h-4 flex-shrink-0" aria-hidden />}
+                    <span className="truncate">{folder.name}</span>
+                    {(folder.restricted || restrictedByAncestor(folder.id)) && (
+                      <span className="flex-shrink-0 text-warning" title={t('folderRestricted')} aria-label={t('folderRestricted')}>
+                        <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                      </span>
+                    )}
+                    <CountBadge value={count} className="ml-auto" onActive={active} />
+                  </button>
+                  {isAdmin && (
+                    <div className="flex-shrink-0">
+                      <button
+                        type="button"
+                        aria-label={t('folderActions')}
+                        aria-haspopup="menu"
+                        aria-expanded={menu?.id === folder.id}
+                        onClick={(e) => toggleMenu(folder.id, e.currentTarget)}
+                        className="w-6 h-6 rounded text-muted-foreground hover:bg-foreground/[0.08] dark:hover:bg-foreground/[0.14] hover:text-foreground inline-flex items-center justify-center opacity-0 focus:opacity-100 group-hover/row:opacity-100 transition-opacity [@media(pointer:coarse)]:opacity-100"
+                      >
+                        <MoreHorizontal className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </li>
+            )
+          })}
 
-        <li className="py-0.5">
-          <div className={rowClass(openFolderId === NO_GROUP_KEY, dropKey === NO_GROUP_KEY)} style={{ paddingLeft: indentOf(0) }} {...dropHandlers(NO_GROUP_KEY, null)}>
-            <span className="w-4 flex-shrink-0" aria-hidden />
-            <button type="button" onClick={() => onOpen(NO_GROUP_KEY)} className="flex-1 min-w-0 flex items-center gap-1.5 text-left h-full rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <Folder className="w-4 h-4 flex-shrink-0 text-muted-foreground" aria-hidden />
-              <span className="truncate">{t('folderUnfiled')}</span>
-              <CountBadge value={counts.get(NO_GROUP_KEY) ?? 0} className="ml-auto" onActive={openFolderId === NO_GROUP_KEY} />
-            </button>
-            {isAdmin && <div className="w-6 flex-shrink-0" aria-hidden />}
-          </div>
-        </li>
-      </ul>
+          <li className="py-0.5">
+            <div
+              className={rowClass(openFolderId === NO_GROUP_KEY, dropKey === NO_GROUP_KEY)}
+              data-hover-item
+              data-hover-active={openFolderId === NO_GROUP_KEY ? 'true' : undefined}
+              style={{ paddingLeft: indentOf(0) }}
+              {...dropHandlers(NO_GROUP_KEY, null)}
+            >
+              <span className="w-4 flex-shrink-0" aria-hidden />
+              <button type="button" onClick={() => onOpen(NO_GROUP_KEY)} className="flex-1 min-w-0 flex items-center gap-1.5 text-left h-full rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <Folder className="w-4 h-4 flex-shrink-0 text-muted-foreground" aria-hidden />
+                <span className="truncate">{t('folderUnfiled')}</span>
+                <CountBadge value={counts.get(NO_GROUP_KEY) ?? 0} className="ml-auto" onActive={openFolderId === NO_GROUP_KEY} />
+              </button>
+              {isAdmin && <div className="w-6 flex-shrink-0" aria-hidden />}
+            </div>
+          </li>
+        </ul>
+      </SharedHover>
 
       {menu && (() => {
         const folder = folders.find((item) => item.id === menu.id)
@@ -518,43 +537,45 @@ export default function ProjectsFolderTree({
             menuRef={menuRef}
             onKeyDown={handleMenuKeyDown}
           >
-            <MenuButton
-              label={t('folderNewSub')}
-              icon={FolderPlus}
-              disabled={!canNestInto(folder)}
-              hint={canNestInto(folder) ? undefined : t('folderTooDeep')}
-              onClick={() => { closeMenu(false); setEditor({ mode: 'create', parentId: folder.id }); setDraft(''); setEditorError('') }}
-            />
-            <MenuButton
-              label={t('folderRename')}
-              icon={Pencil}
-              onClick={() => { closeMenu(false); setEditor({ mode: 'rename', id: folder.id }); setDraft(folder.name); setEditorError('') }}
-            />
-            <MenuButton
-              label={t('folderMoveFolder')}
-              icon={MoveRight}
-              onClick={() => { closeMenu(false); setMoveFolder(folder); setMoveParent(folder.parentId || null) }}
-            />
-            {onSetRestricted && !restrictedByAncestor(folder.id) && (
+            <SharedHover radius={6} graceMs={80}>
               <MenuButton
-                label={folder.restricted ? t('folderUnsetRestricted') : t('folderSetRestricted')}
-                icon={folder.restricted ? LockOpen : Lock}
-                onClick={() => {
-                  closeMenu(false)
-                  void Promise.resolve(onSetRestricted(folder.id, !folder.restricted)).catch((err) => {
-                    setActionError(err instanceof Error ? err.message : t('operationFailed'))
-                  })
-                }}
+                label={t('folderNewSub')}
+                icon={FolderPlus}
+                disabled={!canNestInto(folder)}
+                hint={canNestInto(folder) ? undefined : t('folderTooDeep')}
+                onClick={() => { closeMenu(false); setEditor({ mode: 'create', parentId: folder.id }); setDraft(''); setEditorError('') }}
               />
-            )}
-            <div className="mt-1 pt-1 border-t border-border">
               <MenuButton
-                label={t('folderDelete')}
-                icon={Trash2}
-                danger
-                onClick={() => { closeMenu(false); setDeleteTarget(folder) }}
+                label={t('folderRename')}
+                icon={Pencil}
+                onClick={() => { closeMenu(false); setEditor({ mode: 'rename', id: folder.id }); setDraft(folder.name); setEditorError('') }}
               />
-            </div>
+              <MenuButton
+                label={t('folderMoveFolder')}
+                icon={MoveRight}
+                onClick={() => { closeMenu(false); setMoveFolder(folder); setMoveParent(folder.parentId || null) }}
+              />
+              {onSetRestricted && !restrictedByAncestor(folder.id) && (
+                <MenuButton
+                  label={folder.restricted ? t('folderUnsetRestricted') : t('folderSetRestricted')}
+                  icon={folder.restricted ? LockOpen : Lock}
+                  onClick={() => {
+                    closeMenu(false)
+                    void Promise.resolve(onSetRestricted(folder.id, !folder.restricted)).catch((err) => {
+                      setActionError(err instanceof Error ? err.message : t('operationFailed'))
+                    })
+                  }}
+                />
+              )}
+              <div className="mt-1 pt-1 border-t border-border">
+                <MenuButton
+                  label={t('folderDelete')}
+                  icon={Trash2}
+                  danger
+                  onClick={() => { closeMenu(false); setDeleteTarget(folder) }}
+                />
+              </div>
+            </SharedHover>
           </OverlayMenu>
         )
       })()}
@@ -689,10 +710,11 @@ function MenuButton({
     <button
       type="button"
       role="menuitem"
+      data-hover-item
       onClick={onClick}
       disabled={disabled}
       title={disabled ? hint : undefined}
-      className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-md text-sm text-left disabled:opacity-40 ${danger ? 'hover:bg-muted text-destructive' : 'hover:bg-muted'}`}
+      className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-md text-sm text-left disabled:opacity-40 ${danger ? 'text-destructive' : ''}`}
     >
       <Icon className="w-4 h-4 flex-shrink-0" />
       {label}

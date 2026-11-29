@@ -8,6 +8,8 @@ import { useTranslations } from 'next-intl'
 import { apiFetch } from '@/lib/api-client'
 import { setTokens } from '@/lib/token-store'
 import { setActiveTeamId } from '@/lib/team-store'
+import motion from '@/components/ui/surface-motion.module.css'
+import { usePresence } from '@/hooks/usePresence'
 
 interface WechatMiniQrLoginSuccess {
   status: 'success'
@@ -48,6 +50,7 @@ export function WechatMiniQrLogin({
 }: WechatMiniQrLoginProps) {
   const ta = useTranslations('auth')
   const [open, setOpen] = useState(Boolean(inline))
+  const modalPresence = usePresence(open, 150)
   const [phase, setPhase] = useState<QrPhase>('idle')
   const [qrImage, setQrImage] = useState('')
   const [message, setMessage] = useState('')
@@ -229,9 +232,12 @@ export function WechatMiniQrLogin({
         )}
       </Button>
 
-      {open && createPortal(
+      {modalPresence.mounted && createPortal(
         <div
-          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+          data-state={modalPresence.state}
+          aria-hidden={!open || undefined}
+          inert={!open || undefined}
+          className={`${motion.surface} ${motion.overlay} fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]`}
           role="dialog"
           aria-modal="true"
           aria-labelledby="wechat-qr-login-title"
@@ -239,7 +245,10 @@ export function WechatMiniQrLogin({
             if (event.target === event.currentTarget) close()
           }}
         >
-          <div className="relative w-full max-w-[360px] rounded-xl border border-border bg-card p-6 text-center shadow-2xl">
+          <div
+            data-state={modalPresence.state}
+            className={`${motion.surface} ${motion.modalCard} relative w-full max-w-[360px] rounded-xl border border-border bg-card p-6 text-center shadow-2xl`}
+          >
             <Button
               type="button"
               variant="ghost"

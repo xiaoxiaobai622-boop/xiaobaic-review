@@ -7,6 +7,7 @@ import {
 import { useTranslations } from 'next-intl'
 import { Switch } from '@/components/ui/switch'
 import ReviewPopup from '@/components/ReviewPopup'
+import { useSlidingIndicator } from '@/hooks/useSlidingIndicator'
 import FrameioMenuSelect from './FrameioMenuSelect'
 import toolbarStyles from './ProjectToolbar.module.css'
 import type {
@@ -33,17 +34,29 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function ChoiceGroup({ children }: { children: ReactNode }) {
+function ChoiceGroup({ activeIndex, children }: { activeIndex: number; children: ReactNode }) {
+  const { containerRef, rect } = useSlidingIndicator(activeIndex)
   return (
-    <div className="inline-flex h-[24px] w-[124px] shrink-0 items-center gap-0 rounded-[6px] bg-[#e6e8f1cc] p-[2px] dark:bg-secondary">
+    <div
+      ref={containerRef}
+      data-sliding-choice={rect ? 'ready' : 'init'}
+      className="relative inline-flex h-[24px] w-[124px] shrink-0 items-center gap-0 rounded-[6px] bg-[#e6e8f1cc] p-[2px] dark:bg-secondary"
+    >
+      {rect && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-[2px] left-0 top-[2px] rounded-[4px] bg-[#5b53ff] shadow-[0px_.16px_.81px_0px_#00000008,0px_.77px_3.18px_0px_#0000000a,0px_2px_10px_0px_#00000012] transition-[transform,width] duration-[var(--motion-base)] ease-[var(--ease-standard)]"
+          style={{ transform: `translateX(${rect.left}px)`, width: rect.width }}
+        />
+      )}
       {children}
     </div>
   )
 }
 
 const choiceClass = (active: boolean) =>
-  `inline-flex h-[20px] flex-1 items-center justify-center rounded-[4px] px-1 text-[12px] font-[520] leading-5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
-    active ? 'bg-[#5b53ff] text-white shadow-[0px_.16px_.81px_0px_#00000008,0px_.77px_3.18px_0px_#0000000a,0px_2px_10px_0px_#00000012]' : 'text-[#63677d] hover:text-[#181b29] dark:text-muted-foreground dark:hover:text-foreground'
+  `relative z-10 inline-flex h-[20px] flex-1 items-center justify-center rounded-[4px] px-1 text-[12px] font-[520] leading-5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+    active ? 'text-white [[data-sliding-choice=init]>&]:bg-[#5b53ff] [[data-sliding-choice=init]>&]:shadow-[0px_.16px_.81px_0px_#00000008,0px_.77px_3.18px_0px_#0000000a,0px_2px_10px_0px_#00000012]' : 'text-[#63677d] hover:text-[#181b29] dark:text-muted-foreground dark:hover:text-foreground'
   }`
 
 
@@ -70,6 +83,7 @@ export default function VideoDisplayMenu({
       <button
         ref={triggerRef}
         type="button"
+        data-hover-item=""
         className={toolbarStyles.menuButton}
         onClick={() => setOpen((current) => !current)}
         aria-haspopup="dialog"
@@ -91,9 +105,10 @@ export default function VideoDisplayMenu({
       <ReviewPopup id={id} open={open} onOpenChange={setOpen} anchor={triggerRef} label={t('appearance')} side="bottom" align="end" width={272} menuSurface keepOpenOnOutside="[data-frameio-select-layer]">
         <div className="py-2">
           <Row label={t('layout')}>
-            <ChoiceGroup>
+            <ChoiceGroup activeIndex={viewMode === 'grid' ? 0 : 1}>
               <button
                 type="button"
+                data-segment
                 onClick={() => onViewModeChange('grid')}
                 aria-pressed={viewMode === 'grid'}
                 aria-label={t('grid')}
@@ -104,6 +119,7 @@ export default function VideoDisplayMenu({
               </button>
               <button
                 type="button"
+                data-segment
                 onClick={() => onViewModeChange('list')}
                 aria-pressed={viewMode === 'list'}
                 aria-label={t('list')}
@@ -116,7 +132,7 @@ export default function VideoDisplayMenu({
           </Row>
 
           <Row label={t('cardSize')}>
-            <ChoiceGroup>
+            <ChoiceGroup activeIndex={Math.max(0, (['sm', 'md', 'lg'] as VideoCardSize[]).indexOf(value.size))}>
               {([
                 ['sm', 'S', t('sizeSmall')],
                 ['md', 'M', t('sizeMedium')],
@@ -125,6 +141,7 @@ export default function VideoDisplayMenu({
                 <button
                   key={size}
                   type="button"
+                  data-segment
                   onClick={() => update({ size })}
                   aria-pressed={value.size === size}
                   aria-label={name}
@@ -138,11 +155,12 @@ export default function VideoDisplayMenu({
           </Row>
 
           <Row label={t('aspectRatio')}>
-            <ChoiceGroup>
+            <ChoiceGroup activeIndex={Math.max(0, aspectOptions.findIndex((o) => o.value === value.aspect))}>
               {aspectOptions.map(({ value: aspect, label, icon: Icon }) => (
                 <button
                   key={aspect}
                   type="button"
+                  data-segment
                   onClick={() => update({ aspect })}
                   aria-pressed={value.aspect === aspect}
                   aria-label={label}

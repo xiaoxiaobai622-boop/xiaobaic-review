@@ -13,6 +13,7 @@ import MessageBubble from './MessageBubble'
 import CommentInput from './CommentInput'
 import CommentSortMenu, { type CommentSortMode } from './CommentSortMenu'
 import ReviewPopup from './ReviewPopup'
+import { SharedHover } from './ui/SharedHover'
 import popupStyles from './review-popup.module.css'
 import { useCommentManagement } from '@/hooks/useCommentManagement'
 import { apiFetch } from '@/lib/api-client'
@@ -526,8 +527,8 @@ export default function CommentSection({
   }
 
   const toolbarIconClass = (active = false) => cn(
-    'relative inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[6px] text-muted-foreground outline-none transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
-    active && 'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary',
+    'relative inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[6px] text-muted-foreground outline-none transition-colors duration-150 hover:bg-accent hover:text-foreground [&[data-hover-item]]:hover:bg-transparent focus-visible:ring-2 focus-visible:ring-ring',
+    active && 'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary [&[data-hover-item]]:hover:bg-primary/15',
   )
 
   const handleToggleResolvedWithAuth = (commentId: string, resolved: boolean) => {
@@ -642,12 +643,14 @@ export default function CommentSection({
                       </span>
                     )}
                   </div>
-                  <div className="flex shrink-0 items-center gap-0.5">
+                  <SharedHover className="flex shrink-0 items-center gap-0.5" radius={6} graceMs={90}>
                     <div className="relative">
                       <button
                         ref={filterButtonRef}
                         type="button"
                         data-review-popup-trigger
+                        data-hover-item=""
+                        data-hover-active={statusFilter !== 'ALL' ? 'true' : undefined}
                         onClick={() => setFilterOpen((open) => !open)}
                         aria-haspopup="menu"
                         aria-expanded={filterOpen}
@@ -673,45 +676,51 @@ export default function CommentSection({
                         width={176}
                       >
                         <p className={popupStyles.heading}>{t('filter')}</p>
-                        {([
-                          ['ALL', t('filterAll')],
-                          ['OPEN', t('filterUnresolved')],
-                          ['RESOLVED', t('filterResolved')],
-                        ] as const).map(([value, label]) => (
-                          <button
-                            key={value}
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={statusFilter === value}
-                            onClick={() => {
-                              setStatusFilter(value)
-                              setFilterOpen(false)
-                            }}
-                            className={popupStyles.item}
-                          >
-                            <span className="min-w-0 flex-1 truncate">{label}</span>
-                            {statusFilter === value && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />}
-                          </button>
-                        ))}
-                        {(statusFilter !== 'ALL' || commentQuery) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              clearCommentFilters()
-                              setFilterOpen(false)
-                            }}
-                            className={popupStyles.item}
-                          >
-                            <span className="min-w-0 flex-1 truncate">{tu('clearFilters')}</span>
-                          </button>
-                        )}
+                        <SharedHover radius={4} graceMs={80}>
+                          {([
+                            ['ALL', t('filterAll')],
+                            ['OPEN', t('filterUnresolved')],
+                            ['RESOLVED', t('filterResolved')],
+                          ] as const).map(([value, label]) => (
+                            <button
+                              key={value}
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={statusFilter === value}
+                              data-hover-item=""
+                              onClick={() => {
+                                setStatusFilter(value)
+                                setFilterOpen(false)
+                              }}
+                              className={popupStyles.item}
+                            >
+                              <span className="min-w-0 flex-1 truncate">{label}</span>
+                              {statusFilter === value && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+                            </button>
+                          ))}
+                          {(statusFilter !== 'ALL' || commentQuery) && (
+                            <button
+                              type="button"
+                              data-hover-item=""
+                              onClick={() => {
+                                clearCommentFilters()
+                                setFilterOpen(false)
+                              }}
+                              className={popupStyles.item}
+                            >
+                              <span className="min-w-0 flex-1 truncate">{tu('clearFilters')}</span>
+                            </button>
+                          )}
+                        </SharedHover>
                       </ReviewPopup>
                     </div>
 
-                    <CommentSortMenu value={commentSort} onChange={setCommentSort} variant="icon" />
+                    <CommentSortMenu value={commentSort} onChange={setCommentSort} variant="icon" dataHoverItem />
 
                     <button
                       type="button"
+                      data-hover-item=""
+                      data-hover-active={searchOpen || Boolean(commentQuery) ? 'true' : undefined}
                       onClick={() => {
                         if (searchOpen || commentQuery) {
                           setCommentQuery('')
@@ -735,6 +744,8 @@ export default function CommentSection({
                           ref={moreButtonRef}
                           type="button"
                           data-review-popup-trigger
+                          data-hover-item=""
+                          data-hover-active={moreOpen ? 'true' : undefined}
                           onClick={() => setMoreOpen((open) => !open)}
                           aria-haspopup="menu"
                           aria-expanded={moreOpen}
@@ -757,34 +768,38 @@ export default function CommentSection({
                           width={190}
                         >
                           <p className={popupStyles.heading}>{t('more')}</p>
-                          {(statusFilter !== 'ALL' || commentQuery) && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                clearCommentFilters()
-                                setMoreOpen(false)
-                              }}
-                              className={popupStyles.item}
-                            >
-                              <span className="min-w-0 flex-1 truncate">{tu('clearFilters')}</span>
-                            </button>
-                          )}
-                          {showShortcutsButton && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setMoreOpen(false)
-                                handleOpenShortcuts()
-                              }}
-                              className={popupStyles.item}
-                            >
-                              <span className="min-w-0 flex-1 truncate">{t('shortcuts')}</span>
-                            </button>
-                          )}
+                          <SharedHover radius={4} graceMs={80}>
+                            {(statusFilter !== 'ALL' || commentQuery) && (
+                              <button
+                                type="button"
+                                data-hover-item=""
+                                onClick={() => {
+                                  clearCommentFilters()
+                                  setMoreOpen(false)
+                                }}
+                                className={popupStyles.item}
+                              >
+                                <span className="min-w-0 flex-1 truncate">{tu('clearFilters')}</span>
+                              </button>
+                            )}
+                            {showShortcutsButton && (
+                              <button
+                                type="button"
+                                data-hover-item=""
+                                onClick={() => {
+                                  setMoreOpen(false)
+                                  handleOpenShortcuts()
+                                }}
+                                className={popupStyles.item}
+                              >
+                                <span className="min-w-0 flex-1 truncate">{t('shortcuts')}</span>
+                              </button>
+                            )}
+                          </SharedHover>
                         </ReviewPopup>
                       </div>
                     )}
-                  </div>
+                  </SharedHover>
                 </div>
 
                 <div

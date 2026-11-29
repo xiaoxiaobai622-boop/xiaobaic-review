@@ -22,6 +22,8 @@ import ProjectsFolderTree from '@/components/projects/ProjectsFolderTree'
 import OverlayMenu from '@/components/OverlayMenu'
 import TeamAvatarStack from '@/components/projects/TeamAvatarStack'
 import TeamInviteButton from '@/components/projects/TeamInviteButton'
+import { SharedHover } from '@/components/ui/SharedHover'
+import { usePresence } from '@/hooks/usePresence'
 import { apiFetch, apiPatch, apiPost, apiDelete } from '@/lib/api-client'
 import { logError } from '@/lib/logging'
 import { useTranslations } from 'next-intl'
@@ -134,6 +136,7 @@ export default function AdminPage() {
   const [newProjectClients, setNewProjectClients] = useState<Array<{ id: string; name: string }> | null>(null)
   const [selectedNewProjectClientId, setSelectedNewProjectClientId] = useState<string | null>(null)
   const [showMoreOptions, setShowMoreOptions] = useState(false)
+  const moreOptionsPresence = usePresence(showMoreOptions, 210)
   const [formError, setFormError] = useState('')
   // Load saved views from API
   useEffect(() => {
@@ -510,36 +513,45 @@ export default function AdminPage() {
                 {t('moreOptions')}
               </button>
 
-              {showMoreOptions && (
-                <div id="new-project-more" className="space-y-4 rounded-lg border border-border p-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="projectDueDate">{t('dueDateOptional')}</Label>
-                    <Input
-                      id="projectDueDate"
-                      type="date"
-                      value={projectDueDate}
-                      onChange={(event) => setProjectDueDate(event.target.value)}
-                      disabled={creating}
-                    />
-                  </div>
+              {moreOptionsPresence.mounted && (
+                <div
+                  id="new-project-more"
+                  aria-hidden={!showMoreOptions || undefined}
+                  inert={!showMoreOptions || undefined}
+                  className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${showMoreOptions && moreOptionsPresence.state === 'open' ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'}`}
+                >
+                  <div className="overflow-hidden">
+                    <div className="space-y-4 rounded-lg border border-border p-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="projectDueDate">{t('dueDateOptional')}</Label>
+                        <Input
+                          id="projectDueDate"
+                          type="date"
+                          value={projectDueDate}
+                          onChange={(event) => setProjectDueDate(event.target.value)}
+                          disabled={creating}
+                        />
+                      </div>
 
-                  <div className="space-y-2">
-                    <Label htmlFor="projectClient">{t('clientOptional')}</Label>
-                    <Select
-                      value={selectedNewProjectClientId ?? 'none'}
-                      onValueChange={(value) => setSelectedNewProjectClientId(value === 'none' ? null : value)}
-                      disabled={creating}
-                    >
-                      <SelectTrigger id="projectClient">
-                        <SelectValue placeholder={t('selectClient')} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">{t('noClient')}</SelectItem>
-                        {(newProjectClients ?? []).map((client) => (
-                          <SelectItem key={client.id} value={client.id}>{client.name}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                      <div className="space-y-2">
+                        <Label htmlFor="projectClient">{t('clientOptional')}</Label>
+                        <Select
+                          value={selectedNewProjectClientId ?? 'none'}
+                          onValueChange={(value) => setSelectedNewProjectClientId(value === 'none' ? null : value)}
+                          disabled={creating}
+                        >
+                          <SelectTrigger id="projectClient">
+                            <SelectValue placeholder={t('selectClient')} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">{t('noClient')}</SelectItem>
+                            {(newProjectClients ?? []).map((client) => (
+                              <SelectItem key={client.id} value={client.id}>{client.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
                   </div>
                 </div>
               )}
@@ -899,7 +911,7 @@ export default function AdminPage() {
                 卸载再挂就等于给「新建文件夹」写第二套实现。 */}
             <div className={folderRailCollapsed ? 'hidden' : undefined}>{renderFolderTree(true)}</div>
             {folderRailCollapsed && (
-              <nav aria-label={t('folder')} className="flex flex-col items-center gap-1">
+              <SharedHover as="nav" aria-label={t('folder')} className="flex flex-col items-center gap-1" radius={8} graceMs={90}>
                 {/* 展开键沿用标题行的尺寸与位置，切换时下面的图标列不会整体下沉。 */}
                 <div className="flex w-full justify-end px-1 pb-1.5">
                   <FolderRailButton compact label={t('folderRailExpand')} onClick={() => setFolderRailCollapsed(false)}>
@@ -935,7 +947,7 @@ export default function AdminPage() {
                     </FolderRailButton>
                   </>
                 )}
-              </nav>
+              </SharedHover>
             )}
           </aside>
 
@@ -945,24 +957,26 @@ export default function AdminPage() {
 
             {/* One toolbar row: saved views and filters on the left, search docked to the right end. */}
             <div className="flex flex-wrap items-center gap-2 mb-3">
-              <ProjectsSavedViews
-                views={savedViews}
-                filters={filters}
-                onSelect={handleSelectView}
-                onSave={handleSaveView}
-                onDelete={handleDeleteView}
-              />
+              <SharedHover className="flex min-w-0 flex-wrap items-center gap-2" graceMs={100}>
+                <ProjectsSavedViews
+                  views={savedViews}
+                  filters={filters}
+                  onSelect={handleSelectView}
+                  onSave={handleSaveView}
+                  onDelete={handleDeleteView}
+                />
 
-              <ProjectsToolbar
-                filters={filters}
-                onChange={setFilters}
-                clientOptions={clientOptions}
-                yearOptions={yearOptions}
-                viewMode={viewMode}
-                onViewModeChange={setViewMode}
-                cardSize={cardSize}
-                onCardSizeChange={setCardSize}
-              />
+                <ProjectsToolbar
+                  filters={filters}
+                  onChange={setFilters}
+                  clientOptions={clientOptions}
+                  yearOptions={yearOptions}
+                  viewMode={viewMode}
+                  onViewModeChange={setViewMode}
+                  cardSize={cardSize}
+                  onCardSizeChange={setCardSize}
+                />
+              </SharedHover>
 
               <ProjectsSearchBar
                 value={filters.q}
@@ -1031,7 +1045,7 @@ export default function AdminPage() {
               closeFolderSidebarMenu()
               requestFolderCreate()
             }}
-            className="flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-sm hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+            className="flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-sm hover:bg-foreground/[0.06] dark:hover:bg-foreground/[0.12] focus-visible:bg-foreground/[0.06] dark:focus-visible:bg-foreground/[0.12] focus-visible:outline-none"
           >
             <FolderPlus className="h-4 w-4" />
             {t('folderNew')}
@@ -1051,10 +1065,11 @@ function FolderRailButton({ label, active, compact, onClick, children }: { label
     return (
       <button
         type="button"
+        data-hover-item
         onClick={onClick}
         title={label}
         aria-label={label}
-        className="inline-flex w-7 h-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring"
+        className="inline-flex w-7 h-7 items-center justify-center rounded-md text-muted-foreground hover:text-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring"
       >
         {children}
       </button>
@@ -1063,6 +1078,8 @@ function FolderRailButton({ label, active, compact, onClick, children }: { label
   return (
     <button
       type="button"
+      data-hover-item
+      data-hover-active={active ? 'true' : undefined}
       onClick={onClick}
       title={label}
       aria-label={label}
@@ -1070,7 +1087,7 @@ function FolderRailButton({ label, active, compact, onClick, children }: { label
       className={`inline-flex h-9 w-9 items-center justify-center rounded-lg border-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${
         active
           ? 'border-primary-visible bg-primary-visible text-foreground'
-          : 'border-transparent text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+          : 'border-transparent text-muted-foreground hover:text-foreground'
       }`}
     >
       {children}

@@ -33,6 +33,7 @@ export default function VideoSortMenu({ value, onChange }: VideoSortMenuProps) {
       <button
         ref={triggerRef}
         type="button"
+        data-hover-item=""
         className={toolbarStyles.menuButton}
         onClick={() => setOpen((current) => !current)}
         aria-haspopup="dialog"

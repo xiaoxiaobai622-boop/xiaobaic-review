@@ -147,6 +147,7 @@ interface FeishuPushButtonProps {
   size?: 'default' | 'sm' | 'lg' | 'icon'
   /** ghost＝侧栏那组操作行用的无描边形态；默认仍是 outline 按钮。 */
   variant?: 'outline' | 'ghost'
+  dataHoverItem?: boolean
 }
 
 interface VideoWithStatus {
@@ -191,7 +192,7 @@ interface PushPreview {
   } | null
 }
 
-export function FeishuPushButton({ projectId, videoId, className = '', size = 'default', variant = 'outline' }: FeishuPushButtonProps) {
+export function FeishuPushButton({ projectId, videoId, className = '', size = 'default', variant = 'outline', dataHoverItem }: FeishuPushButtonProps) {
   const idPrefix = useId()
   const triggerRef = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
@@ -437,6 +438,7 @@ export function FeishuPushButton({ projectId, videoId, className = '', size = 'd
         ref={triggerRef}
         variant={variant}
         size={size}
+        data-hover-item={dataHoverItem ? '' : undefined}
         className={className}
         onClick={handleOpen}
       >

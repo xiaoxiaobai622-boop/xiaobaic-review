@@ -2,8 +2,11 @@
 
 import { useState, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
-import { ShieldCheck, ChevronDown, ChevronUp } from 'lucide-react'
+import { ShieldCheck, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import motion from '@/components/ui/surface-motion.module.css'
+import { usePresence } from '@/hooks/usePresence'
+import { cn } from '@/lib/utils'
 
 interface PrivacyBannerProps {
   /** Custom text from admin settings; null = use default i18n text */
@@ -20,6 +23,8 @@ export default function PrivacyBanner({ customText, slug, shareToken }: PrivacyB
   const t = useTranslations('privacy')
   const [dismissed, setDismissed] = useState(true) // default true to avoid flash
   const [expanded, setExpanded] = useState(false)
+  const bannerPresence = usePresence(!dismissed, 160)
+  const detailsPresence = usePresence(expanded, 200)
 
   useEffect(() => {
     const stored = localStorage.getItem(PRIVACY_STORAGE_KEY)
@@ -54,12 +59,21 @@ export default function PrivacyBanner({ customText, slug, shareToken }: PrivacyB
     setDismissed(true)
   }
 
-  if (dismissed) return null
+  if (!bannerPresence.mounted) return null
 
   const disclosureText = customText || t('defaultDisclosureText')
 
   return (
-    <div className="fixed bottom-0 inset-x-0 z-50 p-3 sm:p-4">
+    <div
+      data-state={bannerPresence.state}
+      aria-hidden={dismissed || undefined}
+      inert={dismissed || undefined}
+      className={cn(
+        motion.surface,
+        motion.floatingCard,
+        'fixed bottom-0 inset-x-0 z-50 origin-bottom p-3 sm:p-4',
+      )}
+    >
       <div className="max-w-2xl mx-auto bg-card border border-border rounded-xl shadow-lg">
         <div className="px-4 py-3 sm:px-5 sm:py-4">
           {/* Header row */}
@@ -77,15 +91,29 @@ export default function PrivacyBanner({ customText, slug, shareToken }: PrivacyB
           <button
             type="button"
             onClick={() => setExpanded(!expanded)}
+            aria-expanded={expanded}
             className="flex items-center gap-1 text-xs text-primary hover:underline mt-2 ml-8"
           >
             {expanded ? t('readLess') : t('readMore')}
-            {expanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+            <ChevronDown className={cn('w-3 h-3 transition-transform duration-200 ease-out', expanded && 'rotate-180')} />
           </button>
 
-          {expanded && (
-            <div className="mt-2 ml-8 p-3 bg-muted/50 rounded-lg text-xs text-muted-foreground leading-relaxed whitespace-pre-line">
-              {disclosureText}
+          {detailsPresence.mounted && (
+            <div
+              aria-hidden={!expanded || undefined}
+              inert={!expanded || undefined}
+              className={cn(
+                'grid transition-[grid-template-rows,opacity] duration-200 ease-out',
+                expanded && detailsPresence.state === 'open'
+                  ? 'grid-rows-[1fr] opacity-100'
+                  : 'grid-rows-[0fr] opacity-0 pointer-events-none',
+              )}
+            >
+              <div className="overflow-hidden">
+                <div className="mt-2 ml-8 p-3 bg-muted/50 rounded-lg text-xs text-muted-foreground leading-relaxed whitespace-pre-line">
+                  {disclosureText}
+                </div>
+              </div>
             </div>
           )}
 

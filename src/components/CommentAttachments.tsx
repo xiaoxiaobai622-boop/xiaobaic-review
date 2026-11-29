@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl'
 import { Download, Eye, FileText, Film, Image as ImageIcon, Loader2, Music } from 'lucide-react'
 import { apiFetch } from '@/lib/api-client'
 import { formatFileSize } from '@/lib/utils'
+import { useRetainedValue } from '@/hooks/usePresence'
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog'
 
 interface CommentAsset {
@@ -44,6 +45,7 @@ export default function CommentAttachments({
   const [busy, setBusy] = useState<{ id: string; kind: 'preview' | 'download' } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [preview, setPreview] = useState<{ asset: CommentAsset; url: string } | null>(null)
+  const retainedPreview = useRetainedValue(preview, 150)
   const [imageUrls, setImageUrls] = useState<Record<string, string>>({})
 
   const requestAssetUrl = useCallback(async (assetId: string, mode: 'view' | 'download') => {
@@ -235,20 +237,20 @@ export default function CommentAttachments({
         )
       })}
 
-      <Dialog open={Boolean(preview)} onOpenChange={(open) => { if (!open) setPreview(null) }}>
+      <Dialog open={retainedPreview.open} onOpenChange={(open) => { if (!open) setPreview(null) }}>
         <DialogContent
           overlayProps={{ className: 'bg-black/85' }}
           className="max-w-[94vw] border-0 bg-transparent p-0 text-white shadow-none sm:max-w-[94vw]"
         >
           <DialogTitle className="sr-only">
-            {preview ? preview.asset.originalFileName || preview.asset.fileName : ''}
+            {retainedPreview.value ? retainedPreview.value.asset.originalFileName || retainedPreview.value.asset.fileName : ''}
           </DialogTitle>
-          {preview && (
+          {retainedPreview.value && (
             <div className="flex max-h-[88vh] items-center justify-center">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={preview.url}
-                alt={preview.asset.originalFileName || preview.asset.fileName}
+                src={retainedPreview.value.url}
+                alt={retainedPreview.value.asset.originalFileName || retainedPreview.value.asset.fileName}
                 className="max-h-[82vh] max-w-full rounded-md object-contain"
               />
             </div>

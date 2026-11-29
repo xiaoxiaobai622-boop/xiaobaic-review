@@ -9,6 +9,8 @@ import { InitialsAvatar } from '@/components/InitialsAvatar'
 import { useAuth } from '@/components/AuthProvider'
 import { appConfirm } from '@/components/AppDialogProvider'
 import { apiDelete, apiFetch, apiPatch } from '@/lib/api-client'
+import motion from '@/components/ui/surface-motion.module.css'
+import { useRetainedValue } from '@/hooks/usePresence'
 import { cn } from '@/lib/utils'
 
 interface TeamMemberRow {
@@ -117,9 +119,17 @@ export default function TeamAvatarStack({ teamId }: { teamId: string | null }) {
     }
   }, [open, activeId])
 
+  const activeMember = activeId ? members?.find((member) => member.id === activeId) || null : null
+  const cardPresence = useRetainedValue(activeMember, 140)
+
   if (!members || members.length === 0) {
     return (
-      <Button asChild variant="outline" size="icon" className="h-9 w-9">
+      <Button
+        asChild
+        variant="outline"
+        size="icon"
+        className="h-9 w-9 shadow-none bg-transparent hover:bg-foreground/[0.06] hover:text-foreground hover:border-[#c9cbde] dark:hover:bg-foreground/[0.12] dark:hover:border-[#9195ae8c]"
+      >
         <Link href="/studio/team/members" aria-label={t('projectMembers')} title={t('projectMembers')}>
           <Users className="h-4 w-4" />
         </Link>
@@ -130,7 +140,7 @@ export default function TeamAvatarStack({ teamId }: { teamId: string | null }) {
   const visible = members.slice(0, open ? EXPANDED_COUNT : COLLAPSED_COUNT)
   const hidden = members.length - visible.length
   const label = t('projectMemberCount', { count: members.length })
-  const active = activeId ? members.find((member) => member.id === activeId) || null : null
+  const active = cardPresence.value
   const isSelf = active?.user.id === user?.id
   const canChangeRole = Boolean(active && !isSelf && active.role !== 'OWNER' && user?.teamRole === 'OWNER')
   const canRemove = Boolean(active && !isSelf && active.role !== 'OWNER' && (user?.teamRole === 'OWNER' || (user?.teamRole === 'ADMIN' && active.role === 'MEMBER')))
@@ -203,7 +213,7 @@ export default function TeamAvatarStack({ teamId }: { teamId: string | null }) {
             aria-expanded={open}
             aria-label={open ? '收起成员' : `展开其余 ${hidden} 位成员`}
             className={cn(
-              'relative inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-muted px-1 text-[10px] font-medium tabular-nums text-muted-foreground ring-2 ring-popover transition-[margin] duration-200',
+              'relative inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-muted px-1 text-[10px] font-medium tabular-nums text-muted-foreground ring-2 ring-popover transition-[margin,background-color,color] duration-200 hover:bg-foreground/[0.08] hover:text-foreground dark:hover:bg-foreground/[0.14]',
               visible.length > 0 && (open ? 'ml-2' : '-ml-2'),
             )}
           >
@@ -212,15 +222,23 @@ export default function TeamAvatarStack({ teamId }: { teamId: string | null }) {
         )}
       </div>
 
-      {active && (
+      {cardPresence.mounted && active && (
         <div
           role="dialog"
           aria-label={`${memberName(active)} 的成员信息`}
+          aria-hidden={!cardPresence.open || undefined}
+          inert={!cardPresence.open || undefined}
           data-member-card
+          data-state={cardPresence.state}
+          data-side="bottom"
           onMouseEnter={cancelClose}
           onMouseLeave={scheduleClose}
           onFocusCapture={cancelClose}
-          className="absolute right-0 top-[calc(100%+18px)] z-[60] w-[300px] rounded-lg border border-border bg-popover p-4 text-left shadow-elevation-lg"
+          className={cn(
+            motion.surface,
+            motion.anchored,
+            'absolute right-0 top-[calc(100%+18px)] z-[60] w-[300px] origin-top-right rounded-lg border border-border bg-popover p-4 text-left shadow-elevation-lg',
+          )}
         >
           <div className="flex items-start gap-3">
             <InitialsAvatar name={memberName(active)} src={active.user.avatarUrl} size="lg" />

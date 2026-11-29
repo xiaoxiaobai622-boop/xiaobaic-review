@@ -6,6 +6,7 @@ import { Check } from 'lucide-react'
 import { useTimeFormat, selectTimeFormat } from '@/hooks/useTimeFormat'
 import { TIME_FORMATS, formatTimeDisplay, type TimeFormat } from '@/lib/time-format'
 import ReviewPopup from './ReviewPopup'
+import { SharedHover } from './ui/SharedHover'
 import styles from './review-popup.module.css'
 
 export default function TimeFormatSwitch({ currentTime, duration, fps }: { currentTime: number; duration: number; fps: number | null }) {
@@ -40,12 +41,14 @@ export default function TimeFormatSwitch({ currentTime, duration, fps }: { curre
       </button>
       <ReviewPopup id={id} open={open} onOpenChange={setOpen} anchor={triggerRef} label={t('timeFormat')} role="menu" width={194}>
         <p className={styles.heading}>{t('timeFormat')}</p>
-        {TIME_FORMATS.map(item => (
-          <button key={item} type="button" data-time-format={item} role="menuitemradio" aria-checked={item === format} onClick={() => pick(item)} className={styles.item}>
-            <span className="min-w-0 flex-1 truncate">{t(`timeFormat_${item}` as 'timeFormat_FRAMES')}</span>
-            {item === format && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />}
-          </button>
-        ))}
+        <SharedHover radius={4} graceMs={80}>
+          {TIME_FORMATS.map(item => (
+            <button key={item} type="button" data-time-format={item} role="menuitemradio" aria-checked={item === format} data-hover-item="" onClick={() => pick(item)} className={styles.item}>
+              <span className="min-w-0 flex-1 truncate">{t(`timeFormat_${item}` as 'timeFormat_FRAMES')}</span>
+              {item === format && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+            </button>
+          ))}
+        </SharedHover>
       </ReviewPopup>
     </div>
   )

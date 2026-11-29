@@ -9,6 +9,7 @@ import { apiFetch } from '@/lib/api-client'
 import Link from 'next/link'
 import { copyTextToClipboard } from '@/lib/clipboard'
 import { useSlidingIndicator } from '@/hooks/useSlidingIndicator'
+import { SharedHover } from '@/components/ui/SharedHover'
 
 interface CalendarProject {
   id: string
@@ -24,6 +25,45 @@ type CalendarScale = 'day' | 'week' | 'month' | 'year'
 type GanttRange = 'all' | '1m' | '3m' | '6m' | '1y'
 
 const GANTT_RANGE_MONTHS: Record<string, number> = { '1m': 1, '3m': 3, '6m': 6, '1y': 12 }
+
+function SlidingSegmentTabs<T extends string>({
+  items,
+  value,
+  onChange,
+}: {
+  items: Array<[T, string]>
+  value: T
+  onChange: (next: T) => void
+}) {
+  const activeIndex = Math.max(0, items.findIndex(([key]) => key === value))
+  const { containerRef, rect } = useSlidingIndicator(activeIndex)
+  return (
+    <div ref={containerRef} className="relative inline-flex items-center gap-0.5 rounded-lg bg-muted p-0.5">
+      {rect && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-0.5 left-0 top-0.5 rounded-md bg-background shadow-sm transition-[transform,width] duration-[var(--motion-base)] ease-[var(--ease-standard)]"
+          style={{ transform: `translateX(${rect.left}px)`, width: rect.width }}
+        />
+      )}
+      {items.map(([key, label]) => (
+        <button
+          key={key}
+          type="button"
+          data-segment
+          onClick={() => onChange(key)}
+          className={`relative z-10 px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
+            value === key
+              ? `${!rect ? 'bg-background shadow-sm ' : ''}text-foreground`
+              : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
 
 export default function CalendarPage() {
   const t = useTranslations('calendar')
@@ -205,12 +245,13 @@ export default function CalendarPage() {
           {dayProjects.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-8">{t('noProjectsDue')}</p>
           ) : (
-            <div className="space-y-2">
+            <SharedHover className="space-y-2" radius={8} graceMs={85}>
               {dayProjects.map(project => (
                 <Link
                   key={project.id}
                   href={`/studio/projects/${project.id}`}
-                  className="flex items-center gap-3 p-3 rounded-lg border border-border hover:bg-accent/30 transition-colors"
+                  data-hover-item=""
+                  className="flex items-center gap-3 p-3 rounded-lg border border-border transition-colors hover:bg-transparent"
                 >
                   <div className={`w-3 h-3 rounded-full flex-shrink-0 ${getStatusColor(project.status)}`} />
                   <div className="min-w-0 flex-1">
@@ -219,7 +260,7 @@ export default function CalendarPage() {
                   </div>
                 </Link>
               ))}
-            </div>
+            </SharedHover>
           )}
         </div>
       </div>
@@ -587,21 +628,11 @@ export default function CalendarPage() {
           <>
             {/* Scale toggle + Today button */}
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <div className="flex items-center gap-1 bg-muted rounded-lg p-0.5">
-                {(['day', 'week', 'month', 'year'] as CalendarScale[]).map(scale => (
-                  <button
-                    key={scale}
-                    onClick={() => setCalendarScale(scale)}
-                    className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
-                      calendarScale === scale
-                        ? 'bg-background text-foreground shadow-sm'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {t(scale)}
-                  </button>
-                ))}
-              </div>
+              <SlidingSegmentTabs
+                items={(['day', 'week', 'month', 'year'] as CalendarScale[]).map((scale) => [scale, t(scale)])}
+                value={calendarScale}
+                onChange={setCalendarScale}
+              />
               <Button variant="outline" size="sm" onClick={goToToday}>
                 {t('today')}
               </Button>
@@ -616,27 +647,17 @@ export default function CalendarPage() {
           <>
             {/* Gantt range controls + navigation */}
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <div className="flex items-center gap-1 bg-muted rounded-lg p-0.5">
-                {([
+              <SlidingSegmentTabs
+                items={[
                   ['all', t('ganttAll')],
                   ['1m', t('gantt1Month')],
                   ['3m', t('gantt3Months')],
                   ['6m', t('gantt6Months')],
                   ['1y', t('gantt1Year')],
-                ] as [GanttRange, string][]).map(([range, label]) => (
-                  <button
-                    key={range}
-                    onClick={() => { setGanttRange(range); if (range !== 'all') setGanttCenter(new Date()) }}
-                    className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
-                      ganttRange === range
-                        ? 'bg-background text-foreground shadow-sm'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+                ] as [GanttRange, string][]}
+                value={ganttRange}
+                onChange={(range) => { setGanttRange(range); if (range !== 'all') setGanttCenter(new Date()) }}
+              />
               <div className="flex items-center gap-2">
                 {ganttRange !== 'all' && (
                   <>

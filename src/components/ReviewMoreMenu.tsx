@@ -4,6 +4,7 @@ import { useId, useRef, useState } from 'react'
 import { BookOpen, LifeBuoy, MoreHorizontal } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 import ReviewPopup from './ReviewPopup'
+import { SharedHover } from './ui/SharedHover'
 import popupStyles from './review-popup.module.css'
 
 const HELP_DOC_URL = 'https://scnqe74t5owc.feishu.cn/wiki/UOxownMcRiBLeekZwcEc3BBAnc2?from=from_copylink'
@@ -26,13 +27,14 @@ export default function ReviewMoreMenu({ showSupport = false }: { showSupport?: 
         ref={triggerRef}
         type="button"
         data-review-popup-trigger
+        data-hover-item=""
         onClick={() => setOpen((current) => !current)}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         aria-label={moreLabel}
         title={moreLabel}
-        className="inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[6px] text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        className="inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[6px] text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground [&[data-hover-item]]:hover:bg-transparent focus-visible:ring-2 focus-visible:ring-ring"
       >
         <MoreHorizontal className="h-[20px] w-[20px]" aria-hidden="true" />
       </button>
@@ -48,31 +50,35 @@ export default function ReviewMoreMenu({ showSupport = false }: { showSupport?: 
         width={180}
       >
         <p className={popupStyles.heading}>{moreLabel}</p>
-        {showSupport && (
-          <button
-            type="button"
+        <SharedHover radius={4} graceMs={80}>
+          {showSupport && (
+            <button
+              type="button"
+              role="menuitem"
+              data-hover-item=""
+              onClick={() => {
+                setOpen(false)
+                window.dispatchEvent(new Event('vidx-open-support'))
+              }}
+              className={popupStyles.item}
+            >
+              <LifeBuoy className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="min-w-0 flex-1 truncate">{supportLabel}</span>
+            </button>
+          )}
+          <a
             role="menuitem"
-            onClick={() => {
-              setOpen(false)
-              window.dispatchEvent(new Event('vidx-open-support'))
-            }}
+            data-hover-item=""
+            href={HELP_DOC_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setOpen(false)}
             className={popupStyles.item}
           >
-            <LifeBuoy className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="min-w-0 flex-1 truncate">{supportLabel}</span>
-          </button>
-        )}
-        <a
-          role="menuitem"
-          href={HELP_DOC_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={() => setOpen(false)}
-          className={popupStyles.item}
-        >
-          <BookOpen className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate">{helpLabel}</span>
-        </a>
+            <BookOpen className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate">{helpLabel}</span>
+          </a>
+        </SharedHover>
       </ReviewPopup>
     </div>
   )

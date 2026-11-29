@@ -17,6 +17,10 @@ import { PROJECT_DND_MIME, folderOptions, folderPathLabels, type FolderNode } fr
 import { isEditableContextTarget, contextMenuPoint as contextMenuPointFromEvent, elementContextPoint, type ContextMenuPoint } from '@/lib/context-menu'
 import OverlayMenu from '@/components/OverlayMenu'
 import ReviewPopup from '@/components/ReviewPopup'
+import { SharedHover } from '@/components/ui/SharedHover'
+import motion from '@/components/ui/surface-motion.module.css'
+import { usePresence, useRetainedValue } from '@/hooks/usePresence'
+import { useSlidingIndicator } from '@/hooks/useSlidingIndicator'
 import ProjectSettingsDialog from './ProjectSettingsDialog'
 import selectionBarStyles from './VideoSelectionBar.module.css'
 import { SelectionIconFolder, SelectionIconX } from './FrameioSelectionIcons'
@@ -215,13 +219,14 @@ function FolderPickList({
       {options.length === 0 && (
         <div className="px-2.5 py-1 text-[12px] text-muted-foreground">{t('folderNoFolders')}</div>
       )}
-      <div className="max-h-52 overflow-y-auto scrollbar-hidden">
+      <SharedHover radius={6} graceMs={80} className="max-h-52 overflow-y-auto scrollbar-hidden">
         {options.map((option) => (
           <button
             key={option.id}
             type="button"
             role="menuitem"
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] hover:bg-muted text-left"
+            data-hover-item
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] text-left"
             style={{ paddingLeft: 10 + option.depth * 14 }}
             onClick={() => onSelect(option.id)}
           >
@@ -235,7 +240,8 @@ function FolderPickList({
           <button
             type="button"
             role="menuitem"
-            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] hover:bg-muted text-left text-muted-foreground"
+            data-hover-item
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] text-left text-muted-foreground"
             onClick={() => onSelect(null)}
           >
             <span className="w-3.5 flex justify-center flex-shrink-0">
@@ -244,7 +250,7 @@ function FolderPickList({
             {t('folderUnfiled')}
           </button>
         )}
-      </div>
+      </SharedHover>
     </>
   )
 }
@@ -295,6 +301,8 @@ function ProjectCard({
   const cardRef = useRef<HTMLDivElement | null>(null)
   const cardLinkRef = useRef<HTMLAnchorElement | null>(null)
   const contextMenuRef = useRef<HTMLDivElement | null>(null)
+  const folderSubmenuPresence = usePresence(folderMenuOpen, 120)
+  const retainedContextMenu = useRetainedValue(contextMenuPoint, 130)
 
   const clearFolderClose = () => {
     if (folderCloseTimer.current !== null) {
@@ -334,12 +342,12 @@ function ProjectCard({
   }
 
   const menuItems = (
-    <>
-      <button type="button" role="menuitem" className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] hover:bg-muted text-left" onClick={() => onTogglePin(project.id)}>
+    <SharedHover radius={6} graceMs={80}>
+      <button type="button" role="menuitem" data-hover-item className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] text-left" onClick={() => onTogglePin(project.id)}>
         {pinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
         {pinned ? t('menuUnpin') : t('menuPin')}
       </button>
-      <button type="button" role="menuitem" className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] hover:bg-muted text-left" onClick={() => onOpenSettings(project)}>
+      <button type="button" role="menuitem" data-hover-item className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] text-left" onClick={() => onOpenSettings(project)}>
         <Settings2 className="w-3.5 h-3.5" />
         {t('projectSettings')}
       </button>
@@ -355,13 +363,14 @@ function ProjectCard({
         <button
           type="button"
           role="menuitem"
+          data-hover-item
           data-menu-keep-open
           aria-haspopup="menu"
           aria-expanded={folderMenuOpen}
           aria-controls={folderMenuOpen ? folderMenuId : undefined}
           onClick={(event) => openFolderMenu(event.currentTarget)}
           onMouseEnter={clearFolderClose}
-          className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] text-left ${folderMenuOpen ? 'bg-muted' : 'hover:bg-muted'}`}
+          className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] text-left ${folderMenuOpen ? 'bg-foreground/[0.06] dark:bg-foreground/[0.12]' : ''}`}
         >
           <FolderInput className="w-3.5 h-3.5" />
           {t('folderMoveTo')}
@@ -369,15 +378,19 @@ function ProjectCard({
             ? <ChevronLeft className="ml-auto w-3.5 h-3.5 text-muted-foreground" aria-hidden />
             : <ChevronRight className={`ml-auto w-3.5 h-3.5 text-muted-foreground transition-transform duration-150 ${folderMenuOpen && folderMenuSide === 'inline' ? 'rotate-90' : ''}`} aria-hidden />}
         </button>
-        {folderMenuOpen && (
+        {folderSubmenuPresence.mounted && (
           <div
             id={folderMenuId}
             role="menu"
             aria-label={t('folderMoveTo')}
+            aria-hidden={!folderMenuOpen || undefined}
+            inert={!folderMenuOpen || undefined}
+            data-submenu-state={folderMenuSide === 'inline' ? undefined : folderSubmenuPresence.state}
+            data-submenu-side={folderMenuSide === 'left' ? 'left' : undefined}
             className={
               folderMenuSide === 'inline'
                 ? 'relative mt-0.5 w-full'
-                : `absolute top-[4px] z-20 w-[190px] rounded-[8px] border border-border bg-popover p-1 ${folderMenuSide === 'right' ? 'left-full' : 'right-full'}`
+                : `${motion.submenu} absolute top-[4px] z-20 w-[190px] rounded-[8px] border border-border bg-popover p-1 shadow-md ${folderMenuSide === 'right' ? 'left-full' : 'right-full'}`
             }
             style={folderMenuSide === 'inline' ? undefined : {
               marginLeft: folderMenuSide === 'right' ? 'calc(var(--folder-panel-inset, 7px) + 3px)' : undefined,
@@ -396,27 +409,27 @@ function ProjectCard({
         )}
       </div>
       {project.status !== 'APPROVED' && (
-        <button type="button" role="menuitem" className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] hover:bg-muted text-left" onClick={() => onSetStatus(project, 'APPROVED')}>
+        <button type="button" role="menuitem" data-hover-item className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] text-left" onClick={() => onSetStatus(project, 'APPROVED')}>
           <Check className="w-3.5 h-3.5" />
           {t('menuApprove')}
         </button>
       )}
       {project.status === 'ARCHIVED' ? (
-        <button type="button" role="menuitem" className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] hover:bg-muted text-left" onClick={() => onSetStatus(project, 'IN_REVIEW')}>
+        <button type="button" role="menuitem" data-hover-item className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] text-left" onClick={() => onSetStatus(project, 'IN_REVIEW')}>
           <ArchiveRestore className="w-3.5 h-3.5" />
           {t('menuRestore')}
         </button>
       ) : (
-        <button type="button" role="menuitem" className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] hover:bg-muted text-left" onClick={() => onSetStatus(project, 'ARCHIVED')}>
+        <button type="button" role="menuitem" data-hover-item className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] text-left" onClick={() => onSetStatus(project, 'ARCHIVED')}>
           <Archive className="w-3.5 h-3.5" />
           {t('menuArchive')}
         </button>
       )}
-      <button type="button" role="menuitem" className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] text-destructive text-left" onClick={() => onDeleteRequest(project)}>
+      <button type="button" role="menuitem" data-hover-item className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] text-destructive text-left" onClick={() => onDeleteRequest(project)}>
         <Trash2 className="w-3.5 h-3.5" />
         {tc('delete')}
       </button>
-    </>
+    </SharedHover>
   )
 
   const handleContextMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -612,12 +625,12 @@ function ProjectCard({
           </ReviewPopup>
         </>
       )}
-      {isAdmin && contextMenuPoint && (
+      {isAdmin && retainedContextMenu.value && (
         <OverlayMenu
-          open
+          open={retainedContextMenu.open}
           onOpenChange={(open) => { if (!open) onCloseContextMenu() }}
           label={t('projectActions')}
-          anchorPoint={contextMenuPoint}
+          anchorPoint={retainedContextMenu.value}
           placement={{ side: 'bottom', align: 'start', gap: 6, pointer: true }}
           returnFocusRef={cardLinkRef}
           menuRef={contextMenuRef}
@@ -655,6 +668,7 @@ export default function ProjectsDashboard({
   const t = useTranslations('projects')
   const tc = useTranslations('common')
   const [groupBy, setGroupBy] = useState<GroupBy>(loadGroupBy)
+  const { containerRef: groupContainerRef, rect: groupRect } = useSlidingIndicator(groupBy === 'status' ? 0 : 1)
   const [pinned, setPinned] = useState<Set<string>>(loadPinned)
   const [batchMode, setBatchMode] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -672,9 +686,13 @@ export default function ProjectsDashboard({
   const [settingsProject, setSettingsProject] = useState<ProjectListItem | null>(null)
   const [actionError, setActionError] = useState('')
   const rootRef = useRef<HTMLDivElement>(null)
+  const batchBarPresence = usePresence(isAdmin && batchMode, 145)
+  const archPresence = usePresence(archOpen, 210)
+  const retainedSettingsProject = useRetainedValue(settingsProject, 150)
+  const retainedDeleteTarget = useRetainedValue(deleteTarget, 150)
 
   useEffect(() => {
-    if (!batchMode) return
+    if (!batchBarPresence.mounted) return
     const bar = batchBarRef.current
     const anchor = rootRef.current?.parentElement
     if (!bar || !anchor) return
@@ -700,7 +718,7 @@ export default function ProjectsDashboard({
       window.removeEventListener('resize', update)
       window.removeEventListener('scroll', update, true)
     }
-  }, [batchMode])
+  }, [batchBarPresence.mounted])
 
   useEffect(() => {
     localStorage.setItem(GROUP_STORAGE_KEY, groupBy)
@@ -1037,13 +1055,28 @@ export default function ProjectsDashboard({
           ) : folderBreadcrumb}
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg bg-secondary p-0.5 text-xs">
+          <div
+            ref={groupContainerRef}
+            className="relative inline-flex items-center rounded-lg border bg-card p-0.5 text-xs"
+          >
+            {groupRect && (
+              <span
+                aria-hidden="true"
+                className="absolute left-0 bottom-0.5 top-0.5 rounded-md bg-accent transition-[transform,width] duration-[var(--motion-base)] ease-[var(--ease-standard)]"
+                style={{ transform: `translateX(${groupRect.left}px)`, width: groupRect.width }}
+              />
+            )}
             {GROUP_BY_OPTIONS.map((option) => (
               <button
                 key={option}
                 type="button"
+                data-segment
                 onClick={() => setGroupBy(option)}
-                className={`h-8 inline-flex items-center px-3 rounded-md font-medium transition-colors ${groupBy === option ? 'bg-card text-foreground shadow-sm font-semibold' : 'text-muted-foreground hover:text-foreground'}`}
+                className={`relative z-10 h-[30px] inline-flex items-center px-3 rounded-md font-medium transition-colors ${
+                  groupBy === option
+                    ? (groupRect ? 'text-foreground font-semibold' : 'bg-accent text-foreground font-semibold')
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
               >
                 {groupByLabels[option]}
               </button>
@@ -1051,9 +1084,21 @@ export default function ProjectsDashboard({
           </div>
           {isAdmin && (
             batchMode ? (
-              <Button size="sm" variant="ghost" onClick={exitBatch}>{tc('cancel')}</Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={exitBatch}
+                className="text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-foreground/[0.12]"
+              >
+                {tc('cancel')}
+              </Button>
             ) : (
-              <Button size="sm" variant="outline" onClick={() => setBatchMode(true)}>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setBatchMode(true)}
+                className="shadow-none bg-transparent hover:bg-foreground/[0.06] hover:text-foreground hover:border-[#c9cbde] dark:hover:bg-foreground/[0.12] dark:hover:border-[#9195ae8c]"
+              >
                 <Check className="w-3.5 h-3.5 mr-1" />
                 {t('batchManage')}
               </Button>
@@ -1110,7 +1155,7 @@ export default function ProjectsDashboard({
           </div>
           <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(320px,1fr))]">
             {pinnedProjects.map((p) => (
-              <Link key={p.id} href={projectHref(p)} className="flex items-center gap-3 rounded-xl border border-border border-l-[3px] border-l-primary bg-card shadow-sm p-3 hover:border-primary transition-colors">
+              <Link key={p.id} href={projectHref(p)} className="flex items-center gap-3 rounded-xl border border-border border-l-[3px] border-l-primary bg-card shadow-sm p-3 hover:border-[#c9cbde] dark:hover:border-[#9195ae8c] transition-colors">
                 <span className="flex-1 min-w-0">
                   <span className="block font-semibold text-[13.5px] truncate">{p.title}</span>
                   <span className="block text-[12px] text-muted-foreground mt-0.5">
@@ -1168,22 +1213,33 @@ export default function ProjectsDashboard({
             <span className="text-[12px] bg-secondary rounded-full px-2 font-normal">{archived.length}</span>
             <span className="ml-auto text-[12px] font-normal">{archOpen ? t('clickToCollapse') : t('clickToExpand')}</span>
           </button>
-          {archOpen && (
-            <div className={`${gridClass} pb-2 opacity-90`} data-project-grid={cardSize}>
-              {archived.map((p) => (
-                <ProjectCard key={p.id} {...cardProps(p)} />
-              ))}
+          {archPresence.mounted && (
+            <div
+              aria-hidden={!archOpen || undefined}
+              inert={!archOpen || undefined}
+              className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${archOpen && archPresence.state === 'open' ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'}`}
+            >
+              <div className="overflow-hidden">
+                <div className={`${gridClass} pb-2 opacity-90`} data-project-grid={cardSize}>
+                  {archived.map((p) => (
+                    <ProjectCard key={p.id} {...cardProps(p)} />
+                  ))}
+                </div>
+              </div>
             </div>
           )}
         </div>
       )}
 
       {/* Batch action bar */}
-      {isAdmin && batchMode && (
+      {batchBarPresence.mounted && (
         <div
           ref={batchBarRef}
           tabIndex={-1}
           data-project-batch-bar
+          data-state={batchBarPresence.state}
+          aria-hidden={!batchMode || undefined}
+          inert={!batchMode || undefined}
           aria-atomic="true"
           aria-live="polite"
           className={`${selectionBarStyles.bar} fixed z-50`}
@@ -1290,7 +1346,7 @@ export default function ProjectsDashboard({
         </div>
       )}
 
-      {batchMode && <div aria-hidden="true" className="h-12" />}
+      {batchBarPresence.mounted && <div aria-hidden="true" className="h-12" />}
 
       {emptyGridMenuPoint && (
         <OverlayMenu
@@ -1308,7 +1364,7 @@ export default function ProjectsDashboard({
               closeEmptyGridMenu()
               onCreateProject?.()
             }}
-            className="flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-sm hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+            className="flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-sm hover:bg-foreground/[0.06] dark:hover:bg-foreground/[0.12] focus-visible:bg-foreground/[0.06] dark:focus-visible:bg-foreground/[0.12] focus-visible:outline-none"
           >
             <Plus className="h-4 w-4" />
             {t('newProject')}
@@ -1316,23 +1372,23 @@ export default function ProjectsDashboard({
         </OverlayMenu>
       )}
 
-      {settingsProject && (
+      {retainedSettingsProject.value && (
         <ProjectSettingsDialog
-          project={settingsProject}
-          art={cardArtFor(settingsProject)}
-          open
+          project={retainedSettingsProject.value}
+          art={cardArtFor(retainedSettingsProject.value)}
+          open={retainedSettingsProject.open}
           onOpenChange={(open) => { if (!open) setSettingsProject(null) }}
           onSaved={() => { setSettingsProject(null); onMutated() }}
         />
       )}
 
       {/* Delete confirm */}
-      <Dialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+      <Dialog open={retainedDeleteTarget.open} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>{t('deleteConfirmTitle')}</DialogTitle>
             <DialogDescription>
-              {t('deleteConfirmBody', { title: deleteTarget?.title || '' })}
+              {t('deleteConfirmBody', { title: retainedDeleteTarget.value?.title || '' })}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

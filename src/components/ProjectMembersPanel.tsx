@@ -48,12 +48,13 @@ interface ProjectMembersPanelProps {
   projectId: string
   /** 窗头那句要念项目名：页面已经握着它，不必再取一遍详情接口。 */
   projectTitle: string
+  open?: boolean
   onClose: () => void
   /** 名单一变就通知页面重取项目详情：身份块那行人数与这扇窗不许各说各话。 */
   onMembersChange: () => void
 }
 
-export function ProjectMembersPanel({ projectId, projectTitle, onClose, onMembersChange }: ProjectMembersPanelProps) {
+export function ProjectMembersPanel({ projectId, projectTitle, open = true, onClose, onMembersChange }: ProjectMembersPanelProps) {
   const t = useTranslations('projects')
   const tc = useTranslations('common')
   const [members, setMembers] = useState<MemberRow[] | null>(null)
@@ -220,6 +221,7 @@ export function ProjectMembersPanel({ projectId, projectTitle, onClose, onMember
       tutorial="project-members"
       title={t('projectMembersTitle', { title: projectTitle })}
       subtitle={members ? t('projectMemberCount', { count }) : undefined}
+      open={open}
       onClose={onClose}
       width={560}
     >

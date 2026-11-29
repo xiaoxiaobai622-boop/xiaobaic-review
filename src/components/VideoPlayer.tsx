@@ -6,6 +6,7 @@ import { Video, ProjectStatus, Comment } from '@prisma/client'
 import { ChevronLeft, ChevronRight, LoaderCircle, Play, Pause, SkipBack, SkipForward } from 'lucide-react'
 import CustomVideoControls from './CustomVideoControls'
 import VideoComparison from './VideoComparison'
+import { usePresence } from '@/hooks/usePresence'
 import { getFiniteDuration, isTimeBuffered } from '@/lib/media-buffer'
 import { judgeSeekDrift } from '@/lib/playback-drift'
 import ProjectInfo from './ProjectInfo'
@@ -929,9 +930,12 @@ export default function VideoPlayer({
 
   // Comparison mode state
   const [showComparison, setShowComparison] = useState(false)
+  const comparisonOpen = Boolean(allowComparison && showComparison && displayVideos.length >= 2)
+  const comparisonPresence = usePresence(comparisonOpen, 160)
 
   // Drawing mode state
   const [isDrawingMode, setIsDrawingMode] = useState(false)
+  const drawingToolbarPresence = usePresence(isDrawingMode, 145)
   const [drawingTimecodeStart, setDrawingTimecodeStart] = useState<string>('00:00:00:00')
   const [drawingTimecodeEnd, setDrawingTimecodeEnd] = useState<string | null>(null)
   const [pendingAnnotation, setPendingAnnotation] = useState<{
@@ -2272,33 +2276,34 @@ export default function VideoPlayer({
                   pendingAnnotation={pendingAnnotation}
                 />
 
-                {/* Drawing Mode: Interactive Canvas + Toolbar + Keyframe Bar */}
+                {/* Drawing Mode: Interactive Canvas + Toolbar */}
                 {isDrawingMode && (
-                  <>
-                    <AnnotationCanvas
-                      containerRef={videoWrapperRef}
-                      videoRef={videoRef}
-                      shapes={annotationDrawing.shapes}
-                      activeShape={annotationDrawing.activeShape}
-                      onStartShape={annotationDrawing.startShape}
-                      onUpdateShape={annotationDrawing.updateShape}
-                      onFinishShape={annotationDrawing.finishShape}
-                    />
-                    <AnnotationToolbar
-                      placement="composer"
-                      activeTool={annotationDrawing.activeTool}
-                      activeColor={annotationDrawing.activeColor}
-                      strokeWidth={annotationDrawing.strokeWidth}
-                      opacity={annotationDrawing.opacity}
-                      canUndo={annotationDrawing.undoStack.length > 0}
-                      onColorChange={annotationDrawing.setActiveColor}
-                      onToolChange={annotationDrawing.setActiveTool}
-                      onStrokeWidthChange={annotationDrawing.setStrokeWidth}
-                      onOpacityChange={annotationDrawing.setOpacity}
-                      onUndo={annotationDrawing.undo}
-                      onCancel={handleDrawingCancel}
-                    />
-                  </>
+                  <AnnotationCanvas
+                    containerRef={videoWrapperRef}
+                    videoRef={videoRef}
+                    shapes={annotationDrawing.shapes}
+                    activeShape={annotationDrawing.activeShape}
+                    onStartShape={annotationDrawing.startShape}
+                    onUpdateShape={annotationDrawing.updateShape}
+                    onFinishShape={annotationDrawing.finishShape}
+                  />
+                )}
+                {drawingToolbarPresence.mounted && (
+                  <AnnotationToolbar
+                    placement="composer"
+                    open={isDrawingMode}
+                    activeTool={annotationDrawing.activeTool}
+                    activeColor={annotationDrawing.activeColor}
+                    strokeWidth={annotationDrawing.strokeWidth}
+                    opacity={annotationDrawing.opacity}
+                    canUndo={annotationDrawing.undoStack.length > 0}
+                    onColorChange={annotationDrawing.setActiveColor}
+                    onToolChange={annotationDrawing.setActiveTool}
+                    onStrokeWidthChange={annotationDrawing.setStrokeWidth}
+                    onOpacityChange={annotationDrawing.setOpacity}
+                    onUndo={annotationDrawing.undo}
+                    onCancel={handleDrawingCancel}
+                  />
                 )}
 
                 {/* Mobile-only center playback overlay (frame back / play / frame forward) */}
@@ -2407,8 +2412,9 @@ export default function VideoPlayer({
       </div>
 
       {/* Video Comparison Modal */}
-      {allowComparison && showComparison && displayVideos.length >= 2 && (
+      {comparisonPresence.mounted && displayVideos.length >= 2 && (
         <VideoComparison
+          open={comparisonOpen}
           videoVersions={displayVideos}
           comments={comments}
           defaultQuality={defaultQuality}

@@ -18,6 +18,8 @@ import { getDeviceAuthHeaders } from '@/lib/device-id'
 import { getContactEmail } from '@/lib/user-contact'
 import { maskPhoneDisplay } from '@/lib/phone-display'
 import { WechatMiniQrLogin } from '@/components/WechatMiniQrLogin'
+import motion from '@/components/ui/surface-motion.module.css'
+import { usePresence } from '@/hooks/usePresence'
 import { cn } from '@/lib/utils'
 
 interface WechatSession {
@@ -79,6 +81,9 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
   const [agreed, setAgreed] = useState(false)
   const [consentOpen, setConsentOpen] = useState(false)
   const pendingLoginRef = useRef<(() => void) | null>(null)
+  const profilePresence = usePresence(profileOpen, 135)
+  const loginModalPresence = usePresence(open, 160)
+  const consentPresence = usePresence(consentOpen, 150)
 
   const updateOpen = useCallback((nextOpen: boolean) => {
     setOpen(nextOpen)
@@ -395,8 +400,19 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
             {!compact && <span className="max-w-28 truncate">{displayName}</span>}
             {!compact && <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />}
           </button>
-          {profileOpen && (
-            <div className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-60 origin-top rounded-lg border border-border bg-card p-1.5 shadow-lg animate-in fade-in-0 zoom-in-95 duration-150" role="menu">
+          {profilePresence.mounted && (
+            <div
+              data-state={profilePresence.state}
+              data-side="bottom"
+              aria-hidden={!profileOpen || undefined}
+              inert={!profileOpen || undefined}
+              className={cn(
+                motion.surface,
+                motion.anchored,
+                'absolute right-0 top-[calc(100%+0.5rem)] z-50 w-60 origin-top-right rounded-lg border border-border bg-card p-1.5 shadow-lg',
+              )}
+              role="menu"
+            >
               <div className="flex items-center gap-2 border-b border-border px-2.5 py-2.5">
                 <InitialsAvatar name={displayName} src={currentUser?.avatarUrl} size="md" className="rounded-[6px]" isInternal={isAdmin} />
                 <div className="min-w-0"><p className="truncate text-sm font-medium">{profileTitle}</p>{maskedPhone && maskedPhone !== profileTitle && <p className="truncate text-xs text-muted-foreground">{maskedPhone}</p>}</div>
@@ -421,9 +437,29 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
         </Button>
       )}
 
-      {open && createPortal((
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px] animate-in fade-in-0 duration-150" role="dialog" aria-modal="true" aria-labelledby="review-login-title" onMouseDown={(event) => { if (event.target === event.currentTarget) updateOpen(false) }}>
-          <div className="relative grid w-full max-w-[1120px] overflow-hidden rounded-xl border border-border bg-card shadow-2xl animate-in fade-in-0 zoom-in-95 duration-200 lg:grid-cols-2">
+      {loginModalPresence.mounted && createPortal((
+        <div
+          data-state={loginModalPresence.state}
+          aria-hidden={!open || undefined}
+          inert={!open || undefined}
+          className={cn(
+            motion.surface,
+            motion.overlay,
+            'fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]',
+          )}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="review-login-title"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) updateOpen(false) }}
+        >
+          <div
+            data-state={loginModalPresence.state}
+            className={cn(
+              motion.surface,
+              motion.modalCard,
+              'relative grid w-full max-w-[1120px] overflow-hidden rounded-xl border border-border bg-card shadow-2xl lg:grid-cols-2',
+            )}
+          >
             <section className="relative hidden min-h-[560px] overflow-hidden border-r border-black/10 bg-[#ececea] dark:border-white/10 dark:bg-[#222329] lg:flex lg:flex-col">
               <div className="relative z-10 flex items-center gap-3 px-7 pt-7">
                 <BrandLogo height={36} />
@@ -516,12 +552,26 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
             </section>
           </div>
 
-          {consentOpen && (
+          {consentPresence.mounted && (
             <div
-              className="fixed inset-0 z-[120] flex items-center justify-center bg-black/40 p-4 animate-in fade-in-0 duration-150"
+              data-state={consentPresence.state}
+              aria-hidden={!consentOpen || undefined}
+              inert={!consentOpen || undefined}
+              className={cn(
+                motion.surface,
+                motion.overlay,
+                'fixed inset-0 z-[120] flex items-center justify-center bg-black/40 p-4',
+              )}
               onMouseDown={(event) => { if (event.target === event.currentTarget) cancelConsent() }}
             >
-              <div className="w-full max-w-[400px] rounded-xl border border-border bg-popover p-6 text-popover-foreground shadow-2xl animate-in fade-in-0 zoom-in-95 duration-200">
+              <div
+                data-state={consentPresence.state}
+                className={cn(
+                  motion.surface,
+                  motion.modalCard,
+                  'w-full max-w-[400px] rounded-xl border border-border bg-popover p-6 text-popover-foreground shadow-2xl',
+                )}
+              >
                 <p className="text-[15px] leading-7">
                   {ta.rich('termsConsentPrompt', {
                     terms: (chunks) => <Link href="/terms" target="_blank" rel="noopener noreferrer" className="mx-0.5 font-medium text-primary underline underline-offset-[3px]">{chunks}</Link>,

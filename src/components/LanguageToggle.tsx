@@ -4,6 +4,7 @@ import { Check, ChevronDown, Languages } from 'lucide-react'
 import { useEffect, useState, useCallback, useId, useRef } from 'react'
 import { cn } from '@/lib/utils'
 import ReviewPopup from './ReviewPopup'
+import { SharedHover } from './ui/SharedHover'
 import popupStyles from './review-popup.module.css'
 
 interface LocaleOption {
@@ -94,6 +95,7 @@ export default function LanguageToggle({ onChange, className, row = false, compa
           ref={compactTriggerRef}
           type="button"
           data-review-popup-trigger
+          data-hover-item=""
           onClick={() => setCompactOpen((open) => !open)}
           aria-haspopup="menu"
           aria-expanded={compactOpen}
@@ -101,7 +103,7 @@ export default function LanguageToggle({ onChange, className, row = false, compa
           aria-label={activeLocaleName}
           title={activeLocaleName}
           className={cn(
-            'inline-flex h-[28px] w-[28px] shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring',
+            'inline-flex h-[28px] w-[28px] shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground [&[data-hover-item]]:hover:bg-transparent focus-visible:ring-2 focus-visible:ring-ring',
             className
           )}
         >
@@ -118,22 +120,25 @@ export default function LanguageToggle({ onChange, className, row = false, compa
           align="end"
           width={180}
         >
-          {availableLocales.map(option => (
-            <button
-              key={option.code}
-              type="button"
-              role="menuitemradio"
-              aria-checked={locale === option.code}
-              onClick={() => {
-                changeLanguage(option.code)
-                setCompactOpen(false)
-              }}
-              className={popupStyles.item}
-            >
-              <span className="min-w-0 flex-1 truncate">{option.name}</span>
-              {locale === option.code && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-            </button>
-          ))}
+          <SharedHover radius={4} graceMs={80}>
+            {availableLocales.map(option => (
+              <button
+                key={option.code}
+                type="button"
+                role="menuitemradio"
+                aria-checked={locale === option.code}
+                data-hover-item=""
+                onClick={() => {
+                  changeLanguage(option.code)
+                  setCompactOpen(false)
+                }}
+                className={popupStyles.item}
+              >
+                <span className="min-w-0 flex-1 truncate">{option.name}</span>
+                {locale === option.code && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+              </button>
+            ))}
+          </SharedHover>
         </ReviewPopup>
       </>
     )

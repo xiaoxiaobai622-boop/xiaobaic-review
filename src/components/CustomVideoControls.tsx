@@ -11,6 +11,9 @@ import { useTimeFormat } from '@/hooks/useTimeFormat'
 import TimeFormatSwitch from './TimeFormatSwitch'
 import { InitialsAvatar } from '@/components/InitialsAvatar'
 import TimelineHoverPreview from './TimelineHoverPreview'
+import { SharedHover } from '@/components/ui/SharedHover'
+import motion from '@/components/ui/surface-motion.module.css'
+import { usePresence, useRetainedValue } from '@/hooks/usePresence'
 import { useMediaPosition } from '@/hooks/useMediaPosition'
 import { local1080MenuState } from '@/lib/playback-quality'
 import { GUIDE_ASPECT_OPTIONS, type GuideAspect } from '@/lib/player-guides'
@@ -484,10 +487,12 @@ const FramePlaybackButtons = memo(function FramePlaybackButtons({
   const t = useTranslations('controls')
 
   return (
-    <div data-player-button-group className="hidden sm:flex h-[29px] items-center gap-1">
+    <SharedHover data-player-button-group radius={6} graceMs={90} className="hidden sm:flex h-[29px] items-center gap-1">
       <button
+        type="button"
+        data-hover-item=""
         onClick={() => onFrameStep('backward')}
-        className="flex h-[29px] w-[29px] items-center justify-center rounded-md text-foreground opacity-80 transition-[opacity,background-color] hover:bg-foreground/10 hover:opacity-100 active:bg-foreground/20 active:opacity-100"
+        className="flex h-[29px] w-[29px] items-center justify-center rounded-md text-foreground opacity-80 transition-[opacity,background-color] hover:bg-foreground/10 [&[data-hover-item]]:hover:bg-transparent hover:opacity-100 active:bg-foreground/20 active:opacity-100"
         aria-label={t('previousFrame')}
         title={`${t('previousFrame')} (Ctrl+J)`}
       >
@@ -495,8 +500,10 @@ const FramePlaybackButtons = memo(function FramePlaybackButtons({
       </button>
 
       <button
+        type="button"
+        data-hover-item=""
         onClick={onPlayPause}
-        className="mx-1 flex h-[29px] w-[29px] items-center justify-center rounded-full text-foreground transition-colors hover:bg-muted active:bg-foreground/15 active:transition-none"
+        className="mx-1 flex h-[29px] w-[29px] items-center justify-center rounded-md text-foreground transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent active:bg-foreground/15 active:transition-none"
         aria-label={isPlaying ? t('pauseVideo') : t('playVideo')}
         title={isPlaying ? `${t('pauseVideo')} (Ctrl+Space)` : `${t('playVideo')} (Ctrl+Space)`}
       >
@@ -508,14 +515,16 @@ const FramePlaybackButtons = memo(function FramePlaybackButtons({
       </button>
 
       <button
+        type="button"
+        data-hover-item=""
         onClick={() => onFrameStep('forward')}
-        className="flex h-[29px] w-[29px] items-center justify-center rounded-md text-foreground opacity-80 transition-[opacity,background-color] hover:bg-foreground/10 hover:opacity-100 active:bg-foreground/20 active:opacity-100"
+        className="flex h-[29px] w-[29px] items-center justify-center rounded-md text-foreground opacity-80 transition-[opacity,background-color] hover:bg-foreground/10 [&[data-hover-item]]:hover:bg-transparent hover:opacity-100 active:bg-foreground/20 active:opacity-100"
         aria-label={t('nextFrame')}
         title={`${t('nextFrame')} (Ctrl+L)`}
       >
         <SkipForward className="h-[14px] w-[14px]" />
       </button>
-    </div>
+    </SharedHover>
   )
 })
 
@@ -579,6 +588,8 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
   const [open, setOpen] = useState(false)
   const [activeSection, setActiveSection] = useState<'quality' | 'guides' | 'platform' | 'speed' | null>(null)
   const [flyoutSide, setFlyoutSide] = useState<'right' | 'left'>('right')
+  const menuPresence = usePresence(open, 135)
+  const retainedSection = useRetainedValue(activeSection, 120)
   const rootRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -729,6 +740,7 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
         ref={triggerRef}
         type="button"
         data-review-popup-trigger
+        data-hover-item=""
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={t('settings')}
@@ -740,18 +752,22 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
             setOpen(true)
           }
         }}
-        className="flex h-[29px] w-[29px] items-center justify-center rounded-md transition-colors hover:bg-foreground/10 active:bg-foreground/20 touch-manipulation"
+        className="flex h-[29px] w-[29px] items-center justify-center rounded-md transition-colors hover:bg-foreground/10 [&[data-hover-item]]:hover:bg-transparent active:bg-foreground/20 touch-manipulation"
       >
         <Settings className="h-4 w-4 text-foreground sm:h-5 sm:w-5" />
       </button>
 
-      {open && (
+      {menuPresence.mounted && (
         <div
           ref={menuRef}
           role="menu"
           data-review-popup
+          data-state={menuPresence.state}
+          data-side="top"
           aria-label={t('settings')}
-          className="absolute bottom-full right-0 z-50 mb-2 w-64 overflow-visible rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-2xl"
+          aria-hidden={!open || undefined}
+          inert={!open || undefined}
+          className={`${motion.surface} ${motion.anchored} ${motion.anchoredMenu} absolute bottom-full right-0 z-50 mb-2 w-64 origin-bottom-right rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-2xl`}
         >
           <span
             aria-hidden="true"
@@ -759,6 +775,7 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
             style={{ clipPath: 'polygon(50% 100%, 0 0, 100% 0)', pointerEvents: 'auto' }}
           />
 
+          <SharedHover radius={8} graceMs={80}>
           {showQualityRow && (
             <div
               ref={(node) => { rowRefs.current.quality = node }}
@@ -772,10 +789,11 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
               <button
                 type="button"
                 role="menuitem"
+                data-hover-item=""
                 aria-haspopup="menu"
                 aria-expanded={activeSection === 'quality'}
                 onClick={() => { if (activeSection !== 'quality') { openSection('quality') } else { cancelSubmenuClose() } }}
-                className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition-colors hover:bg-muted"
+                className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent"
               >
                 <Play className="h-4 w-4 shrink-0" />
                 <span className="flex-1">{t('qualitySetting')}</span>
@@ -785,22 +803,28 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
                 />
               </button>
 
-              {activeSection === 'quality' && (
+              {retainedSection.value === 'quality' && (
                 <div
                   ref={submenuRef}
                   role="menu"
                   aria-label={t('qualitySetting')}
+                  aria-hidden={activeSection !== 'quality' || undefined}
+                  inert={activeSection !== 'quality' || undefined}
+                  data-submenu-state={activeSection === 'quality' ? 'open' : 'closed'}
+                  data-submenu-side={flyoutSide === 'left' ? 'left' : undefined}
                   onMouseEnter={cancelSubmenuClose}
                   onMouseLeave={() => scheduleSubmenuClose(140)}
-                  className={`absolute bottom-0 w-36 max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl ${flyoutSide === 'right' ? 'left-full ml-2' : 'right-full mr-2'}`}
+                  className={`${motion.submenu} absolute bottom-0 w-36 max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl ${flyoutSide === 'right' ? 'left-full ml-2' : 'right-full mr-2'}`}
                 >
                   {flyoutTriangle}
+                  <SharedHover radius={6} graceMs={80}>
                   <button
                     type="button"
                     role="menuitemradio"
                     aria-checked={currentQuality === '720p'}
+                    data-hover-item=""
                     onClick={() => chooseQuality('720p')}
-                    className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                    className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent focus-visible:bg-muted focus-visible:outline-none"
                   >
                     <span>{t('quality720')}</span>
                     {currentQuality === '720p' && <Check aria-hidden="true" className="h-3.5 w-3.5 text-primary" />}
@@ -812,8 +836,9 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
                     aria-checked={currentQuality === '1080p'}
                     disabled={disabled1080}
                     aria-disabled={disabled1080}
+                    data-hover-item={disabled1080 ? undefined : ''}
                     onClick={() => chooseQuality('1080p')}
-                    className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12px] transition-colors enabled:hover:bg-muted enabled:focus-visible:bg-muted enabled:focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                    className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12px] transition-colors enabled:hover:bg-muted [&[data-hover-item]]:enabled:hover:bg-transparent enabled:focus-visible:bg-muted enabled:focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <span>{topQualityLabel}</span>
                     {disabled1080 ? (
@@ -829,11 +854,12 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
                     aria-checked={isSourceQuality}
                     disabled={!sourceQualityAvailable}
                     aria-disabled={!sourceQualityAvailable}
+                    data-hover-item={sourceQualityAvailable ? '' : undefined}
                     onClick={() => {
                       if (!isSourceQuality) onToggleSourceQuality?.()
                       closeMenu()
                     }}
-                    className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12px] transition-colors enabled:hover:bg-muted enabled:focus-visible:bg-muted enabled:focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                    className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12px] transition-colors enabled:hover:bg-muted [&[data-hover-item]]:enabled:hover:bg-transparent enabled:focus-visible:bg-muted enabled:focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <span>{t('qualityOriginal')}</span>
                     {!sourceQualityAvailable ? (
@@ -842,6 +868,7 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
                       <Check aria-hidden="true" className="h-3.5 w-3.5 text-primary" />
                     ) : null}
                   </button>
+                  </SharedHover>
                 </div>
               )}
             </div>
@@ -861,10 +888,11 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
             <button
               type="button"
               role="menuitem"
+              data-hover-item=""
               aria-haspopup="menu"
               aria-expanded={activeSection === 'guides'}
               onClick={() => { if (activeSection !== 'guides') { openSection('guides') } else { cancelSubmenuClose() } }}
-              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition-colors hover:bg-muted"
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent"
             >
               <Frame className="h-4 w-4 shrink-0" />
               <span className="flex-1">{t('guides')}</span>
@@ -874,24 +902,30 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
               />
             </button>
 
-            {activeSection === 'guides' && (
+            {retainedSection.value === 'guides' && (
               <div
                 ref={submenuRef}
                 role="menu"
                 aria-label={t('guides')}
+                aria-hidden={activeSection !== 'guides' || undefined}
+                inert={activeSection !== 'guides' || undefined}
+                data-submenu-state={activeSection === 'guides' ? 'open' : 'closed'}
+                data-submenu-side={flyoutSide === 'left' ? 'left' : undefined}
                 onMouseEnter={cancelSubmenuClose}
                 onMouseLeave={() => scheduleSubmenuClose(140)}
-                className={`absolute bottom-0 w-36 max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl ${flyoutSide === 'right' ? 'left-full ml-2' : 'right-full mr-2'}`}
+                className={`${motion.submenu} absolute bottom-0 w-36 max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl ${flyoutSide === 'right' ? 'left-full ml-2' : 'right-full mr-2'}`}
               >
                 {flyoutTriangle}
+                <SharedHover radius={6} graceMs={80}>
                 {GUIDE_ASPECT_OPTIONS.map((aspect) => (
                   <button
                     key={aspect}
                     type="button"
                     role="menuitemradio"
                     aria-checked={guideAspect === aspect}
+                    data-hover-item=""
                     onClick={() => onGuideAspectChange(aspect)}
-                    className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                    className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent focus-visible:bg-muted focus-visible:outline-none"
                   >
                     <span>{aspect === 'off' ? 'Off' : aspect}</span>
                     {guideAspect === aspect && <Check aria-hidden="true" className="h-3.5 w-3.5 text-primary" />}
@@ -902,12 +936,14 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
                   type="button"
                   role="menuitemcheckbox"
                   aria-checked={guideMaskVisible}
+                  data-hover-item=""
                   onClick={onToggleGuideMask}
-                  className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                  className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent focus-visible:bg-muted focus-visible:outline-none"
                 >
                   <span>{t('showMask')}</span>
                   {guideMaskVisible && <Check aria-hidden="true" className="h-3.5 w-3.5 text-primary" />}
                 </button>
+                </SharedHover>
               </div>
             )}
           </div>
@@ -926,10 +962,11 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
             <button
               type="button"
               role="menuitem"
+              data-hover-item=""
               aria-haspopup="menu"
               aria-expanded={activeSection === 'platform'}
               onClick={() => { if (activeSection !== 'platform') { openSection('platform') } else { cancelSubmenuClose() } }}
-              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition-colors hover:bg-muted"
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent"
             >
               <Smartphone className="h-4 w-4 shrink-0" />
               <span className="flex-1">{t('platformPreview')}</span>
@@ -939,22 +976,28 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
               />
             </button>
 
-            {activeSection === 'platform' && (
+            {retainedSection.value === 'platform' && (
               <div
                 ref={submenuRef}
                 role="menu"
                 aria-label={t('platformPreview')}
+                aria-hidden={activeSection !== 'platform' || undefined}
+                inert={activeSection !== 'platform' || undefined}
+                data-submenu-state={activeSection === 'platform' ? 'open' : 'closed'}
+                data-submenu-side={flyoutSide === 'left' ? 'left' : undefined}
                 onMouseEnter={cancelSubmenuClose}
                 onMouseLeave={() => scheduleSubmenuClose(140)}
-                className={`absolute bottom-0 w-44 max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl ${flyoutSide === 'right' ? 'left-full ml-2' : 'right-full mr-2'}`}
+                className={`${motion.submenu} absolute bottom-0 w-44 max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl ${flyoutSide === 'right' ? 'left-full ml-2' : 'right-full mr-2'}`}
               >
                 {flyoutTriangle}
+                <SharedHover radius={6} graceMs={80}>
                 <button
                   type="button"
                   role="menuitemradio"
                   aria-checked={previewPlatform === 'off'}
+                  data-hover-item=""
                   onClick={() => choosePlatform('off')}
-                  className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                  className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent focus-visible:bg-muted focus-visible:outline-none"
                 >
                   <span>Off</span>
                   {previewPlatform === 'off' && <Check aria-hidden="true" className="h-3.5 w-3.5 text-primary" />}
@@ -965,13 +1008,15 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
                     type="button"
                     role="menuitemradio"
                     aria-checked={previewPlatform === option.value}
+                    data-hover-item=""
                     onClick={() => choosePlatform(option.value)}
-                    className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                    className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent focus-visible:bg-muted focus-visible:outline-none"
                   >
                     <span>{option.label}</span>
                     {previewPlatform === option.value && <Check aria-hidden="true" className="h-3.5 w-3.5 text-primary" />}
                   </button>
                 ))}
+                </SharedHover>
                 <div className="mx-2 my-1 h-px bg-border" />
                 <p className="px-2 py-1 text-[10px] leading-snug text-muted-foreground">
                   {t('platformPreviewNote')}
@@ -994,10 +1039,11 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
             <button
               type="button"
               role="menuitem"
+              data-hover-item=""
               aria-haspopup="menu"
               aria-expanded={activeSection === 'speed'}
               onClick={() => { if (activeSection !== 'speed') { openSection('speed') } else { cancelSubmenuClose() } }}
-              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition-colors hover:bg-muted"
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent"
             >
               <Gauge className="h-4 w-4 shrink-0" />
               <span className="flex-1">{t('playbackSpeed')}</span>
@@ -1007,29 +1053,36 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
               />
             </button>
 
-            {activeSection === 'speed' && (
+            {retainedSection.value === 'speed' && (
               <div
                 ref={submenuRef}
                 role="menu"
                 aria-label={t('playbackSpeed')}
+                aria-hidden={activeSection !== 'speed' || undefined}
+                inert={activeSection !== 'speed' || undefined}
+                data-submenu-state={activeSection === 'speed' ? 'open' : 'closed'}
+                data-submenu-side={flyoutSide === 'left' ? 'left' : undefined}
                 onMouseEnter={cancelSubmenuClose}
                 onMouseLeave={() => scheduleSubmenuClose(140)}
-                className={`absolute bottom-0 w-36 max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl ${flyoutSide === 'right' ? 'left-full ml-2' : 'right-full mr-2'}`}
+                className={`${motion.submenu} absolute bottom-0 w-36 max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl ${flyoutSide === 'right' ? 'left-full ml-2' : 'right-full mr-2'}`}
               >
                 {flyoutTriangle}
+                <SharedHover radius={6} graceMs={80}>
                 {SPEED_OPTIONS.map((speed) => (
                   <button
                     key={speed}
                     type="button"
                     role="menuitemradio"
                     aria-checked={Math.abs(playbackSpeed - speed) < 0.001}
+                    data-hover-item=""
                     onClick={() => chooseSpeed(speed)}
-                    className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                    className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent focus-visible:bg-muted focus-visible:outline-none"
                   >
                     <span>{speed}×</span>
                     {Math.abs(playbackSpeed - speed) < 0.001 && <Check aria-hidden="true" className="h-3.5 w-3.5 text-primary" />}
                   </button>
                 ))}
+                </SharedHover>
               </div>
             )}
           </div>
@@ -1039,15 +1092,17 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
           <button
             type="button"
             role="menuitem"
+            data-hover-item=""
             onClick={() => {
               closeMenu()
               window.dispatchEvent(new CustomEvent('openShortcutsDialog'))
             }}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition-colors hover:bg-muted"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent"
           >
             <Keyboard className="h-4 w-4 shrink-0" />
             <span className="flex-1">{t('shortcuts')}</span>
           </button>
+          </SharedHover>
         </div>
       )}
     </div>
@@ -1114,13 +1169,16 @@ const UtilityPlaybackButtons = memo(function UtilityPlaybackButtons({
   onToggleSourceQuality,
 }: UtilityPlaybackButtonsProps) {
   const t = useTranslations('controls')
+  const volumePresence = usePresence(showVolume, 135)
 
   return (
-    <div data-player-button-group className="relative z-[2] flex items-center gap-1 sm:gap-2">
+    <SharedHover data-player-button-group radius={6} graceMs={90} className="relative z-[2] flex items-center gap-1 sm:gap-2">
       {sourceQualityAvailable && (
         <button
+          type="button"
+          data-hover-item={isSourceQuality ? undefined : ''}
           onClick={onToggleSourceQuality}
-          className={`flex h-8 items-center justify-center rounded-md px-2 text-[11px] font-medium transition-colors hover:bg-foreground/10 active:bg-foreground/20 touch-manipulation sm:h-[32px] sm:text-[12px] ${isSourceQuality ? 'bg-foreground/10 text-primary' : 'text-foreground'}`}
+          className={`flex h-8 items-center justify-center rounded-md px-2 text-[11px] font-medium transition-colors hover:bg-foreground/10 [&[data-hover-item]]:hover:bg-transparent active:bg-foreground/20 touch-manipulation sm:h-[32px] sm:text-[12px] ${isSourceQuality ? 'bg-foreground/10 text-primary' : 'text-foreground'}`}
           aria-label={isSourceQuality ? t('previewQuality') : t('sourceQuality')}
           aria-pressed={isSourceQuality}
           title={isSourceQuality ? t('previewQuality') : t('sourceQuality')}
@@ -1134,8 +1192,10 @@ const UtilityPlaybackButtons = memo(function UtilityPlaybackButtons({
         onMouseLeave={onVolumeMouseLeave}
       >
         <button
+          type="button"
+          data-hover-item=""
           onClick={onToggleMute}
-          className="flex h-[29px] w-[29px] items-center justify-center rounded-md transition-colors hover:bg-foreground/10 active:bg-foreground/20 touch-manipulation"
+          className="flex h-[29px] w-[29px] items-center justify-center rounded-md transition-colors hover:bg-foreground/10 [&[data-hover-item]]:hover:bg-transparent active:bg-foreground/20 touch-manipulation"
           aria-label={isMuted ? t('unmute') : t('mute')}
           title={isMuted ? t('unmute') : t('mute')}
         >
@@ -1146,8 +1206,15 @@ const UtilityPlaybackButtons = memo(function UtilityPlaybackButtons({
           )}
         </button>
 
-        {showVolume && (
-          <div className="absolute bottom-full right-0 mb-2 bg-black/90 p-3 rounded-lg shadow-xl border border-white/20 flex items-center justify-center backdrop-blur-sm">
+        {volumePresence.mounted && (
+          <div
+            data-state={volumePresence.state}
+            data-side="top"
+            aria-hidden={!showVolume || undefined}
+            inert={!showVolume || undefined}
+            className={`${motion.surface} ${motion.anchored} absolute bottom-full right-0 z-50 mb-2 flex origin-bottom-right items-center justify-center rounded-xl border border-border bg-popover p-3 shadow-xl backdrop-blur-sm`}
+          >
+            <span aria-hidden="true" className="absolute -bottom-2 inset-x-0 h-2" />
             <input
               type="range"
               min="0"
@@ -1167,8 +1234,10 @@ const UtilityPlaybackButtons = memo(function UtilityPlaybackButtons({
       </div>
 
       <button
+        type="button"
+        data-hover-item={isLooping ? undefined : ''}
         onClick={onToggleLoop}
-        className={`flex h-[29px] w-[29px] items-center justify-center rounded-md transition-colors hover:bg-foreground/10 active:bg-foreground/20 touch-manipulation ${isLooping ? 'bg-foreground/10' : ''}`}
+        className={`flex h-[29px] w-[29px] items-center justify-center rounded-md transition-colors hover:bg-foreground/10 [&[data-hover-item]]:hover:bg-transparent active:bg-foreground/20 touch-manipulation ${isLooping ? 'bg-foreground/10' : ''}`}
         aria-label={t('loop')}
         aria-pressed={isLooping}
         title={t('loop')}
@@ -1177,8 +1246,10 @@ const UtilityPlaybackButtons = memo(function UtilityPlaybackButtons({
       </button>
 
       <button
+        type="button"
+        data-hover-item=""
         onClick={onToggleFullscreen}
-        className="flex h-[29px] w-[29px] items-center justify-center rounded-md transition-colors hover:bg-foreground/10 active:bg-foreground/20 touch-manipulation"
+        className="flex h-[29px] w-[29px] items-center justify-center rounded-md transition-colors hover:bg-foreground/10 [&[data-hover-item]]:hover:bg-transparent active:bg-foreground/20 touch-manipulation"
         aria-label={isFullscreen ? t('exitFullscreen') : t('fullscreen')}
         title={isFullscreen ? t('exitFullscreen') : t('fullscreen')}
       >
@@ -1207,7 +1278,7 @@ const UtilityPlaybackButtons = memo(function UtilityPlaybackButtons({
         isSourceQuality={isSourceQuality}
         onToggleSourceQuality={onToggleSourceQuality}
       />
-    </div>
+    </SharedHover>
   )
 })
 
@@ -1650,7 +1721,7 @@ function CustomVideoControls({
   const handleVolumeMouseLeave = useCallback(() => {
     volumeTimeoutRef.current = setTimeout(() => {
       setShowVolume(false)
-    }, 500)
+    }, 200)
   }, [])
 
   const safeDuration = Number.isFinite(videoDuration) && videoDuration > 0 ? videoDuration : 0
