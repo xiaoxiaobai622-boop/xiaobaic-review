@@ -28,6 +28,7 @@ const reportScript = readFileSync(resolve('scripts/playback-failure-report.mts')
 const workflow = readFileSync(resolve('.github/workflows/playback-failure-report.yml'), 'utf8')
 const dockerfile = readFileSync(resolve('Dockerfile'), 'utf8')
 const packageJson = readFileSync(resolve('package.json'), 'utf8')
+const proxyFile = readFileSync(resolve('src/proxy.ts'), 'utf8')
 
 const failures: string[] = []
 function check(ok: boolean, label: string, detail = '') {
@@ -254,10 +255,18 @@ check(
   'P23 定时报告用游标覆盖上次评估以来的完整小时；旧 bucket 不重复告警；宽窗口按单小时最大视频失败数判阈值',
 )
 
+check(
+  hook.includes('typeof rawStatus === \'number\' && rawStatus > 0 ? rawStatus : undefined') &&
+    hook.includes("(cause === 'network' || cause === 'unsupported') && data.type === ErrorTypes.MEDIA_ERROR") &&
+    proxyFile.includes('"worker-src \'self\' blob:"') &&
+    proxyFile.includes('PUBLIC_MEDIA_CDN_ORIGIN'),
+  'P24 XHR status 0 归一化为 undefined、MSE MediaError 4 归为 decode、CSP 放行 blob Worker 与 CDN connect-src',
+)
+
 if (failures.length > 0) {
   console.error(`\n播放失败分类契约 ${failures.length} 项不满足：`)
   for (const failure of failures) console.error(`  ${failure}`)
   process.exit(1)
 }
 
-console.log('\n播放失败分类契约 23 项全部通过')
+console.log('\n播放失败分类契约 24 项全部通过')

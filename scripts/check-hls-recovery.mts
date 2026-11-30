@@ -86,6 +86,16 @@ check(
     source.includes('if (nativeRestartTimer !== null) clearTimeout(nativeRestartTimer)'),
   'H8 组件卸载时清掉两条重载定时器',
 )
+const initialAttachBlock = between('window.addEventListener(\'online\', handleOnline)', 'return () => {')
+check(
+  source.includes('const canUseHlsJs = Hls.isSupported()') &&
+    source.includes('const canUseNativeHls = Boolean(video.canPlayType(\'application/vnd.apple.mpegurl\'))') &&
+    initialAttachBlock.indexOf('if (currentHlsUrl && canUseHlsJs)') >= 0 &&
+    initialAttachBlock.indexOf('if (currentHlsUrl && canUseHlsJs)') < initialAttachBlock.indexOf('else if (currentHlsUrl && canUseNativeHls)') &&
+    source.includes('hls.swapAudioCodec()') &&
+    source.includes('triedNativeHlsFallback'),
+  'H9 优先使用 Hls.isSupported()（避免桌面 Safari 走脆弱原生 HLS）、支持 swapAudioCodec 与跨引擎原生兜底',
+)
 
 if (failures.length > 0) {
   console.error(`\nHLS 恢复契约 ${failures.length} 项不满足：`)
@@ -93,4 +103,4 @@ if (failures.length > 0) {
   process.exit(1)
 }
 
-console.log('\nHLS 恢复契约 8 项全部通过')
+console.log('\nHLS 恢复契约 9 项全部通过')

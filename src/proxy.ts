@@ -76,16 +76,17 @@ export async function proxy(request: NextRequest) {
   const isDocsEmbedPage = /^\/studio\/projects\/[^/]+$/.test(url.pathname)
   const docsEmbedSrc = isDocsEmbedPage ? ' https://office.vidx.cn' : ''
 
-  const connectSrc = [
+  const connectSrc = Array.from(new Set([
     "'self'",
     'blob:',
     // hls.js fetches CDN-backed playlist segments through XHR/fetch, which
     // is governed by connect-src rather than media-src.
+    PUBLIC_MEDIA_CDN_ORIGIN,
     mediaCdnOrigin,
     s3Origin,
     s3BucketOrigin,
-    docsEmbedSrc,
-  ].filter(Boolean).join(' ')
+    docsEmbedSrc.trim(),
+  ].filter(Boolean))).join(' ')
 
   // Next/Turbopack's React development diagnostics use eval() for source
   // mapped call stacks. Keep this allowance development-only; production
@@ -111,6 +112,7 @@ export async function proxy(request: NextRequest) {
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}'${developmentScriptSource}${assetOrigin}${wechatSdkOrigin}`,
     "script-src-attr 'none'",
+    "worker-src 'self' blob:",
     `style-src 'self' 'unsafe-inline'${assetOrigin}`,
     `img-src 'self' data: blob:${externalImageSource}${extraMediaOrigins}${assetOrigin}`,
     `font-src 'self' data:${assetOrigin}`,

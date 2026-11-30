@@ -152,8 +152,14 @@ const hlsManifestHeaders = {
   'Access-Control-Expose-Headers': 'Retry-After, Content-Range, Content-Length, Accept-Ranges',
 }
 
-function hlsManifestResponse(manifest: string): NextResponse {
-  return new NextResponse(manifest, { headers: hlsManifestHeaders })
+function hlsManifestResponse(manifest: string, noStore = false): NextResponse {
+  if (!noStore) return new NextResponse(manifest, { headers: hlsManifestHeaders })
+  return new NextResponse(manifest, {
+    headers: {
+      ...hlsManifestHeaders,
+      'Cache-Control': 'private, no-store',
+    },
+  })
 }
 
 // A refusal the player cannot read is indistinguishable from a dead network:
@@ -266,11 +272,14 @@ async function buildHlsManifest(
   redis: ReturnType<typeof getRedis>,
   manifestCacheKey: string,
   accessToken: string,
+  skipCache = false,
 ): Promise<string | null> {
-  const cachedManifest = await redis.get(manifestCacheKey)
-  if (cachedManifest) return cachedManifest
+  if (!skipCache) {
+    const cachedManifest = await redis.get(manifestCacheKey)
+    if (cachedManifest) return cachedManifest
+  }
 
-  const existing = hlsManifestInflight.get(manifestCacheKey)
+  const existing = skipCache ? undefined : hlsManifestInflight.get(manifestCacheKey)
   if (existing) return existing
 
   const buildPromise = (async () => {
@@ -386,6 +395,7 @@ export async function GET(
     const isThumb = searchParams.get('thumb') === 'true'
     const assetId = searchParams.get('assetId')
     const requestedManifestPath = searchParams.get(HLS_MANIFEST_QUERY_PARAM)
+    const isHlsRetry = searchParams.has('_hls_retry')
 
     const securitySettings = await getSecuritySettings()
 
@@ -530,7 +540,7 @@ export async function GET(
       // Nested playlist URLs carry the caller's access token. Keep the cache
       // token-scoped so one viewer never receives another viewer's URL.
       const manifestCacheKey = `hls_manifest:${manifestPath}:${token}`
-      const rewrittenManifest = await buildHlsManifest(manifestPath, redis, manifestCacheKey, token)
+      const rewrittenManifest = await buildHlsManifest(manifestPath, redis, manifestCacheKey, token, isHlsRetry)
       if (!rewrittenManifest) {
         return contentRefusal(
           409,
@@ -539,7 +549,7 @@ export async function GET(
           'HLS_NOT_READY',
         )
       }
-      return hlsManifestResponse(rewrittenManifest)
+      return hlsManifestResponse(rewrittenManifest, isHlsRetry)
     }
 
     const getPreferredPreviewPath = (preferClean: boolean): string | null => {

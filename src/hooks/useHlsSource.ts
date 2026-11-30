@@ -81,6 +81,13 @@ const UNAVAILABLE_MAX_RETRIES = 2
 // freshly signed manifest so a transient edge failure recovers on its own.
 // Bounded: two attempts, then the real failure is surfaced.
 const HLS_ONLY_RECOVERY_DELAYS_MS = [15000, 45000]
+// Explicit codec incompatibility details reported by hls.js when the browser's
+// MediaSource Extensions cannot decode the container/track codecs.
+const HLS_UNSUPPORTED_CODEC_DETAILS = new Set([
+  'manifestIncompatibleCodecsError',
+  'bufferIncompatibleCodecsError',
+  'bufferAddCodecError',
+])
 
 interface UseHlsSourceResult {
   isUsingHls: boolean
@@ -174,6 +181,10 @@ export function useHlsSource({
     // transient status that produced it.
     let lastFailureInfo: PlaybackFailureInfo | null = null
     let currentHlsUrl = hlsUrl ?? ''
+    const canUseHlsJs = Hls.isSupported()
+    const canUseNativeHls = Boolean(video.canPlayType('application/vnd.apple.mpegurl'))
+    let triedNativeHlsFallback = false
+    let sawUnsupportedCodecError = false
     let hlsOnlyRecoveryAttempts = 0
     let hlsOnlyRecoveryTimer: ReturnType<typeof setTimeout> | null = null
     // Last position the media element actually reached. Recovery uses this when
@@ -340,7 +351,7 @@ export function useHlsSource({
     }
 
     const scheduleHlsOnlyRecovery = (mode: 'hls' | 'native'): boolean => {
-      if (fallbackUrl || !currentHlsUrl) return false
+      if (fallbackUrl || !currentHlsUrl || sawUnsupportedCodecError) return false
       // Auth and unavailable answers already have their own recovery paths.
       // A statusless network failure (including a CDN refusal the browser
       // could not read) or a fatal parse of a cached fragment can be healed by
@@ -385,7 +396,11 @@ export function useHlsSource({
             if (!disposed) void video.play().catch(() => {})
           }, { once: true })
         }
-        if (mode === 'native' || video.canPlayType('application/vnd.apple.mpegurl')) {
+        if (mode === 'hls' && canUseHlsJs) {
+          startHlsJs()
+          return
+        }
+        if (canUseNativeHls) {
           setVideoSource(currentHlsUrl, 'hls')
           return
         }
@@ -469,6 +484,36 @@ export function useHlsSource({
       // the first rebuild even starts.
       if (restartTimer !== null) return
       if (!hls || sourceRestartAttempts >= 2) {
+        if (
+          canUseNativeHls &&
+          !triedNativeHlsFallback &&
+          lastFailureInfo?.cause !== 'auth' &&
+          lastFailureInfo?.cause !== 'unavailable'
+        ) {
+          triedNativeHlsFallback = true
+          nativeRestartAttempts = 0
+          lastNetworkStatus = undefined
+          if (hls) {
+            try {
+              hls.destroy()
+            } catch {
+              // Ignore teardown errors when falling back to native HLS.
+            }
+            hls = null
+          }
+          const atFallback = Number.isFinite(media.currentTime) && media.currentTime > 0
+            ? media.currentTime
+            : lastPlaybackPosition
+          if (atFallback > 0) pendingSeekPosition = atFallback
+          currentHlsUrl = withRecoveryNonce(currentHlsUrl, sourceRestartAttempts + 1)
+          if (playIntentRef?.current) {
+            media.addEventListener('loadedmetadata', () => {
+              if (!disposed) void media.play().catch(() => {})
+            }, { once: true })
+          }
+          setVideoSource(currentHlsUrl, 'hls')
+          return
+        }
         if (scheduleHlsOnlyRecovery('hls')) return
         activateFallback()
         return
@@ -494,6 +539,7 @@ export function useHlsSource({
           ? media.currentTime
           : lastPlaybackPosition
         if (atReset > 0) pendingSeekPosition = atReset
+        currentHlsUrl = withRecoveryNonce(currentHlsUrl, sourceRestartAttempts)
         startHlsJs()
         // Rebuilding paused the element; a viewer who was watching should get
         // playback back once the fresh session has data, not a silently paused
@@ -703,6 +749,7 @@ export function useHlsSource({
             ? media.currentTime
             : lastPlaybackPosition
           if (atReset > 0) pendingSeekPosition = atReset
+          currentHlsUrl = withRecoveryNonce(currentHlsUrl, nativeRestartAttempts)
           setVideoSource(currentHlsUrl, 'hls')
           if (shouldResume) {
             media.addEventListener('loadedmetadata', () => {
@@ -725,9 +772,15 @@ export function useHlsSource({
         nativeProbeInFlight = false
         if (disposed) return
         const status = probe?.status
+        const effectiveStatus = status !== undefined && status >= 400 ? status : undefined
+        const rawCause = classifyPlaybackFailure(effectiveStatus, video.error?.code)
+        const resolvedCause =
+          effectiveStatus === undefined && rawCause === 'unsupported'
+            ? (sawUnsupportedCodecError ? 'decode' : 'network')
+            : rawCause
         lastFailureInfo = {
-          cause: classifyPlaybackFailure(status, video.error?.code),
-          httpStatus: status,
+          cause: resolvedCause,
+          httpStatus: effectiveStatus,
           mediaErrorCode: video.error?.code,
           hlsErrorType: 'nativeMedia',
         }
@@ -735,6 +788,12 @@ export function useHlsSource({
           if (terminalFailureReported) return
           terminalFailureReported = true
           onPlaybackErrorRef.current?.({ cause: 'auth', httpStatus: status, mediaErrorCode: video.error?.code })
+          return
+        }
+        if (status === 415) {
+          if (terminalFailureReported) return
+          terminalFailureReported = true
+          onPlaybackErrorRef.current?.({ cause: 'unsupported', httpStatus: status, mediaErrorCode: video.error?.code })
           return
         }
         if (status !== undefined && status >= 400) {
@@ -809,6 +868,8 @@ export function useHlsSource({
         mediaRecoveryAttempts = 0
         sourceRestartAttempts = 0
         hlsOnlyRecoveryAttempts = 0
+        triedNativeHlsFallback = false
+        sawUnsupportedCodecError = false
         lastFailureInfo = null
         lastNetworkStatus = undefined
       })
@@ -816,10 +877,13 @@ export function useHlsSource({
       hls.on(Events.ERROR, (_event, data: ErrorData) => {
         if (!data.fatal || disposed || !hls) return
 
-        const status = data.response?.code
-        if (status) lastNetworkStatus = status
+        const rawStatus = data.response?.code
+        const status = typeof rawStatus === 'number' && rawStatus > 0 ? rawStatus : undefined
+        if (status !== undefined) lastNetworkStatus = status
         const failureStatus = status ?? lastNetworkStatus
         const mediaErrorCode = video.error?.code
+        const isCodecError = HLS_UNSUPPORTED_CODEC_DETAILS.has(String(data.details))
+        if (isCodecError) sawUnsupportedCodecError = true
         let cause = classifyPlaybackFailure(failureStatus, mediaErrorCode)
         // A dead connection has no HTTP status, and the media element reports
         // it as code 4 — the same code a truly unsupported source uses. The
@@ -834,10 +898,12 @@ export function useHlsSource({
         ) {
           cause = 'network'
         }
-        if (cause === 'network' && data.type === ErrorTypes.MEDIA_ERROR) {
-          // A fatal media error after recoverMediaError() means the buffer
-          // could not be parsed/appended, not that the connection died. A
-          // fresh manifest can still heal a corrupt cached fragment.
+        if ((cause === 'network' || cause === 'unsupported') && data.type === ErrorTypes.MEDIA_ERROR) {
+          // A fatal media error after recoverMediaError() (or a Chromium MSE
+          // DEMUXER_ERROR_COULD_NOT_PARSE mapped to MediaError 4) means the
+          // buffer could not be parsed/appended, not an unsupported HLS player.
+          cause = 'decode'
+        } else if (isCodecError && cause === 'unsupported' && failureStatus === undefined) {
           cause = 'decode'
         }
         // Keep the fatal error across session rebuilds. `lastNetworkStatus`
@@ -884,8 +950,9 @@ export function useHlsSource({
           }
         }
 
-        if (data.type === ErrorTypes.MEDIA_ERROR && mediaRecoveryAttempts < 1) {
+        if (!isCodecError && data.type === ErrorTypes.MEDIA_ERROR && mediaRecoveryAttempts < 2) {
           mediaRecoveryAttempts += 1
+          if (mediaRecoveryAttempts === 2) hls.swapAudioCodec()
           hls.recoverMediaError()
           return
         }
@@ -903,17 +970,19 @@ export function useHlsSource({
         // and for a media element that died without an hls.js error. A
         // progressive fallback failure must not inherit the HLS label.
         if (!lastFailureInfo) {
+          const rawCause = classifyPlaybackFailure(lastNetworkStatus, video.error?.code)
           lastFailureInfo = {
-            cause: classifyPlaybackFailure(lastNetworkStatus, video.error?.code),
+            cause: hls && lastNetworkStatus === undefined && rawCause === 'unsupported' ? 'decode' : rawCause,
             httpStatus: lastNetworkStatus,
             mediaErrorCode: video.error?.code,
             hlsErrorType: 'mediaElement',
           }
         }
         if (hls) {
-          if (mediaRecoveryAttempts < 1) {
+          if (mediaRecoveryAttempts < 2) {
             mediaRecoveryAttempts += 1
             try {
+              if (mediaRecoveryAttempts === 2) hls.swapAudioCodec()
               hls.recoverMediaError()
               return
             } catch {
@@ -989,6 +1058,8 @@ export function useHlsSource({
       pendingRecoveryInfo = null
       nativeRestartAttempts = 0
       hlsOnlyRecoveryAttempts = 0
+      triedNativeHlsFallback = false
+      sawUnsupportedCodecError = false
       lastFailureInfo = null
       fallbackNetworkAttempts = 0
       fallbackResumeOnReconnect = false
@@ -1033,15 +1104,15 @@ export function useHlsSource({
     }
     window.addEventListener('online', handleOnline)
 
-    if (currentHlsUrl && video.canPlayType('application/vnd.apple.mpegurl')) {
-      setVideoSource(currentHlsUrl, 'hls')
-    } else if (currentHlsUrl && Hls.isSupported()) {
+    if (currentHlsUrl && canUseHlsJs) {
       startHlsJs()
+    } else if (currentHlsUrl && canUseNativeHls) {
+      setVideoSource(currentHlsUrl, 'hls')
     } else if (fallbackUrl) {
       setVideoSource(fallbackUrl, 'fallback')
     } else {
-      // An HLS-only source in a browser that supports neither native nor
-      // MSE playback has no way to play it, whatever the network does.
+      // An HLS-only source in a browser that supports neither MSE nor
+      // native playback has no way to play it, whatever the network does.
       onPlaybackErrorRef.current?.({ cause: 'unsupported' })
     }
 
