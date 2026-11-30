@@ -565,11 +565,15 @@ model Video {
   processingProgress Float       @default(0)
   processingError    String?
 
-  // Tencent Cloud MPS/HLS processing. Existing MP4 preview fields remain
-  // populated for older videos and local-FFmpeg fallback jobs.
+  // Remote HLS transcoding state. mps* stays for the legacy service and the
+  // manual rollback path; ci* records Tencent Cloud CI media jobs. Existing MP4
+  // preview fields remain for older videos and local-FFmpeg fallback jobs.
   mpsTaskId String?
   mpsStatus String?
   mpsError  String?
+  ciTaskId  String?
+  ciStatus  String?
+  ciError   String?
   hlsPath   String?
 
   // High-bitrate H.264/AAC playback proxy for the optional source-quality

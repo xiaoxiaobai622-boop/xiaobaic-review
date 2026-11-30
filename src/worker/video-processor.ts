@@ -2,7 +2,9 @@ import { Job } from 'bullmq'
 import { VideoProcessingJob } from '../lib/queue'
 import { logError, logMessage } from '../lib/logging'
 import { emitVideoReadyInAppNotification, logInAppEmitResult } from '../lib/in-app-notifications/emit'
-import { isMpsEnabled, submitMpsHls, waitForMpsHls, submitMpsSourceQuality, waitForMpsSourceQuality, sourceQualityTemplateId } from '../lib/tencent-mps'
+import { submitMpsHls, waitForMpsHls, submitMpsSourceQuality, waitForMpsSourceQuality, sourceQualityTemplateId } from '../lib/tencent-mps'
+import { submitCiHls, waitForCiHls } from '../lib/tencent-ci'
+import { getTranscoderProvider, type TranscoderProvider } from '../lib/transcoder'
 import { isCdnPrefetchEnabled, prefetchHlsRendition } from '../lib/tencent-cdn'
 import { s3GetObjectSize } from '../lib/s3-storage'
 import { prisma } from '../lib/db'
@@ -65,10 +67,44 @@ export async function processVideo(job: Job<VideoProcessingJob>) {
       logMessage(`[WORKER] Source-quality skipped for ${videoId}: ${sourceQualityUnsupported}`)
     }
 
-    // New uploads use Tencent MPS for HLS. The existing MP4/FFmpeg path remains
-    // the fallback so older deployments and transient MPS failures stay usable.
-    if (isMpsEnabled()) {
+    // New uploads default to Tencent CI. MPS remains the manual rollback path
+    // (TRANSCODER_PROVIDER=mps); any remote failure falls through to the local
+    // MP4/FFmpeg path below so a transcode outage never blocks an upload.
+    let provider: TranscoderProvider = 'local'
+    try {
+      provider = getTranscoderProvider()
+    } catch (error) {
+      logMessage(`[WORKER] Transcoder provider misconfigured for ${videoId}; using local FFmpeg: ${error instanceof Error ? error.message : String(error)}`)
+    }
+
+    if (provider !== 'local') {
       try {
+        if (provider === 'ci') {
+          logMessage(`[WORKER] Submitting video ${videoId} to Tencent CI`)
+          await prisma.video.update({ where: { id: videoId }, data: { ciStatus: 'SUBMITTING', ciError: null } })
+          const jobId = await submitCiHls(originalStoragePath, videoId, project.teamId, projectId)
+          await prisma.video.update({ where: { id: videoId }, data: { ciTaskId: jobId, ciStatus: 'PROCESSING' } })
+          const result = await waitForCiHls(jobId)
+          await prisma.video.update({
+            where: { id: videoId },
+            data: { ciStatus: 'READY', hlsPath: result.hlsPath, ciError: null, status: 'READY', processingProgress: 100 },
+          })
+          logMessage(`[WORKER] Tencent CI HLS ready for video ${videoId}: ${result.hlsPath}`)
+          await completeRemoteHls({
+            videoId,
+            projectId,
+            teamId: project.teamId,
+            originalStoragePath,
+            videoInfo,
+            settings,
+            hlsPath: result.hlsPath,
+            tempFiles,
+            sourceQualityUnsupported,
+            generateMpsSourceQuality: false,
+          })
+          return
+        }
+
         logMessage(`[WORKER] Submitting video ${videoId} to Tencent MPS`)
         await prisma.video.update({ where: { id: videoId }, data: { mpsStatus: 'SUBMITTING', mpsError: null } })
         const taskId = await submitMpsHls(originalStoragePath, videoId, project.teamId, projectId)
@@ -79,119 +115,27 @@ export async function processVideo(job: Job<VideoProcessingJob>) {
           data: { mpsStatus: 'READY', hlsPath: result.hlsPath, mpsError: null, status: 'READY', processingProgress: 100 },
         })
         logMessage(`[WORKER] Tencent MPS HLS ready for video ${videoId}: ${result.hlsPath}`)
-        void emitVideoReadyInAppNotification(videoId)
-          .then((emitResult) => logInAppEmitResult('video ready', emitResult))
-          .catch((emitError) => {
-            logError('[WORKER] Failed to emit in-app video-ready notification', emitError)
-          })
-
-        // Background 1080p MP4 for the docs transcode server. READY is already
-        // committed above, so this is strictly after the video became playable
-        // and stays fire-and-forget: a failed dispatch only touches local1080*,
-        // never the video status or the 720p HLS path.
-        if (readLocal1080Config()) {
-          void (async () => {
-            const row = await prisma.video.findUnique({
-              where: { id: videoId },
-              select: { preview1080Path: true },
-            })
-            await dispatchLocal1080Rendition({
-              videoId,
-              projectId,
-              teamId: project.teamId,
-              originalStoragePath,
-              width: videoInfo.metadata.width,
-              height: videoInfo.metadata.height,
-              preview1080Path: row?.preview1080Path ?? null,
-            })
-          })().catch((error) => {
-            logMessage(`[WORKER] local-1080 dispatch skipped for ${videoId}: ${sanitizeLocal1080Error(error)}`)
-          })
-        }
-
-        // A prefetch rejection says nothing about the transcode, so it is contained
-        // here rather than allowed to reach the catch below — that would mark the
-        // video ERROR and re-run it through the local FFmpeg path.
-        if (isCdnPrefetchEnabled()) {
-          try {
-            const prefetched = await prefetchHlsRendition(result.hlsPath)
-            logMessage(`[WORKER] CDN prefetch for ${videoId}: ${prefetched.submitted} urls submitted`
-              + `${prefetched.skipped ? `, ${prefetched.skipped} left for the next day` : ''}`)
-          } catch (error) {
-            logMessage(`[WORKER] CDN prefetch skipped for ${videoId}: ${error instanceof Error ? error.message : String(error)}`)
-          }
-        }
-
-        // Keep thumbnails and metadata local; only the video rendition moves to MPS.
-        // processThumbnail never throws, so a cover the extractor cannot produce
-        // degrades to "no new thumbnail" instead of being mistaken for an MPS failure.
-        const thumbnailPath = await processThumbnail(videoId, projectId, project.teamId, videoInfo.path, videoInfo.metadata.duration, tempFiles)
-        await prisma.video.update({
-          where: { id: videoId },
-          data: {
-            ...(thumbnailPath ? { thumbnailPath } : {}),
-            duration: videoInfo.metadata.duration,
-            width: videoInfo.metadata.width,
-            height: videoInfo.metadata.height,
-            fps: videoInfo.metadata.fps,
-            codec: videoInfo.metadata.codec,
-          },
+        await completeRemoteHls({
+          videoId,
+          projectId,
+          teamId: project.teamId,
+          originalStoragePath,
+          videoInfo,
+          settings,
+          hlsPath: result.hlsPath,
+          tempFiles,
+          sourceQualityUnsupported,
+          generateMpsSourceQuality: true,
         })
-
-        if (settings.sourceQualityEnabled && !settings.watermarkEnabled && !settings.applyLut && !sourceQualityUnsupported) {
-          const templateId = sourceQualityTemplateId(videoInfo.metadata.width, videoInfo.metadata.height)
-          if (!templateId) {
-            await prisma.video.update({
-              where: { id: videoId },
-              data: { sourceQualityError: 'source-quality template not configured' },
-            })
-            logMessage(`[WORKER] Source-quality skipped for ${videoId}: no MPS template configured`)
-          } else {
-            try {
-              const sourceTask = await submitMpsSourceQuality(
-                originalStoragePath,
-                videoId,
-                videoInfo.metadata.width,
-                videoInfo.metadata.height,
-                project.teamId,
-                projectId,
-              )
-              if (sourceTask) {
-                const sourceQualityPath = await waitForMpsSourceQuality(sourceTask.taskId)
-                if (sourceQualityPath) {
-                  const sourceQualityBytes = await s3GetObjectSize(sourceQualityPath).catch(() => null)
-                  await prisma.video.update({
-                    where: { id: videoId },
-                    data: {
-                      sourceQualityPath,
-                      sourceQualityBytes: sourceQualityBytes ? BigInt(sourceQualityBytes) : null,
-                      sourceQualityError: null,
-                    },
-                  })
-                  logMessage(`[WORKER] Tencent MPS source-quality ready for ${videoId}: ${sourceQualityPath}`)
-                } else {
-                  await prisma.video.update({
-                    where: { id: videoId },
-                    data: { sourceQualityError: 'source-quality output missing' },
-                  })
-                }
-              }
-            } catch (error) {
-              const message = error instanceof Error ? error.message : String(error)
-              await prisma.video.update({
-                where: { id: videoId },
-                data: { sourceQualityError: message.slice(0, 500) },
-              })
-              logMessage(`[WORKER] Source-quality failed for ${videoId} (non-fatal): ${message}`)
-            }
-          }
-        }
-
         return
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
-        await prisma.video.update({ where: { id: videoId }, data: { mpsStatus: 'ERROR', mpsError: message } })
-        logMessage(`[WORKER] Tencent MPS failed for ${videoId}; falling back to local MP4 processing: ${message}`)
+        if (provider === 'ci') {
+          await prisma.video.update({ where: { id: videoId }, data: { ciStatus: 'ERROR', ciError: message } })
+        } else {
+          await prisma.video.update({ where: { id: videoId }, data: { mpsStatus: 'ERROR', mpsError: message } })
+        }
+        logMessage(`[WORKER] Tencent ${provider === 'ci' ? 'CI' : 'MPS'} failed for ${videoId}; falling back to local MP4 processing: ${message}`)
       }
     }
 
@@ -277,5 +221,156 @@ export async function processVideo(job: Job<VideoProcessingJob>) {
   } finally {
     // Always cleanup temp files (success or failure)
     await cleanupTempFiles(tempFiles)
+  }
+}
+
+interface RemoteHlsCompletion {
+  videoId: string
+  projectId: string
+  teamId: string
+  originalStoragePath: string
+  videoInfo: Awaited<ReturnType<typeof downloadAndValidateVideo>>
+  settings: Awaited<ReturnType<typeof fetchProcessingSettings>>
+  hlsPath: string
+  tempFiles: TempFiles
+  sourceQualityUnsupported: string | null
+  generateMpsSourceQuality: boolean
+}
+
+/**
+ * Work shared by the CI and MPS paths after a remote HLS rendition is READY.
+ * The CI path skips the MPS-only source-quality proxy and records why, so the
+ * row never presents a deliberately absent proxy as a failure.
+ */
+async function completeRemoteHls(args: RemoteHlsCompletion): Promise<void> {
+  const {
+    videoId,
+    projectId,
+    teamId,
+    originalStoragePath,
+    videoInfo,
+    settings,
+    hlsPath,
+    tempFiles,
+    sourceQualityUnsupported,
+    generateMpsSourceQuality,
+  } = args
+
+  void emitVideoReadyInAppNotification(videoId)
+    .then((emitResult) => logInAppEmitResult('video ready', emitResult))
+    .catch((emitError) => {
+      logError('[WORKER] Failed to emit in-app video-ready notification', emitError)
+    })
+
+  // Background 1080p MP4 for the docs transcode server. READY is already
+  // committed above, so this is strictly after the video became playable and
+  // stays fire-and-forget: a failed dispatch only touches local1080*, never the
+  // video status or the HLS path.
+  if (readLocal1080Config()) {
+    void (async () => {
+      const row = await prisma.video.findUnique({
+        where: { id: videoId },
+        select: { preview1080Path: true },
+      })
+      await dispatchLocal1080Rendition({
+        videoId,
+        projectId,
+        teamId,
+        originalStoragePath,
+        width: videoInfo.metadata.width,
+        height: videoInfo.metadata.height,
+        preview1080Path: row?.preview1080Path ?? null,
+      })
+    })().catch((error) => {
+      logMessage(`[WORKER] local-1080 dispatch skipped for ${videoId}: ${sanitizeLocal1080Error(error)}`)
+    })
+  }
+
+  // A prefetch rejection says nothing about the transcode, so it is contained
+  // here rather than allowed to reach the caller's catch — that would mark the
+  // video ERROR and re-run it through the local FFmpeg path.
+  if (isCdnPrefetchEnabled()) {
+    try {
+      const prefetched = await prefetchHlsRendition(hlsPath)
+      logMessage(`[WORKER] CDN prefetch for ${videoId}: ${prefetched.submitted} urls submitted`
+        + `${prefetched.skipped ? `, ${prefetched.skipped} left for the next day` : ''}`)
+    } catch (error) {
+      logMessage(`[WORKER] CDN prefetch skipped for ${videoId}: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  // Keep thumbnails and metadata local; only the video rendition moves to the
+  // remote transcoder. processThumbnail never throws, so a cover the extractor
+  // cannot produce degrades to "no new thumbnail" instead of being mistaken for
+  // a transcode failure.
+  const thumbnailPath = await processThumbnail(videoId, projectId, teamId, videoInfo.path, videoInfo.metadata.duration, tempFiles)
+  await prisma.video.update({
+    where: { id: videoId },
+    data: {
+      ...(thumbnailPath ? { thumbnailPath } : {}),
+      duration: videoInfo.metadata.duration,
+      width: videoInfo.metadata.width,
+      height: videoInfo.metadata.height,
+      fps: videoInfo.metadata.fps,
+      codec: videoInfo.metadata.codec,
+    },
+  })
+
+  if (settings.sourceQualityEnabled && !settings.watermarkEnabled && !settings.applyLut && !sourceQualityUnsupported) {
+    if (!generateMpsSourceQuality) {
+      await prisma.video.update({
+        where: { id: videoId },
+        data: { sourceQualityError: 'source-quality is not generated by the CI transcoder yet' },
+      })
+      logMessage(`[WORKER] Source-quality skipped for ${videoId}: CI transcoder does not generate it`)
+      return
+    }
+
+    const templateId = sourceQualityTemplateId(videoInfo.metadata.width, videoInfo.metadata.height)
+    if (!templateId) {
+      await prisma.video.update({
+        where: { id: videoId },
+        data: { sourceQualityError: 'source-quality template not configured' },
+      })
+      logMessage(`[WORKER] Source-quality skipped for ${videoId}: no MPS template configured`)
+    } else {
+      try {
+        const sourceTask = await submitMpsSourceQuality(
+          originalStoragePath,
+          videoId,
+          videoInfo.metadata.width,
+          videoInfo.metadata.height,
+          teamId,
+          projectId,
+        )
+        if (sourceTask) {
+          const sourceQualityPath = await waitForMpsSourceQuality(sourceTask.taskId)
+          if (sourceQualityPath) {
+            const sourceQualityBytes = await s3GetObjectSize(sourceQualityPath).catch(() => null)
+            await prisma.video.update({
+              where: { id: videoId },
+              data: {
+                sourceQualityPath,
+                sourceQualityBytes: sourceQualityBytes ? BigInt(sourceQualityBytes) : null,
+                sourceQualityError: null,
+              },
+            })
+            logMessage(`[WORKER] Tencent MPS source-quality ready for ${videoId}: ${sourceQualityPath}`)
+          } else {
+            await prisma.video.update({
+              where: { id: videoId },
+              data: { sourceQualityError: 'source-quality output missing' },
+            })
+          }
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        await prisma.video.update({
+          where: { id: videoId },
+          data: { sourceQualityError: message.slice(0, 500) },
+        })
+        logMessage(`[WORKER] Source-quality failed for ${videoId} (non-fatal): ${message}`)
+      }
+    }
   }
 }

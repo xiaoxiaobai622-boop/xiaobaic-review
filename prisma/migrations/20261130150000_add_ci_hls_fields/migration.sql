@@ -1,0 +1,4 @@
+ALTER TABLE "Video"
+ADD COLUMN "ciTaskId" TEXT,
+ADD COLUMN "ciStatus" TEXT,
+ADD COLUMN "ciError" TEXT;
