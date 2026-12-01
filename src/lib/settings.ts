@@ -161,7 +161,7 @@ export async function getProjectDefaults(teamId: string) {
     defaultTimestampDisplay: globalSettings?.defaultTimestampDisplay || 'TIMECODE',
     defaultUsePreviewForApprovedPlayback: globalSettings?.defaultUsePreviewForApprovedPlayback ?? false,
     defaultAllowReverseShare: reverseShare ? (globalSettings?.defaultAllowReverseShare ?? true) : false,
-    defaultShowClientTutorial: globalSettings?.defaultShowClientTutorial ?? true,
+    defaultShowClientTutorial: false,
     defaultAllowAssetDownload: globalSettings?.defaultAllowAssetDownload ?? true,
     defaultClientCanApprove: globalSettings?.defaultClientCanApprove ?? true,
     autoApproveProject: globalSettings?.autoApproveProject ?? true,

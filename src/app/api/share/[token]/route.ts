@@ -437,12 +437,12 @@ export async function GET(
         usePreviewForApprovedPlayback: project.usePreviewForApprovedPlayback,
       }),
 
-      allowAssetDownload: project.allowAssetDownload,
-      allowPhotoDownload: photosVisible ? project.allowPhotoDownload : false,
+      allowAssetDownload: linkPermissions(policy).includes('download'),
+      allowPhotoDownload: photosVisible ? linkPermissions(policy).includes('download') : false,
       hasPhotos: photoAlbumCount > 0,
       allowReverseShare: shareAllowsUploads(policy, resolvedProject),
       clientCanApprove: project.clientCanApprove,
-      showClientTutorial: project.showClientTutorial ?? true,
+      showClientTutorial: false,
 
       videos: sanitizedVideos,
       videosByName: sanitizedVideosByName,

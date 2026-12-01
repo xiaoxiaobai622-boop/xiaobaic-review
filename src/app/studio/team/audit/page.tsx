@@ -89,7 +89,7 @@ export default function TeamAuditPage() {
     })()
   }, [])
 
-  if (loading) return <StudioPageSkeleton label="正在加载操作日志..." />
+  if (loading) return <StudioPageSkeleton label="正在加载操作日志..." variant="audit" />
 
   return <div className="space-y-5">
     <div><h1 className="text-2xl font-semibold tracking-normal">操作日志</h1><p className="mt-1 text-sm text-muted-foreground">成员邀请、角色、项目访问、停用/移除和负责人转让的审计记录。</p></div>

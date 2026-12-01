@@ -85,22 +85,6 @@ export async function POST(
     const scopeDenied = await enforceShareVideoScope(request, project.id, videoId, accessCheck.isAdmin)
     if (scopeDenied) return scopeDenied
 
-    if (!accessCheck.isAdmin) {
-      if (!project.allowAssetDownload) {
-        return NextResponse.json(
-          { error: videoMessages.assetDownloadsNotAllowedProject || 'Asset downloads are not allowed for this project' },
-          { status: 403 }
-        )
-      }
-
-      if (!video.approved) {
-        return NextResponse.json(
-          { error: videoMessages.assetsApprovedOnly || 'Assets are only available for approved videos' },
-          { status: 403 }
-        )
-      }
-    }
-
     // Every requested asset must belong to this video and be fully uploaded.
     const assets = await prisma.videoAsset.findMany({
       where: {

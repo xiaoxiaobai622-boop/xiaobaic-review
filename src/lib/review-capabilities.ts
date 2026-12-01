@@ -86,7 +86,7 @@ export function getReviewCapabilities(input: {
     canCompareVersions: Boolean(link && link.visibleVersionCount > 1 && permissions.has('view')),
     canShareLink: false,
     canDownloadOriginal: permissions.has('download'),
-    canAttachFiles: permissions.has('attach'),
+    canAttachFiles: permissions.has('attach') && !project.hideFeedback,
     canApprove: project.clientCanApprove,
     canSeeRoster: false,
   }

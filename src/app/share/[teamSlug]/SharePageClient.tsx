@@ -21,6 +21,7 @@ import PrivacyBanner, { PRIVACY_STORAGE_KEY } from '@/components/PrivacyBanner'
 import ReverseShareUploadPanel from '@/components/ReverseShareUploadPanel'
 import ShareExpiryNote from '@/components/ShareExpiryNote'
 import ReviewWorkspace from '@/components/review/ReviewWorkspace'
+import { ReviewWorkspaceSkeleton } from '@/components/review/ReviewWorkspaceSkeleton'
 import { getReviewCapabilities, type ReviewCapabilities } from '@/lib/review-capabilities'
 import { apiFetch, attemptRefresh } from '@/lib/api-client'
 import { getAccessToken } from '@/lib/token-store'
@@ -29,7 +30,6 @@ import ShareViewToggle, { loadShareViewMode, type ShareViewMode } from '@/compon
 import ReviewLoginActions from '@/components/ReviewLoginActions'
 import ReviewMoreMenu from '@/components/ReviewMoreMenu'
 import { SharedHover } from '@/components/ui/SharedHover'
-import { ShareTutorial } from '@/components/ShareTutorial'
 import { useStorageProvider } from '@/components/StorageConfigProvider'
 
 interface SharePageClientProps {
@@ -250,11 +250,11 @@ export default function SharePageClient({ token }: SharePageClientProps) {
     ? project.sharePermissions as string[]
     : ['view', 'comment', 'download']
   const canComment = sharePermissions.includes('comment')
-  const canDownload = sharePermissions.includes('download') && Boolean(project?.allowAssetDownload) && !isGuest
+  const canDownload = sharePermissions.includes('download') && !isGuest
   // The original video is the one download the share API hands to an anonymous
   // visitor — `video-token?quality=original` decides on the link's own
   // permissions. Photos and attached assets stay login-only, matching the routes.
-  const canDownloadOriginal = sharePermissions.includes('download') && Boolean(project?.allowAssetDownload)
+  const canDownloadOriginal = sharePermissions.includes('download')
 
   // Guest responses intentionally omit project.id. Comments still carry the
   // same server-validated project id, which keeps the composer usable without
@@ -1322,11 +1322,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
   }
 
   if (isPasswordProtected === null) {
-    return (
-      <div className="flex-1 min-h-0 bg-background flex items-center justify-center">
-        <p role="status" className="text-muted-foreground">{tc('loading')}</p>
-      </div>
-    )
+    return <ReviewWorkspaceSkeleton mode={urlVideoName ? 'player' : 'grid'} label={tc('loading')} />
   }
 
   if (isPasswordProtected && !isAuthenticated) {
@@ -1585,18 +1581,6 @@ export default function SharePageClient({ token }: SharePageClientProps) {
               <ThemeToggle compact />
             </SharedHover>
             <ShareViewToggle viewMode={viewMode} onChange={handleViewModeChange} />
-            {project.showClientTutorial && (
-              <ShareTutorial
-                projectId={project.id || token}
-                showTutorial={project.showClientTutorial}
-                watermarkEnabled={project.watermarkEnabled}
-                hideFeedback={project.hideFeedback}
-                clientCanApprove={project.clientCanApprove}
-                allowAssetDownload={project.allowAssetDownload}
-                isGuest={isGuest}
-                inPlayerView={false}
-              />
-            )}
           </div>
         </div>
 
@@ -1628,7 +1612,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
                 <SharePhotoSection
                   projectId={project.id}
                   shareToken={shareToken}
-                  allowPhotoDownload={project.allowPhotoDownload && canDownload}
+                  allowPhotoDownload={Boolean(project.allowPhotoDownload) && canDownload}
                   viewMode={viewMode}
                   onAlbumCount={setAlbumCount}
                 />
@@ -1692,7 +1676,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
           status: project.status,
           hasSharePassword: isPasswordProtected || false,
           watermarkEnabled: project.watermarkEnabled,
-          allowAssetDownload: project.allowAssetDownload,
+          allowAssetDownload: canDownload,
           clientCanApprove: project.clientCanApprove,
           settings: project.settings,
           team: project.team,
@@ -1744,18 +1728,6 @@ export default function SharePageClient({ token }: SharePageClientProps) {
               className="mr-1 hidden sm:block"
             />
           ),
-          toolbarExtra: project.showClientTutorial ? (
-            <ShareTutorial
-              projectId={project.id || token}
-              showTutorial={project.showClientTutorial}
-              watermarkEnabled={project.watermarkEnabled}
-              hideFeedback={project.hideFeedback}
-              clientCanApprove={project.clientCanApprove}
-              allowAssetDownload={project.allowAssetDownload}
-              isGuest={isGuest}
-              inPlayerView
-            />
-          ) : null,
         }}
         initialSeekTime={initialSeekTime}
         initialVideoIndex={initialVideoIndex}

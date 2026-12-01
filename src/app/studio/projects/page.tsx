@@ -630,66 +630,78 @@ export default function AdminPage() {
   }, [activeTeam?.team.id])
 
   if (loading) {
-    // 骨架按真页面的 DOM 形状逐层占位（页头带 / 288px 轨道侧栏 / 工具栏行 / 四张统计卡 / 项目卡网格），
-    // 卡内每根占位条用真卡同款字号与行高，不写死整卡高度——猜数字反而会跳版式。
+    const skeletonGridClass = cardSize === 'compact'
+      ? 'grid gap-x-[16px] gap-y-[20px] [grid-template-columns:repeat(auto-fill,minmax(236px,1fr))]'
+      : 'grid gap-x-[20px] gap-y-[24px] [grid-template-columns:repeat(auto-fill,minmax(300px,1fr))]'
+
     return (
-      <div className="flex-1 min-h-0 bg-background lg:h-[calc(100dvh-var(--admin-header-height))] lg:overflow-hidden">
+      <div className="flex-1 min-h-0 bg-background lg:flex-none lg:h-[calc(100dvh-var(--admin-header-height))] lg:overflow-hidden">
         <div className="w-full px-3 py-3 sm:px-4 lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:pl-0 lg:pr-[2px] lg:pt-0 lg:pb-[2px]" aria-busy="true">
-          <p className="sr-only">{t('loadingProjects')}</p>
+          <p className="sr-only" role="status">{t('loadingProjects')}</p>
           <div className={`flex items-center justify-between gap-4 border-b border-border pb-3 mb-3 ${STUDIO_HEADER_SHELL_CLASS}`}>
-            {/* 页头只占一行：真页头是 h1 + 一枚 h-9 图标按钮，占位条按同款行高。 */}
-            <div className="h-8 w-44 animate-pulse rounded-md bg-muted" />
-            <div className="h-9 w-9 animate-pulse rounded-md bg-muted" />
+            <div className="skeleton h-7 w-32 rounded-md" />
+            <div className="flex items-center gap-2">
+              <div className="skeleton h-7 w-20 rounded-full" />
+              <div className="skeleton h-8 w-20 rounded-[8px]" />
+            </div>
           </div>
 
           <div className="flex items-start gap-4 lg:min-h-0 lg:flex-1 lg:items-stretch lg:gap-[var(--studio-shell-gap)]">
-            {/* 侧栏骨架跟着已存的收缩态走，否则刷新一次就先看到展开宽再缩成图标列。 */}
-            <div className={`scrollbar-hidden hidden h-full min-h-0 flex-shrink-0 flex-col gap-1.5 overflow-y-auto px-2 pb-4 lg:flex lg:rounded-[8px] lg:bg-popover ${folderRailCollapsed ? 'w-14 items-center' : 'lg:w-[var(--studio-sidebar-width)]'}`}>
+            <aside className={`scrollbar-hidden hidden h-full min-h-0 flex-shrink-0 flex-col gap-1.5 overflow-y-auto px-2 pb-4 lg:flex lg:rounded-[8px] lg:bg-popover ${folderRailCollapsed ? 'w-14 items-center' : 'lg:w-[var(--studio-sidebar-width)]'}`}>
               {[0, 1, 2, 3, 4].map((key) => (
-                <div key={key} className={`h-9 animate-pulse rounded-lg bg-muted/70 ${folderRailCollapsed ? 'w-9' : 'w-full'}`} />
+                <div key={key} className={`skeleton h-8 rounded-[8px] ${folderRailCollapsed ? 'w-9' : 'w-full'}`} />
               ))}
-            </div>
+            </aside>
 
             <div className="scrollbar-hidden min-w-0 flex-1 lg:min-h-0 lg:overflow-y-auto lg:rounded-[8px] lg:bg-popover lg:px-4 lg:py-4">
               <div className="mb-3 flex flex-wrap items-center gap-2">
-                <div className="h-8 w-24 animate-pulse rounded-md bg-muted/70" />
-                <div className="h-8 w-20 animate-pulse rounded-md bg-muted/70" />
-                <div className="h-8 w-20 animate-pulse rounded-md bg-muted/70" />
-                <div className="ml-auto h-8 w-56 animate-pulse rounded-md bg-muted/70" />
+                <div className="skeleton h-8 w-24 rounded-[8px]" />
+                <div className="skeleton h-8 w-20 rounded-[8px]" />
+                <div className="skeleton h-8 w-20 rounded-[8px]" />
+                <div className="skeleton h-8 w-16 rounded-[8px]" />
+                <div className="skeleton ml-auto h-8 w-56 rounded-[8px]" />
               </div>
 
-              {/* 统计卡：外壳与内层结构和 ProjectsStats 一致（p-4 / gap-3 / w-9 h-9 rounded-[10px]），
-                  数字与标签之间真代码没有额外间距，所以占位条用各自行高（20px 粗体 tight=25、12px=16）。 */}
               <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
                 {[0, 1, 2, 3].map((key) => (
                   <div key={key} className="flex items-center gap-3 rounded-lg border border-border/50 bg-card p-4 shadow-elevation-md">
-                    <div className="h-9 w-9 flex-shrink-0 animate-pulse rounded-[10px] bg-muted" />
-                    <div className="min-w-0 flex-1">
-                      <div className="h-[25px] w-8 animate-pulse rounded bg-muted" />
-                      <div className="h-4 w-16 animate-pulse rounded bg-muted/70" />
+                    <div className="skeleton h-9 w-9 flex-shrink-0 rounded-[10px]" />
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="skeleton h-6 w-10 rounded" />
+                      <div className="skeleton h-3.5 w-16 rounded" />
                     </div>
                   </div>
                 ))}
               </div>
 
-              {/* 项目卡：外壳圆角/阴影与 ProjectCard 一致（rounded-xl shadow-sm border-border），
-                  内部四行按真结构补齐（ID 行 min-h-22 / 标题 text-sm / 进度条 mt-2.5 / 计数行 mt-2 min-h-20）。 */}
-              <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
-                {[0, 1, 2, 3, 4, 5].map((key) => (
-                  <div key={key} className="rounded-xl border border-border bg-card p-3.5 shadow-sm">
-                    <div className="flex min-h-[22px] items-center gap-2">
-                      <div className="h-[14px] w-12 animate-pulse rounded bg-muted" />
-                      <div className="ml-auto h-[20px] w-14 animate-pulse rounded-full bg-muted/70" />
+              {viewMode === 'grid' ? (
+                <>
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <div className="skeleton h-5 w-24 rounded-md" />
+                    <div className="flex items-center gap-2">
+                      <div className="skeleton h-8 w-36 rounded-[8px]" />
+                      <div className="skeleton h-8 w-20 rounded-[8px]" />
                     </div>
-                    <div className="mt-0.5 h-[20px] w-3/4 animate-pulse rounded bg-muted" />
-                    <div className="mt-2.5 flex items-center gap-2">
-                      <div className="h-1.5 flex-1 rounded-full bg-muted" />
-                      <div className="h-[16px] w-10 animate-pulse rounded bg-muted/70" />
-                    </div>
-                    <div className="mt-2 h-[20px] w-1/2 animate-pulse rounded bg-muted/70" />
                   </div>
-                ))}
-              </div>
+                  <div className={skeletonGridClass} data-project-grid={cardSize}>
+                    {[0, 1, 2, 3, 4, 5].map((key) => (
+                      <div key={key} className="flex flex-col gap-[8px]">
+                        <div className="skeleton aspect-video w-full rounded-[14px]" />
+                        <div className="flex h-[30px] items-center gap-2 px-0.5">
+                          <div className="skeleton h-3.5 w-3/5 rounded" />
+                          <div className="skeleton ml-auto h-3 w-12 rounded" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-2.5 rounded-xl border border-border bg-card p-3">
+                  {[0, 1, 2, 3, 4, 5].map((key) => (
+                    <div key={key} className="skeleton h-10 w-full rounded-md" />
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>

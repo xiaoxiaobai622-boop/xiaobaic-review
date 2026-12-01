@@ -420,7 +420,7 @@ export default function TeamMembersPage() {
     }
   }
 
-  if (loading) return <StudioPageSkeleton label="正在加载成员管理..." />
+  if (loading) return <StudioPageSkeleton label="正在加载成员管理..." variant={tab === 'org' ? 'form' : 'members'} />
   if (!teamId) return <Card><CardContent className="py-16 text-center text-sm text-muted-foreground">请先加入一个团队。</CardContent></Card>
 
   return <div className="space-y-5">

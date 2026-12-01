@@ -57,17 +57,7 @@ export async function GET(
     const scopeDenied = await enforceShareVideoScope(request, video.project.id, id, accessCheck.isAdmin)
     if (scopeDenied) return scopeDenied
 
-    if (!accessCheck.isAdmin) {
-      if (!video.project.allowAssetDownload) {
-        return NextResponse.json({ error: videoMessages.downloadsDisabledForProject || 'Downloads are disabled for this project' }, { status: 403 })
-      }
-
-      if (!video.approved) {
-        return NextResponse.json({ error: videoMessages.downloadsAvailableAfterApproval || 'Downloads available after approval' }, { status: 403 })
-      }
-    }
-
-    // Choose safest available file based on role/approval
+    // Choose safest available file based on role
     let filePath: string | null = null
     if (accessCheck.isAdmin) {
       filePath = video.originalStoragePath || (video as any).preview2160Path || video.preview1080Path || video.preview720Path || null

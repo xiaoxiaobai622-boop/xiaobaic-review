@@ -88,7 +88,7 @@ export async function GET(
     return NextResponse.json({ error: shareMessages?.accessDenied || 'Access denied' }, { status: 403 })
   }
 
-  if (quality === 'original' && !video.approved) {
+  if (quality === 'original' && !accessCheck.isAdmin && accessCheck.isGuest) {
     logShareDenial({ shareToken: shareContext.shareId, endpoint: requestEndpoint(request), reason: SHARE_ERROR_CODES.PERMISSION_DENIED })
     return NextResponse.json({ error: shareMessages?.originalQualityUnavailable || 'Original quality unavailable', code: SHARE_ERROR_CODES.PERMISSION_DENIED }, { status: 403 })
   }

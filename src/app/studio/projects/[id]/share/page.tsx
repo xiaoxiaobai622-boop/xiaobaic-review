@@ -22,6 +22,7 @@ import { SharedHover } from '@/components/ui/SharedHover'
 import { useRetainedValue } from '@/hooks/usePresence'
 import { InitialsAvatar } from '@/components/InitialsAvatar'
 import ReviewWorkspace from '@/components/review/ReviewWorkspace'
+import { ReviewWorkspaceSkeleton } from '@/components/review/ReviewWorkspaceSkeleton'
 import CreateShareDialog from '@/components/CreateShareDialog'
 import { getReviewCapabilities, viewerFromAdminUser } from '@/lib/review-capabilities'
 import SharePhotoSection from '@/components/SharePhotoSection'
@@ -928,37 +929,7 @@ export default function AdminSharePage() {
 
   // Show loading state
   if (loading) {
-    return (
-      <div data-review-surface className="fixed inset-0 flex flex-col bg-background" aria-busy="true">
-        <span className="sr-only" role="status" aria-live="polite">{tc('loading')}</span>
-        <div className="flex h-12 shrink-0 items-center gap-3 border-b border-border px-3">
-          <div className="skeleton h-8 w-8 rounded-md" />
-          <div className="skeleton h-4 w-48 rounded" />
-          <div className="ml-auto flex gap-2">
-            <div className="skeleton h-8 w-24 rounded-md" />
-            <div className="skeleton h-8 w-8 rounded-md" />
-          </div>
-        </div>
-        <div className="flex min-h-0 flex-1 gap-3 p-3">
-          <div className="flex min-w-0 flex-1 flex-col rounded-md bg-muted/80 p-3">
-            <div className="skeleton flex-1 rounded-md bg-black/90" />
-            <div className="mt-3 flex items-center gap-3">
-              <div className="skeleton h-9 w-9 rounded-full" />
-              <div className="skeleton h-1.5 flex-1 rounded-full" />
-              <div className="skeleton h-4 w-16 rounded" />
-            </div>
-          </div>
-          <div className="hidden w-80 shrink-0 rounded-md border border-border bg-card p-3 lg:block">
-            <div className="skeleton h-5 w-32 rounded" />
-            <div className="mt-4 space-y-3">
-              {[0, 1, 2, 3].map((index) => (
-                <div key={index} className="skeleton h-16 rounded-md" />
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    )
+    return <ReviewWorkspaceSkeleton mode="player" label={tc('loading')} />
   }
 
   // Show project not found
@@ -1078,7 +1049,7 @@ export default function AdminSharePage() {
               />
               <SharePhotoSection
                 projectId={id}
-                allowPhotoDownload={project.allowPhotoDownload ?? true}
+                allowPhotoDownload={true}
                 viewMode={viewMode}
                 onAlbumCount={setAlbumCount}
               />
@@ -1110,7 +1081,7 @@ export default function AdminSharePage() {
         status: project.status,
         hasSharePassword: project.hasSharePassword,
         watermarkEnabled: project.watermarkEnabled,
-        allowAssetDownload: project.allowAssetDownload,
+        allowAssetDownload: true,
         clientCanApprove: project.clientCanApprove,
         settings: project.settings,
         team: project.team,
@@ -1185,6 +1156,7 @@ export default function AdminSharePage() {
       open={shareDialogOpen}
       preset="REVIEW"
       target={shareDialogTarget}
+      hideFeedback={Boolean(project.hideFeedback)}
       onOpenChange={(open) => {
         setShareDialogOpen(open)
         if (!open) setShareDialogVideo(null)

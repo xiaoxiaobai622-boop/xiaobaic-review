@@ -88,7 +88,7 @@ export async function GET(
       )
     }
 
-    if (isDownload && !verifiedToken.isAdmin && (verifiedToken.isGuest || !photo.album.project.allowPhotoDownload)) {
+    if (isDownload && !verifiedToken.isAdmin && verifiedToken.isGuest) {
       return NextResponse.json(
         { error: photoMessages.downloadsNotAllowed || 'Photo downloads are not allowed for this project' },
         { status: 403 }

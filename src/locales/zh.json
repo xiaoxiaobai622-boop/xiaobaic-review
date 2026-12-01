@@ -712,6 +712,8 @@
     "hideFeedbackSectionDescription": "向客户完全隐藏反馈与讨论区域",
     "restrictCommentsLatest": "仅允许评论最新版本",
     "restrictCommentsLatestDescription": "只允许在最新视频版本上提交反馈",
+    "restrictCommentsDisabledByHideFeedback": "已开启「隐藏反馈区」，客户侧不展示评论面板，此项自动停用",
+    "perLinkPermissionsHint": "视频与素材下载、时间点批注及评论附件权限按每条分享链接独立控制，可在创建分享或「链接管理 → 更改链接权限」中单独设置。",
     "failedToLoadSettings": "无法加载项目设置",
     "tooManyTokenGenerationRequests": "令牌生成请求过多。请减速慢行。",
     "missingRequiredParameters": "缺少必需的参数",

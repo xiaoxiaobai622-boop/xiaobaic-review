@@ -715,6 +715,8 @@
     "hideFeedbackSectionDescription": "De sectie Feedback & Discussie volledig verbergen voor klanten",
     "restrictCommentsLatest": "Reacties Beperken tot Laatste Versie",
     "restrictCommentsLatestDescription": "Sta alleen feedback toe op de meest recente videoversie",
+    "restrictCommentsDisabledByHideFeedback": "Uitgeschakeld zolang de feedbacksectie verborgen is",
+    "perLinkPermissionsHint": "Rechten voor downloaden, tijdgecodeerde opmerkingen en bijlagen worden per deellink ingesteld bij het aanmaken of onder Linkbeheer.",
     "failedToLoadSettings": "Projectinstellingen laden mislukt",
     "tooManyTokenGenerationRequests": "Te veel verzoeken om tokens te genereren. Probeer het later opnieuw.",
     "missingRequiredParameters": "Verplichte parameters ontbreken",

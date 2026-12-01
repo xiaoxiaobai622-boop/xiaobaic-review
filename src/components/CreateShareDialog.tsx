@@ -25,6 +25,7 @@ interface CreateShareDialogProps {
   target: ShareTarget | null
   /** 打开时落在哪个页签：侧栏「复制收录链接」直接进复制列表。 */
   initialMode?: 'create' | 'copy'
+  hideFeedback?: boolean
   onOpenChange: (open: boolean) => void
   onCreated?: () => void
 }
@@ -33,16 +34,16 @@ function versionName(item: ShareVersionOption): string {
   return item.versionLabel || `v${item.version}`
 }
 
-function ToggleRow({ checked, onChange, icon: Icon, title, description }: { checked: boolean; onChange: (value: boolean) => void; icon: any; title: string; description: string }) {
+function ToggleRow({ checked, onChange, icon: Icon, title, description, disabled = false }: { checked: boolean; onChange: (value: boolean) => void; icon: any; title: string; description: string; disabled?: boolean }) {
   const id = useId()
-  return <div className="flex items-center gap-3 py-3">
+  return <div className={`flex items-center gap-3 py-3 ${disabled ? 'opacity-50' : ''}`}>
     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"><Icon className="h-4 w-4" /></span>
-    <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer"><span className="block text-sm font-medium">{title}</span><span className="block text-xs leading-5 text-muted-foreground">{description}</span></label>
-    <Switch id={id} checked={checked} onCheckedChange={onChange} aria-label={title} />
+    <label htmlFor={id} className={`min-w-0 flex-1 ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}><span className="block text-sm font-medium">{title}</span><span className="block text-xs leading-5 text-muted-foreground">{description}</span></label>
+    <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} aria-label={title} />
   </div>
 }
 
-export default function CreateShareDialog({ projectId, open, preset, target, initialMode = 'create', onOpenChange, onCreated }: CreateShareDialogProps) {
+export default function CreateShareDialog({ projectId, open, preset, target, initialMode = 'create', hideFeedback = false, onOpenChange, onCreated }: CreateShareDialogProps) {
   const [name, setName] = useState('')
   const [copied, setCopied] = useState(false)
   const [versionScope, setVersionScope] = useState('all')
@@ -74,8 +75,8 @@ export default function CreateShareDialog({ projectId, open, preset, target, ini
     setName(`${target.name}${collect ? '收录' : delivery ? '交付' : '审阅'}`.slice(0, 100))
     setVersionScope('all')
     setAllowDownload(preset === 'DELIVERY')
-    setAllowAttach(!delivery && !collect)
-    setAllowComment(!delivery && !collect)
+    setAllowAttach(!delivery && !collect && !hideFeedback)
+    setAllowComment(!delivery && !collect && !hideFeedback)
     setPasswordEnabled(false)
     setPassword('')
     setExpiryEnabled(false)
@@ -87,7 +88,7 @@ export default function CreateShareDialog({ projectId, open, preset, target, ini
     setCreated(null)
     setCopiedId(null)
     setMode(initialMode)
-  }, [open, preset, target, initialMode])
+  }, [open, preset, target, initialMode, hideFeedback])
 
   useEffect(() => {
     if (!open || !target) { setExistingLinks([]); return }
@@ -128,7 +129,7 @@ export default function CreateShareDialog({ projectId, open, preset, target, ini
     setError('')
     try {
       const collect = preset === 'COLLECT'
-      const permissions = collect ? ['upload'] : ['view', ...(allowComment ? ['comment'] : []), ...(allowDownload ? ['download'] : []), ...(allowAttach ? ['attach'] : [])]
+      const permissions = collect ? ['upload'] : ['view', ...(!hideFeedback && allowComment ? ['comment'] : []), ...(allowDownload ? ['download'] : []), ...(!hideFeedback && allowAttach ? ['attach'] : [])]
       const onlyVersion = target.versions?.find(item => item.id === versionScope)
       const scopeType = onlyVersion ? 'VIDEO_VERSION' : target.scopeType
       const scopeId = onlyVersion ? onlyVersion.id : target.scopeId
@@ -226,8 +227,8 @@ export default function CreateShareDialog({ projectId, open, preset, target, ini
               {/* 收录链接只带 upload 一条权限，服务端也会这样落库，所以这两个开关不能出现。 */}
               {preset !== 'COLLECT' && <>
                 <ToggleRow checked={allowDownload} onChange={setAllowDownload} icon={Download} title="允许下载" description={preset === 'DELIVERY' ? '接收方可以下载交付文件' : '审阅者可以下载视频文件'} />
-                <ToggleRow checked={allowAttach} onChange={(value) => { setAllowAttach(value); if (value) setAllowComment(true) }} icon={Paperclip} title="允许添加附件" description="审阅者可以在评论中上传图片、文档等附件" />
-                <ToggleRow checked={allowComment} onChange={(value) => { setAllowComment(value); if (!value) setAllowAttach(false) }} icon={MessageSquare} title="允许批注" description="接收方可以添加时间点和画面批注" />
+                <ToggleRow checked={!hideFeedback && allowAttach} disabled={hideFeedback} onChange={(value) => { setAllowAttach(value); if (value) setAllowComment(true) }} icon={Paperclip} title="允许添加附件" description={hideFeedback ? '当前项目已开启「隐藏反馈区」，如需允许批注请先在项目设置中关闭' : '审阅者可以在评论中上传图片、文档等附件'} />
+                <ToggleRow checked={!hideFeedback && allowComment} disabled={hideFeedback} onChange={(value) => { setAllowComment(value); if (!value) setAllowAttach(false) }} icon={MessageSquare} title="允许批注" description={hideFeedback ? '当前项目已开启「隐藏反馈区」，如需允许批注请先在项目设置中关闭' : '接收方可以添加时间点和画面批注'} />
               </>}
               <ToggleRow checked={passwordEnabled} onChange={(value) => { setPasswordEnabled(value); setPassword(value ? (password || generateSharePasscode()) : '') }} icon={ShieldCheck} title="密码保护" description="打开链接时需要输入访问密码" />
             </div>

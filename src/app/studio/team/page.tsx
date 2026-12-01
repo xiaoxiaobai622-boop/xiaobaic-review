@@ -240,7 +240,7 @@ export default function TeamPage() {
     } catch (reason) { setError(reason instanceof Error ? reason.message : '创建团队失败') }
   }
 
-  if (loading) return <StudioPageSkeleton label="正在加载团队管理..." />
+  if (loading) return <StudioPageSkeleton label="正在加载团队管理..." variant={tab === 'overview' ? 'overview' : 'form'} />
 
   return <div className="space-y-6">
     <div className="flex items-center justify-between gap-3">{tab === 'overview' ? <div><h1 className="text-2xl font-semibold tracking-normal">团队概览</h1></div> : <span aria-hidden="true" />}<Button variant="outline" onClick={createTeam}><Plus className="h-4 w-4" />新建团队</Button></div>

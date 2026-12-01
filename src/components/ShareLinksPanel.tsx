@@ -89,19 +89,20 @@ function AccessRecordsDialog({ projectId, link, open, onOpenChange }: { projectI
   </Dialog>
 }
 
-function PermissionToggle({ checked, onChange, title, description }: { checked: boolean; onChange: (value: boolean) => void; title: string; description: string }) {
-  return <div className="flex items-center justify-between gap-4 py-3">
+function PermissionToggle({ checked, onChange, title, description, disabled = false }: { checked: boolean; onChange: (value: boolean) => void; title: string; description: string; disabled?: boolean }) {
+  return <div className={`flex items-center justify-between gap-4 py-3 ${disabled ? 'opacity-50' : ''}`}>
     <div className="min-w-0 flex-1">
       <p className="text-sm font-medium">{title}</p>
       <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
     </div>
-    <Switch checked={checked} onCheckedChange={onChange} aria-label={title} />
+    <Switch checked={checked} disabled={disabled} onCheckedChange={onChange} aria-label={title} />
   </div>
 }
 
-function PermissionsDialog({ projectId, link, open, onOpenChange, onSaved }: {
+function PermissionsDialog({ projectId, link, hideFeedback = false, open, onOpenChange, onSaved }: {
   projectId: string
   link: ShareLink | null
+  hideFeedback?: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
   onSaved: () => void
@@ -114,12 +115,12 @@ function PermissionsDialog({ projectId, link, open, onOpenChange, onSaved }: {
 
   useEffect(() => {
     if (!link) return
-    setAllowComment(link.permissions.includes('comment'))
+    setAllowComment(hideFeedback ? false : link.permissions.includes('comment'))
     setAllowDownload(link.permissions.includes('download'))
-    setAllowAttach(link.permissions.includes('attach'))
+    setAllowAttach(hideFeedback ? false : link.permissions.includes('attach'))
     setSaving(false)
     setError('')
-  }, [link])
+  }, [link, hideFeedback])
 
   const save = async () => {
     if (!link) return
@@ -128,9 +129,9 @@ function PermissionsDialog({ projectId, link, open, onOpenChange, onSaved }: {
     try {
       const permissions = [
         'view',
-        ...(allowComment ? ['comment'] : []),
+        ...(!hideFeedback && allowComment ? ['comment'] : []),
         ...(allowDownload ? ['download'] : []),
-        ...(allowAttach ? ['attach'] : []),
+        ...(!hideFeedback && allowAttach ? ['attach'] : []),
         ...(link.permissions.includes('approve') ? ['approve'] : []),
       ]
       const response = await apiFetch(`/api/projects/${projectId}/share-links/${link.id}`, {
@@ -160,16 +161,18 @@ function PermissionsDialog({ projectId, link, open, onOpenChange, onSaved }: {
       <div className="divide-y divide-border border-y border-border">
         <PermissionToggle checked={allowDownload} onChange={setAllowDownload} title="允许下载" description="接收方可以下载视频和素材" />
         <PermissionToggle
-          checked={allowAttach}
+          checked={!hideFeedback && allowAttach}
+          disabled={hideFeedback}
           onChange={(value) => { setAllowAttach(value); if (value) setAllowComment(true) }}
           title="允许添加附件"
-          description="审阅者可以在评论中上传图片、文档等附件"
+          description={hideFeedback ? '当前项目已开启「隐藏反馈区」，如需允许批注请先在项目设置中关闭' : '审阅者可以在评论中上传图片、文档等附件'}
         />
         <PermissionToggle
-          checked={allowComment}
+          checked={!hideFeedback && allowComment}
+          disabled={hideFeedback}
           onChange={(value) => { setAllowComment(value); if (!value) setAllowAttach(false) }}
           title="允许批注"
-          description="接收方可以添加时间点和画面批注"
+          description={hideFeedback ? '当前项目已开启「隐藏反馈区」，如需允许批注请先在项目设置中关闭' : '接收方可以添加时间点和画面批注'}
         />
       </div>
       {error && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
@@ -244,7 +247,7 @@ export default function ShareLinksPanel({ project, onCountChange }: { project: a
     </div>
     <div className="overflow-x-auto"><table className="w-full min-w-[860px] text-left text-sm"><thead className="bg-muted/30 text-xs text-muted-foreground"><tr><th className="px-4 py-2.5 font-medium">分享名称</th><th className="px-4 py-2.5 font-medium">范围</th><th className="px-4 py-2.5 font-medium">有效期</th><th className="px-4 py-2.5 font-medium">查看次数</th><th className="px-4 py-2.5 font-medium">创建时间</th><th className="px-4 py-2.5 font-medium">状态</th><th className="px-4 py-2.5 font-medium">操作</th></tr></thead><tbody className="divide-y divide-border">{links.map(link => <tr key={link.id}><td className="px-4 py-3"><div className="font-medium">{link.name}</div><div className="text-xs text-muted-foreground">{link.type === 'COLLECT' ? '收录分享' : link.permissions.includes('comment') ? '审阅分享' : '交付分享'}</div></td><td className="px-4 py-3">{scopeLabel(link)}</td><td className="px-4 py-3"><ExpiryCell link={link} nowMs={nowMs} /></td><td className="px-4 py-3 tabular-nums">{link.viewCount}{link.maxViews !== null ? ` / ${link.maxViews}` : ''}</td><td className="px-4 py-3 text-xs text-muted-foreground">{new Date(link.createdAt).toLocaleString()}</td><td className="px-4 py-3"><span className={link.status === 'ACTIVE' ? 'text-emerald-600' : 'text-muted-foreground'}>{link.status === 'ACTIVE' ? '有效' : link.status === 'REVOKED' ? '已取消' : '已过期'}</span></td><td className="px-4 py-3"><div className="flex items-center gap-1"><SharedHover className="flex items-center gap-1" radius={6} graceMs={80}><Button variant="ghost" size="icon" data-hover-item="" className="h-8 w-8 hover:bg-transparent dark:hover:bg-transparent" title="访问记录" aria-label="查看这条链接的访问记录" onClick={() => setAccessLink(link)}><History className="h-4 w-4" /></Button><Button variant="ghost" size="icon" data-hover-item="" className="h-8 w-8 hover:bg-transparent dark:hover:bg-transparent" title="复制链接" aria-label="复制链接" onClick={async () => { if (await copyTextToClipboard(link.url)) { if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current); setCopiedId(link.id); copyTimerRef.current = window.setTimeout(() => { setCopiedId(null); copyTimerRef.current = null }, 1500) } }} >{copiedId === link.id ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}</Button><Button variant="ghost" size="icon" data-hover-item="" className="h-8 w-8 hover:bg-transparent dark:hover:bg-transparent" title="打开链接" aria-label="打开链接" onClick={() => window.open(link.url, '_blank', 'noopener,noreferrer')}><ExternalLink className="h-4 w-4" /></Button>{link.status === 'ACTIVE' && link.type !== 'COLLECT' && <Button variant="ghost" size="icon" data-hover-item="" className="h-8 w-8 hover:bg-transparent dark:hover:bg-transparent" title="更改链接权限" aria-label="更改链接权限" onClick={() => setPermissionsLink(link)}><Settings2 className="h-4 w-4" /></Button>}</SharedHover><Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive" title="删除记录" aria-label="删除分享记录" onClick={() => void deleteLink(link)}><Trash2 className="h-4 w-4" /></Button></div></td></tr>)}{links.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center text-sm text-muted-foreground">还没有分享记录</td></tr>}</tbody></table></div>
     <AccessRecordsDialog projectId={project.id} link={retainedAccessLink.value} open={retainedAccessLink.open} onOpenChange={(open) => { if (!open) setAccessLink(null) }} />
-    <PermissionsDialog projectId={project.id} link={retainedPermissionsLink.value} open={retainedPermissionsLink.open} onOpenChange={(open) => { if (!open) setPermissionsLink(null) }} onSaved={() => void load()} />
-    {retainedCollectTarget.mounted && <CreateShareDialog projectId={project.id} open={retainedCollectTarget.open} preset="COLLECT" target={retainedCollectTarget.value} onOpenChange={(open) => { if (!open) setCollectTarget(null) }} onCreated={() => void load()} />}
+    <PermissionsDialog projectId={project.id} link={retainedPermissionsLink.value} hideFeedback={Boolean(project.hideFeedback)} open={retainedPermissionsLink.open} onOpenChange={(open) => { if (!open) setPermissionsLink(null) }} onSaved={() => void load()} />
+    {retainedCollectTarget.mounted && <CreateShareDialog projectId={project.id} open={retainedCollectTarget.open} preset="COLLECT" target={retainedCollectTarget.value} hideFeedback={Boolean(project.hideFeedback)} onOpenChange={(open) => { if (!open) setCollectTarget(null) }} onCreated={() => void load()} />}
   </div>
 }

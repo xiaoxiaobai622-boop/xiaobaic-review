@@ -315,11 +315,38 @@ export default function ClientsPage() {
 
   if (loading) {
     return (
-      <div className="max-w-screen-2xl mx-auto">
-        <div>
-          <div className="flex items-center justify-center h-64">
-            <RefreshCw className="w-6 h-6 animate-spin text-muted-foreground" />
+      <div className="max-w-screen-2xl mx-auto" aria-busy="true">
+        <span className="sr-only" role="status">{tc('loading')}</span>
+        <div className="flex justify-between items-center gap-4 mb-4 sm:mb-6">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-bold flex items-center gap-2">
+              <Building2 className="w-7 h-7 sm:w-8 sm:h-8" />
+              {t('title')}
+            </h1>
+            <p className="text-muted-foreground mt-1 text-sm sm:text-base">
+              {t('description')}
+            </p>
           </div>
+          <div className="flex gap-2">
+            <div className="skeleton h-10 w-10 sm:w-28 rounded-md" />
+            <div className="skeleton h-10 w-28 rounded-md" />
+          </div>
+        </div>
+        <div className="skeleton mb-4 h-10 w-full max-w-sm rounded-md" />
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, index) => (
+            <div key={index} className="rounded-xl border border-border bg-card p-5 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="skeleton h-5 w-36 rounded" />
+                <div className="skeleton h-6 w-14 rounded-full" />
+              </div>
+              <div className="skeleton h-4 w-48 rounded" />
+              <div className="pt-2 border-t border-border flex items-center gap-2">
+                <div className="skeleton h-4 w-24 rounded" />
+                <div className="skeleton ml-auto h-8 w-16 rounded-md" />
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     )

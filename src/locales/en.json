@@ -740,6 +740,8 @@
     "hideFeedbackSectionDescription": "Completely hide the Feedback & Discussion window from clients",
     "restrictCommentsLatest": "Restrict Comments to Latest Version",
     "restrictCommentsLatestDescription": "Only allow feedback on the most recent video version",
+    "restrictCommentsDisabledByHideFeedback": "Disabled while Hide Feedback Section is turned on",
+    "perLinkPermissionsHint": "Download, timecoded comment, and attachment permissions are controlled per share link when creating a share or under Link Management.",
     "failedToLoadSettings": "Failed to load project settings",
   "tooManyTokenGenerationRequests": "Too many token generation requests. Please slow down.",
   "missingRequiredParameters": "Missing required parameters",

@@ -715,6 +715,8 @@
     "hideFeedbackSectionDescription": "Den Feedback- & Diskussionsbereich für Kunden vollständig ausblenden",
     "restrictCommentsLatest": "Kommentare auf neueste Version beschränken",
     "restrictCommentsLatestDescription": "Feedback nur zur aktuellsten Videoversion erlauben",
+    "restrictCommentsDisabledByHideFeedback": "Deaktiviert, solange der Feedback-Bereich ausgeblendet ist",
+    "perLinkPermissionsHint": "Berechtigungen für Downloads, zeitcodierte Kommentare und Anhänge werden pro Freigabelink beim Erstellen oder in der Linkverwaltung gesteuert.",
     "failedToLoadSettings": "Projekteinstellungen konnten nicht geladen werden",
     "tooManyTokenGenerationRequests": "Zu viele Token-Generierungsanfragen. Bitte etwas langsamer.",
     "missingRequiredParameters": "Erforderliche Parameter fehlen",

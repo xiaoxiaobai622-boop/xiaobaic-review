@@ -51,23 +51,6 @@ export async function POST(
     const scopeDenied = await enforceShareVideoScope(request, video.project.id, videoId, accessCheck.isAdmin)
     if (scopeDenied) return scopeDenied
 
-    // Check download permissions for non-admins
-    if (!accessCheck.isAdmin) {
-      if (!video.project.allowAssetDownload) {
-        return NextResponse.json(
-          { error: videoMessages.downloadsDisabledForProject || 'Downloads are disabled for this project' },
-          { status: 403 }
-        )
-      }
-
-      if (!video.approved) {
-        return NextResponse.json(
-          { error: videoMessages.downloadsAvailableAfterApproval || 'Downloads available after approval' },
-          { status: 403 }
-        )
-      }
-    }
-
     // Generate video access token; tag admin sessions to avoid analytics inflation.
     // Stable admin session id so repeated downloads reuse the cached token.
     const sessionId = accessCheck.shareTokenSessionId || (accessCheck.isAdmin ? `admin:${video.project.id}` : `guest:${Date.now()}`)
@@ -76,7 +59,8 @@ export async function POST(
       video.project.id,
       'original',
       request,
-      sessionId
+      sessionId,
+      { permissions: accessCheck.permissions }
     )
 
     // Return download URL (uses /api/content endpoint with download flag)

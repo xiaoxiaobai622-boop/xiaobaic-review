@@ -278,7 +278,7 @@ export async function POST(request: NextRequest) {
           timestampDisplay: settings?.defaultTimestampDisplay || 'TIMECODE',
           usePreviewForApprovedPlayback: settings?.defaultUsePreviewForApprovedPlayback ?? false,
           allowReverseShare: settings?.defaultAllowReverseShare ?? false,
-          showClientTutorial: settings?.defaultShowClientTutorial ?? true,
+          showClientTutorial: false,
           allowAssetDownload: settings?.defaultAllowAssetDownload ?? true,
           clientCanApprove: settings?.defaultClientCanApprove ?? true,
           applyPreviewLut: settings?.defaultApplyPreviewLut ?? true,

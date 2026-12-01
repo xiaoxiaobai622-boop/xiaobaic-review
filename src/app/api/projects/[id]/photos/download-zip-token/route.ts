@@ -82,13 +82,6 @@ export async function POST(
       return NextResponse.json({ error: photoMessages.unauthorized || 'Unauthorized' }, { status: 403 })
     }
 
-    if (!accessCheck.isAdmin && !project.allowPhotoDownload) {
-      return NextResponse.json(
-        { error: photoMessages.downloadsNotAllowed || 'Photo downloads are not allowed for this project' },
-        { status: 403 }
-      )
-    }
-
     // Verify the requested scope resolves to at least one completed photo
     const completedPhotos: Prisma.PhotoWhereInput = {
       album: { projectId },

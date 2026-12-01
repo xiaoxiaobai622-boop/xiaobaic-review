@@ -2263,7 +2263,7 @@ export default function ProjectPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <CreateShareDialog projectId={project.id} open={retainedShareDialog.open} preset={retainedShareDialog.value?.preset || 'REVIEW'} target={retainedShareDialog.value?.target || null} initialMode={retainedShareDialog.value?.mode} onOpenChange={(open) => { if (!open) setShareDialog(null) }} onCreated={() => window.dispatchEvent(new Event('shareLinksChanged'))} />
+      <CreateShareDialog projectId={project.id} open={retainedShareDialog.open} preset={retainedShareDialog.value?.preset || 'REVIEW'} target={retainedShareDialog.value?.target || null} initialMode={retainedShareDialog.value?.mode} hideFeedback={Boolean(project.hideFeedback)} onOpenChange={(open) => { if (!open) setShareDialog(null) }} onCreated={() => window.dispatchEvent(new Event('shareLinksChanged'))} />
       {retainedOverlay.value?.kind === 'settings' && (
         <ProjectSettingsPanel
           projectId={project.id}
@@ -2271,6 +2271,7 @@ export default function ProjectPage() {
           initialSection={retainedOverlay.value.section}
           open={retainedOverlay.open}
           onClose={closeOverlay}
+          onSaved={fetchProject}
         />
       )}
       {retainedOverlay.value?.kind === 'members' && (

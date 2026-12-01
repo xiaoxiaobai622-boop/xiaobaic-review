@@ -167,7 +167,7 @@ export default function GlobalSettingsPage() {
   const [sourceQualityAudit, setSourceQualityAudit] = useState<Settings['sourceQualityAudit']>(null)
   const [sourceQualityStats, setSourceQualityStats] = useState<Settings['sourceQualityStats']>(null)
   const [defaultAllowReverseShare, setDefaultAllowReverseShare] = useState(false)
-  const [defaultShowClientTutorial, setDefaultShowClientTutorial] = useState(true)
+  const [defaultShowClientTutorial, setDefaultShowClientTutorial] = useState(false)
   const [defaultAllowAssetDownload, setDefaultAllowAssetDownload] = useState(true)
   const [defaultClientCanApprove, setDefaultClientCanApprove] = useState(true)
 
@@ -246,7 +246,7 @@ export default function GlobalSettingsPage() {
     setSourceQualityAudit(data.sourceQualityAudit ?? null)
     setSourceQualityStats(data.sourceQualityStats ?? null)
     setDefaultAllowReverseShare(data.defaultAllowReverseShare ?? false)
-    setDefaultShowClientTutorial(data.defaultShowClientTutorial ?? true)
+    setDefaultShowClientTutorial(false)
     setDefaultAllowAssetDownload(data.defaultAllowAssetDownload ?? true)
     setDefaultClientCanApprove(data.defaultClientCanApprove ?? true)
     setPrivacyDisclosureEnabled(data.privacyDisclosureEnabled ?? false)

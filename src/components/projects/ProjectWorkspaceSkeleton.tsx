@@ -3,6 +3,7 @@
 import { useLayoutEffect, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Video, Images, FolderUp, Trash2, FileText } from 'lucide-react'
+import { STUDIO_HEADER_SHELL_CLASS } from '@/app/studio/shell'
 import {
   VIDEO_CARD_MAX_WIDTH,
   VIDEO_GRID_TEMPLATE,
@@ -18,13 +19,14 @@ import {
 // 列位、卡尺寸逐条对，改了那边要同步这里。
 const SHELL_OUTER = 'flex-1 min-h-0 bg-background lg:h-[calc(100dvh-var(--admin-header-height))] lg:overflow-hidden'
 const SHELL_INNER = 'w-full px-3 py-3 sm:px-4 lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:pl-0 lg:pr-[2px] lg:pt-0 lg:pb-[2px]'
-const SHELL_HEADER = 'mb-[2px] flex flex-wrap items-center justify-between gap-3 rounded-[8px] bg-popover px-3 py-1 lg:py-4'
+const SHELL_HEADER = `mb-[2px] flex flex-wrap items-center justify-between gap-3 rounded-[8px] bg-popover px-3 py-1 ${STUDIO_HEADER_SHELL_CLASS}`
 const SHELL_GRID = 'min-h-[calc(100dvh-var(--admin-header-height)-5rem)] lg:min-h-0 lg:flex-1 lg:grid'
 const SHELL_GRID_COLS = {
-  withSidebar: 'lg:grid-cols-[288px_var(--shell-grid)]',
+  withSidebar: 'lg:grid-cols-[var(--studio-sidebar-track-width)_var(--shell-grid)]',
   collapsed: 'lg:grid-cols-[var(--shell-grid)]',
 } as const
 const SIDEBAR_COLLAPSED_KEY = 'vitransfer-admin-project-sidebar-collapsed'
+const INFO_AREA_COLLAPSED_KEY = 'vitransfer-admin-project-info-collapsed'
 const SHELL_TRACKS = { '--shell-grid': 'minmax(248px,1fr)' } as React.CSSProperties
 const ASIDE_NAV = 'scrollbar-hidden flex gap-1 overflow-x-auto rounded-[8px] bg-popover p-2 lg:flex-col lg:overflow-y-auto lg:py-4'
 const MAIN_PANE = 'scrollbar-hidden relative min-w-0 overscroll-contain bg-popover p-3 sm:p-4 lg:min-h-0 lg:overflow-y-auto lg:rounded-[8px]'
@@ -43,14 +45,19 @@ export function ProjectWorkspaceSkeleton({
   // 服务端拿不到 window，写进首次渲染会在注水时和 HTML 对不上。
   const [prefs, setPrefs] = useState<VideoDisplayPrefs | null>(null)
   const [railCollapsed, setRailCollapsed] = useState(false)
+  const [infoCollapsed, setInfoCollapsed] = useState(false)
   useLayoutEffect(() => {
     setPrefs(loadVideoDisplayPrefs())
-    try { setRailCollapsed(localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1') } catch {}
+    try {
+      setRailCollapsed(localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1')
+      setInfoCollapsed(localStorage.getItem(INFO_AREA_COLLAPSED_KEY) === '1')
+    } catch {}
   }, [])
   const size = prefs?.size ?? 'lg'
   const aspect = VIDEO_THUMB_ASPECT_RATIO[prefs?.aspect ?? '16:9']
+  const showStatusField = prefs?.showStatusField !== false
 
-  // 四枚工作区入口只吃路由和页内状态，不吃项目详情，所以加载期就该能点。
+  // 五枚工作区入口只吃路由和页内状态，不吃项目详情，所以加载期就该能点。
   const nav = [
     { id: 'videos' as const, label: t('videos'), icon: Video },
     { id: 'documents' as const, label: '文档', icon: FileText },
@@ -63,22 +70,24 @@ export function ProjectWorkspaceSkeleton({
     <div className={SHELL_OUTER} aria-busy="true">
       <span className="sr-only" role="status" aria-live="polite">{label}</span>
       <div className={SHELL_INNER}>
-        {/* 页头：面包屑、成员、上传、两块面板开关。位置照真页面，内容还没到手所以全是占位。 */}
+        {/* 页头：面包屑、成员、上传、两块面板开关。 */}
         <div className={SHELL_HEADER}>
           <div className="flex min-w-0 items-center gap-1.5">
-            <div className="skeleton h-5 w-32 rounded" />
-            <div className="skeleton h-5 w-40 rounded" />
+            <div className="skeleton h-5 w-28 rounded" />
+            <div className="skeleton h-5 w-36 rounded" />
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="skeleton h-9 w-16 rounded-md" />
-            <div className="skeleton h-9 w-[132px] rounded-md" />
-            <div className="skeleton h-9 w-[132px] rounded-md" />
-            <div className="skeleton h-9 w-16 rounded-md" />
+            <div className="skeleton h-8 w-16 rounded-md" />
+            <div className="skeleton h-8 w-24 rounded-md" />
+            <div className="flex items-center gap-1">
+              <div className="skeleton h-8 w-8 rounded-md" />
+              <div className="skeleton h-8 w-8 rounded-md" />
+            </div>
           </div>
         </div>
 
         <div className={`${SHELL_GRID} ${railCollapsed ? SHELL_GRID_COLS.collapsed : SHELL_GRID_COLS.withSidebar}`} style={SHELL_TRACKS}>
-          <aside className={`flex min-w-0 flex-col lg:mr-[2px] lg:grid lg:min-h-0 lg:grid-rows-[2fr_3fr] ${railCollapsed ? 'hidden' : ''}`}>
+          <aside className={`flex min-w-0 flex-col lg:mr-[var(--studio-shell-gap)] lg:grid lg:min-h-0 ${infoCollapsed ? 'lg:grid-rows-1' : 'lg:grid-rows-[2fr_3fr]'} ${railCollapsed ? 'hidden lg:hidden' : ''}`}>
             <nav className={ASIDE_NAV} aria-label={t('dashboard')}>
               {nav.map((item) => {
                 const Icon = item.icon
@@ -102,21 +111,26 @@ export function ProjectWorkspaceSkeleton({
                 )
               })}
             </nav>
-            <section className="scrollbar-hidden hidden rounded-[8px] bg-popover px-2 lg:mt-[2px] lg:block lg:min-h-0 lg:overflow-y-auto">
-              <div className="space-y-2 px-3 pb-3 pt-3">
-                <div className="skeleton h-5 w-2/3 rounded" />
-                <div className="skeleton h-4 w-1/2 rounded" />
-                <div className="skeleton h-4 w-3/5 rounded" />
-                <div className="skeleton h-9 w-full rounded-md" />
-              </div>
-            </section>
+            {!infoCollapsed && (
+              <section className="scrollbar-hidden hidden rounded-[8px] bg-popover px-2 lg:mt-[2px] lg:block lg:min-h-0 lg:overflow-y-auto">
+                <div className="space-y-2 px-3 pb-3 pt-3">
+                  <div className="skeleton h-5 w-2/3 rounded" />
+                  <div className="skeleton h-4 w-1/2 rounded" />
+                  <div className="skeleton h-4 w-3/5 rounded" />
+                  <div className="skeleton h-9 w-full rounded-md" />
+                </div>
+              </section>
+            )}
           </aside>
 
           <main className={MAIN_PANE}>
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              <div className="skeleton h-9 w-[132px] rounded-md" />
-              <div className="skeleton h-9 w-[132px] rounded-md" />
-              <div className="skeleton ml-auto h-9 w-56 rounded-md" />
+            <div className="sticky top-0 z-30 -mx-3 mb-4 flex flex-wrap items-center gap-2 bg-popover px-3 py-2 lg:-mt-4 lg:-top-4 after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-[2px] after:h-[2px] after:bg-background after:content-[''] sm:-mx-4 sm:px-4">
+              <div className="skeleton h-8 w-16 rounded-md" />
+              <div className="skeleton h-8 w-16 rounded-md" />
+              <div className="skeleton h-8 w-16 rounded-md" />
+              <span className="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />
+              <div className="skeleton h-8 w-8 rounded-md" />
+              <div className="skeleton h-8 w-8 rounded-md" />
             </div>
             <div
               className="grid content-start items-start gap-3"
@@ -126,16 +140,22 @@ export function ProjectWorkspaceSkeleton({
                 <div
                   key={key}
                   data-skeleton-card
-                  className="rounded-lg border border-border/70 bg-card shadow-elevation-md"
+                  className="overflow-hidden rounded-[8px] bg-[#f2f3f6] dark:bg-card"
                   style={{ maxWidth: VIDEO_CARD_MAX_WIDTH[size] }}
                 >
-                  <div className="space-y-0 p-2.5">
-                    <div className="flex min-w-0 flex-col items-stretch gap-3">
-                      <div className="skeleton w-full rounded-md border border-border" style={{ aspectRatio: String(aspect) }} />
-                      <div className="skeleton h-5 w-3/4 rounded" />
-                      <div className="skeleton mt-1 h-4 w-1/2 rounded" />
-                    </div>
+                  <div className="skeleton w-full rounded-t-[8px]" style={{ aspectRatio: String(aspect) }} />
+                  <div className="flex h-[64px] flex-col justify-between p-3">
+                    <div className="skeleton h-4 w-3/4 rounded" />
+                    <div className="skeleton h-3 w-1/2 rounded" />
                   </div>
+                  {showStatusField && (
+                    <div className="mt-2 px-2 pb-2">
+                      <div className="h-[64px] rounded-[6px] bg-background/80 p-2 dark:bg-secondary space-y-2">
+                        <div className="skeleton h-3 w-12 rounded" />
+                        <div className="skeleton h-5 w-20 rounded" />
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

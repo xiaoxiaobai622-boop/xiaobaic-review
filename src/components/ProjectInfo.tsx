@@ -237,7 +237,7 @@ function ProjectInfo({
     approvalActionLabel = isVideoApproved ? t('unapprove') : t('approve')
   }
 
-  const downloadButton = isVideoApproved && !hideDownloadButton ? (
+  const downloadButton = !hideDownloadButton ? (
     <Button
       data-tutorial="download-btn"
       onClick={handleDownload}

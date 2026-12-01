@@ -28,10 +28,6 @@ export function ProjectDefaultsSection({
   setDefaultUsePreviewForApprovedPlayback,
   defaultAllowReverseShare,
   setDefaultAllowReverseShare,
-  defaultShowClientTutorial,
-  setDefaultShowClientTutorial,
-  defaultAllowAssetDownload,
-  setDefaultAllowAssetDownload,
   defaultClientCanApprove,
   setDefaultClientCanApprove,
   show,
@@ -96,19 +92,6 @@ export function ProjectDefaultsSection({
       <div className="space-y-3 border p-4 rounded-lg bg-muted/30">
         <div className="flex items-center justify-between gap-4">
           <div className="space-y-0.5 flex-1">
-            <Label htmlFor="defaultAllowAssetDownload">{t('projectDefaults.defaultAllowAssetDownload')}</Label>
-            <p className="text-xs text-muted-foreground">
-              {t('projectDefaults.defaultAllowAssetDownloadHint')}
-            </p>
-          </div>
-          <Switch
-            id="defaultAllowAssetDownload"
-            checked={defaultAllowAssetDownload}
-            onCheckedChange={setDefaultAllowAssetDownload}
-          />
-        </div>
-        <div className="flex items-center justify-between gap-4">
-          <div className="space-y-0.5 flex-1">
             <Label htmlFor="defaultAllowReverseShare">{t('projectDefaults.defaultAllowReverseShare')}</Label>
             <p className="text-xs text-muted-foreground">
               {t('projectDefaults.defaultAllowReverseShareHint')}
@@ -118,23 +101,6 @@ export function ProjectDefaultsSection({
             id="defaultAllowReverseShare"
             checked={defaultAllowReverseShare}
             onCheckedChange={setDefaultAllowReverseShare}
-          />
-        </div>
-      </div>
-
-      {/* ── Presentation ──────────────────────────────────────────────────── */}
-      <div className="space-y-3 border p-4 rounded-lg bg-muted/30">
-        <div className="flex items-center justify-between gap-4">
-          <div className="space-y-0.5 flex-1">
-            <Label htmlFor="defaultShowClientTutorial">{t('projectDefaults.defaultShowClientTutorial')}</Label>
-            <p className="text-xs text-muted-foreground">
-              {t('projectDefaults.defaultShowClientTutorialHint')}
-            </p>
-          </div>
-          <Switch
-            id="defaultShowClientTutorial"
-            checked={defaultShowClientTutorial}
-            onCheckedChange={setDefaultShowClientTutorial}
           />
         </div>
       </div>

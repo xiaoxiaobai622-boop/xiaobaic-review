@@ -56,9 +56,10 @@ interface ProjectSettingsPanelProps {
   initialSection?: ProjectSettingsSection
   open?: boolean
   onClose?: () => void
+  onSaved?: () => void
 }
 
-export function ProjectSettingsPanel({ projectId, variant, initialSection = 'project-details', open = true, onClose }: ProjectSettingsPanelProps) {
+export function ProjectSettingsPanel({ projectId, variant, initialSection = 'project-details', open = true, onClose, onSaved }: ProjectSettingsPanelProps) {
   const router = useRouter()
   const t = useTranslations('projects')
   const tc = useTranslations('common')
@@ -78,11 +79,8 @@ export function ProjectSettingsPanel({ projectId, variant, initialSection = 'pro
   const [restrictCommentsToLatestVersion, setRestrictCommentsToLatestVersion] = useState(false)
   const [hideFeedback, setHideFeedback] = useState(false)
   const [restricted, setRestricted] = useState(false)
-  const [allowAssetDownload, setAllowAssetDownload] = useState(true)
-  const [allowPhotoDownload, setAllowPhotoDownload] = useState(true)
   const [allowReverseShare, setAllowReverseShare] = useState(false)
   const [clientCanApprove, setClientCanApprove] = useState(true)
-  const [showClientTutorial, setShowClientTutorial] = useState(true)
 
   const [clientNotificationSchedule, setClientNotificationSchedule] = useState('HOURLY')
   const [clientNotificationTime, setClientNotificationTime] = useState('09:00')
@@ -119,14 +117,12 @@ export function ProjectSettingsPanel({ projectId, variant, initialSection = 'pro
         setClientCompanyId(data.clientCompanyId || null)
         setEnableRevisions(data.enableRevisions)
         setMaxRevisions(data.maxRevisions)
-        setRestrictCommentsToLatestVersion(data.restrictCommentsToLatestVersion)
-        setHideFeedback(data.hideFeedback || false)
+        const nextHideFeedback = Boolean(data.hideFeedback)
+        setHideFeedback(nextHideFeedback)
+        setRestrictCommentsToLatestVersion(nextHideFeedback ? false : Boolean(data.restrictCommentsToLatestVersion))
         setRestricted(Boolean(data.restricted))
-        setAllowAssetDownload(data.allowAssetDownload ?? true)
-        setAllowPhotoDownload(data.allowPhotoDownload ?? true)
         setAllowReverseShare(data.allowReverseShare ?? false)
         setClientCanApprove(data.clientCanApprove ?? true)
-        setShowClientTutorial(data.showClientTutorial ?? true)
 
         setOriginalTitle(data.title)
 
@@ -175,14 +171,12 @@ export function ProjectSettingsPanel({ projectId, variant, initialSection = 'pro
         clientCompanyId: clientCompanyId || null,
         enableRevisions,
         maxRevisions: enableRevisions ? finalMaxRevisions : 0,
-        restrictCommentsToLatestVersion,
+        restrictCommentsToLatestVersion: hideFeedback ? false : restrictCommentsToLatestVersion,
         hideFeedback,
         restricted,
-        allowAssetDownload,
-        allowPhotoDownload,
         allowReverseShare,
         clientCanApprove,
-        showClientTutorial,
+        showClientTutorial: false,
         clientNotificationSchedule,
         clientNotificationTime: (clientNotificationSchedule === 'DAILY' || clientNotificationSchedule === 'WEEKLY') ? clientNotificationTime : null,
         clientNotificationDay: clientNotificationSchedule === 'WEEKLY' ? clientNotificationDay : null,
@@ -229,6 +223,7 @@ export function ProjectSettingsPanel({ projectId, variant, initialSection = 'pro
       }
 
       router.refresh()
+      onSaved?.()
 
       setShowReprocessModal(false)
       setPendingUpdates(null)
@@ -456,7 +451,7 @@ export function ProjectSettingsPanel({ projectId, variant, initialSection = 'pro
 
   const clientShareContent = (
     <>
-      {/* ── Approval & Workflow ─────────────────────────────────── */}
+      {/* ── 审核与收录 ───────────────────────────────────────────── */}
       <div className="space-y-3 border p-4 rounded-lg bg-muted/30">
         <div className="flex items-center justify-between gap-4">
           <div className="space-y-0.5 flex-1">
@@ -471,39 +466,8 @@ export function ProjectSettingsPanel({ projectId, variant, initialSection = 'pro
             onCheckedChange={setClientCanApprove}
           />
         </div>
-      </div>
 
-      {/* ── Client Access ────────────────────────────────────────── */}
-      <div className="space-y-3 border p-4 rounded-lg bg-muted/30">
-        <div className="flex items-center justify-between gap-4">
-          <div className="space-y-0.5 flex-1">
-            <Label htmlFor="allowAssetDownload">{t('allowAssetDownloads')}</Label>
-            <p className="text-xs text-muted-foreground">
-              {t('allowAssetDownloadsDescription')}
-            </p>
-          </div>
-          <Switch
-            id="allowAssetDownload"
-            checked={allowAssetDownload}
-            onCheckedChange={setAllowAssetDownload}
-          />
-        </div>
-
-        <div className="flex items-center justify-between gap-4">
-          <div className="space-y-0.5 flex-1">
-            <Label htmlFor="allowPhotoDownload">{t('allowPhotoDownloads')}</Label>
-            <p className="text-xs text-muted-foreground">
-              {t('allowPhotoDownloadsDescription')}
-            </p>
-          </div>
-          <Switch
-            id="allowPhotoDownload"
-            checked={allowPhotoDownload}
-            onCheckedChange={setAllowPhotoDownload}
-          />
-        </div>
-
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center justify-between gap-4 pt-3 border-t border-border">
           <div className="space-y-0.5 flex-1">
             <Label htmlFor="allowReverseShare">{t('allowReverseShare')}</Label>
             <p className="text-xs text-muted-foreground">
@@ -518,23 +482,9 @@ export function ProjectSettingsPanel({ projectId, variant, initialSection = 'pro
         </div>
       </div>
 
-      {/* ── Presentation ─────────────────────────────────────────── */}
+      {/* ── 反馈与讨论（互斥联动） ──────────────────────────────── */}
       <div className="space-y-3 border p-4 rounded-lg bg-muted/30">
         <div className="flex items-center justify-between gap-4">
-          <div className="space-y-0.5 flex-1">
-            <Label htmlFor="showClientTutorial">{t('showClientTutorial')}</Label>
-            <p className="text-xs text-muted-foreground">
-              {t('showClientTutorialDescription')}
-            </p>
-          </div>
-          <Switch
-            id="showClientTutorial"
-            checked={showClientTutorial}
-            onCheckedChange={setShowClientTutorial}
-          />
-        </div>
-
-        <div className="flex items-center justify-between gap-4 pt-2 mt-1 border-t border-border">
           <div className="space-y-0.5 flex-1">
             <Label htmlFor="hideFeedback">{t('hideFeedbackSection')}</Label>
             <p className="text-xs text-muted-foreground">
@@ -544,24 +494,37 @@ export function ProjectSettingsPanel({ projectId, variant, initialSection = 'pro
           <Switch
             id="hideFeedback"
             checked={hideFeedback}
-            onCheckedChange={setHideFeedback}
+            onCheckedChange={(checked) => {
+              setHideFeedback(checked)
+              if (checked) {
+                setRestrictCommentsToLatestVersion(false)
+              }
+            }}
           />
         </div>
 
-        <div className="flex items-center justify-between gap-4">
+        <div className={cn('flex items-center justify-between gap-4 pt-3 border-t border-border transition-opacity', hideFeedback && 'opacity-50')}>
           <div className="space-y-0.5 flex-1">
-            <Label htmlFor="restrictComments">{t('restrictCommentsLatest')}</Label>
+            <Label htmlFor="restrictComments" className={hideFeedback ? 'cursor-not-allowed' : undefined}>
+              {t('restrictCommentsLatest')}
+            </Label>
             <p className="text-xs text-muted-foreground">
-              {t('restrictCommentsLatestDescription')}
+              {hideFeedback ? t('restrictCommentsDisabledByHideFeedback') : t('restrictCommentsLatestDescription')}
             </p>
           </div>
           <Switch
             id="restrictComments"
-            checked={restrictCommentsToLatestVersion}
+            checked={hideFeedback ? false : restrictCommentsToLatestVersion}
+            disabled={hideFeedback}
             onCheckedChange={setRestrictCommentsToLatestVersion}
           />
         </div>
       </div>
+
+      {/* ── 单链接权限说明 ───────────────────────────────────────── */}
+      <p className="rounded-lg border border-border/70 bg-muted/20 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
+        {t('perLinkPermissionsHint')}
+      </p>
     </>
   )
 
@@ -674,9 +637,68 @@ export function ProjectSettingsPanel({ projectId, variant, initialSection = 'pro
   )
 
   if (loading) {
+    const skeletonSections = (
+      <>
+        <div className="lg:hidden space-y-4 sm:space-y-6" role="status" aria-busy="true">
+          <span className="sr-only">{tc('loading')}</span>
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="rounded-lg border border-border bg-card p-4 space-y-3">
+              <div className="skeleton h-5 w-32 rounded" />
+              <div className="skeleton h-3.5 w-52 rounded" />
+            </div>
+          ))}
+        </div>
+        <div className="hidden lg:flex gap-6" role="status" aria-busy="true">
+          <span className="sr-only">{tc('loading')}</span>
+          <div className="w-56 flex-shrink-0 space-y-1.5">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="skeleton h-10 w-full rounded-md" />
+            ))}
+          </div>
+          <div className="flex-1 min-w-0 rounded-lg border border-border bg-card p-6 space-y-4">
+            <div className="space-y-2 border-b border-border pb-4">
+              <div className="skeleton h-5 w-36 rounded" />
+              <div className="skeleton h-3.5 w-64 rounded" />
+            </div>
+            <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-4">
+              <div className="skeleton h-10 w-full rounded-md" />
+              <div className="skeleton h-20 w-full rounded-md" />
+              <div className="skeleton h-10 w-2/3 rounded-md" />
+            </div>
+          </div>
+        </div>
+      </>
+    )
+
+    if (variant === 'overlay') {
+      return (
+        <ProjectOverlay
+          tutorial="project-settings"
+          title={t('projectSettings')}
+          width={760}
+          open={open}
+          onClose={onClose}
+        >
+          <div className="px-3 py-3 sm:px-4 sm:py-4 lg:px-6">{skeletonSections}</div>
+        </ProjectOverlay>
+      )
+    }
+
     return (
-      <div className="flex-1 min-h-0 bg-background flex items-center justify-center">
-        <p className="text-muted-foreground">{tc('loading')}</p>
+      <div className="flex-1 min-h-0 bg-background">
+        <div className="max-w-screen-2xl mx-auto px-3 sm:px-4 lg:px-6 py-3 sm:py-6">
+          <div className="mb-4 sm:mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div className="flex items-center gap-3 sm:gap-4">
+              <div className="skeleton h-11 w-28 rounded-md" />
+              <div className="space-y-2">
+                <div className="skeleton h-7 w-40 rounded-md" />
+                <div className="skeleton h-4 w-52 rounded" />
+              </div>
+            </div>
+            <div className="skeleton h-11 w-full sm:w-32 rounded-md" />
+          </div>
+          {skeletonSections}
+        </div>
       </div>
     )
   }

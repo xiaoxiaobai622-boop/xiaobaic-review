@@ -553,7 +553,8 @@ export default function CalendarPage() {
 
   if (loading) {
     return (
-      <div className="flex-1 min-h-0 bg-background">
+      <div className="flex-1 min-h-0 bg-background" aria-busy="true">
+        <span className="sr-only" role="status">{tc('loading')}</span>
         <div className="max-w-screen-2xl mx-auto px-3 sm:px-4 lg:px-6 py-3 sm:py-6">
           <div className="flex justify-between items-center gap-4 mb-4 sm:mb-6">
             <div>
@@ -563,8 +564,26 @@ export default function CalendarPage() {
               </h1>
               <p className="text-muted-foreground mt-1 text-sm sm:text-base">{t('description')}</p>
             </div>
+            <div className="skeleton h-9 w-36 rounded-md" />
           </div>
-          <div className="text-muted-foreground">{tc('loading')}</div>
+          <div className="rounded-xl border border-border bg-card p-4 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="skeleton h-7 w-36 rounded-md" />
+              <div className="flex items-center gap-2">
+                <div className="skeleton h-8 w-8 rounded-md" />
+                <div className="skeleton h-8 w-16 rounded-md" />
+                <div className="skeleton h-8 w-8 rounded-md" />
+              </div>
+            </div>
+            <div className="grid grid-cols-7 gap-2">
+              {Array.from({ length: 7 }).map((_, index) => (
+                <div key={`head-${index}`} className="skeleton h-5 rounded" />
+              ))}
+              {Array.from({ length: 35 }).map((_, index) => (
+                <div key={`cell-${index}`} className="skeleton h-20 sm:h-24 rounded-md" />
+              ))}
+            </div>
+          </div>
         </div>
       </div>
     )

@@ -77,27 +77,13 @@ export async function POST(
     const scopeDenied = await enforceShareVideoScope(request, project.id, videoId, accessCheck.isAdmin)
     if (scopeDenied) return scopeDenied
 
-    // Client-uploaded comment attachments bypass the project download setting and the approval gate.
-    if (!accessCheck.isAdmin && !isClientAsset) {
-      if (!project.allowAssetDownload) {
-        return NextResponse.json(
-          { error: videoMessages.assetDownloadsNotAllowedProject || 'Asset downloads are not allowed for this project' },
-          { status: 403 }
-        )
-      }
-
-      if (!asset.video.approved) {
-        return NextResponse.json(
-          { error: videoMessages.assetsApprovedOnly || 'Assets are only available for approved videos' },
-          { status: 403 }
-        )
-      }
-    }
-
     // Video access tokens also gate asset downloads. A stable admin session id lets
     // repeated downloads reuse the cached token instead of minting one per click.
     const sessionId = accessCheck.shareTokenSessionId || (accessCheck.isAdmin ? `admin:${project.id}` : `guest:${Date.now()}`)
-    const token = await generateVideoAccessToken(videoId, project.id, 'original', request, sessionId, { assetId })
+    const token = await generateVideoAccessToken(videoId, project.id, 'original', request, sessionId, {
+      assetId,
+      permissions: accessCheck.permissions,
+    })
 
     return NextResponse.json({
       url: `/api/content/${token}?${mode === 'view' ? 'inline=true' : 'download=true'}&assetId=${assetId}`,

@@ -674,17 +674,6 @@ export async function GET(
         })) {
           return contentRefusal(403, shareMessages.assetDownloadsNotAllowed || 'Asset downloads not allowed')
         }
-
-        // Check permissions (skip for admins and client-uploaded comment attachments)
-        if (!isAdminRequest && asset.uploadedBy !== 'client') {
-          if (!video.project.allowAssetDownload) {
-            return contentRefusal(403, shareMessages.assetDownloadsNotAllowed || 'Asset downloads not allowed')
-          }
-
-          if (!video.approved) {
-            return contentRefusal(403, shareMessages.assetsOnlyAvailableForApprovedVideos || 'Assets only available for approved videos')
-          }
-        }
       }
 
       filePath = asset.storagePath
@@ -704,7 +693,7 @@ export async function GET(
       } else if (isDownload && isAdminRequest && originalPath) {
         // Admin downloads should always use the original file, even before approval
         filePath = originalPath
-      } else if (isDownload && video.approved && originalPath) {
+      } else if (isDownload && originalPath) {
         filePath = originalPath
       } else {
         // Playback is preview-only. Originals are retained exclusively for explicit downloads.
