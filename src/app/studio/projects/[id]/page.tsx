@@ -466,7 +466,7 @@ export default function ProjectPage() {
       observer.disconnect()
       window.removeEventListener('resize', update)
     }
-  }, [loading, project?.id, sidebarCollapsed, infoAreaCollapsed, reviewPaneVisible, reviewCommentsVisible, shellCols.player, shellCols.comments])
+  }, [loading, showSkeleton, activeWorkspace, project?.id, sidebarCollapsed, infoAreaCollapsed, reviewPaneVisible, reviewCommentsVisible, shellCols.player, shellCols.comments])
   // 项目设置与项目成员不再是另一条路由：null＝没开，开了记着开的是哪一扇、设置窗要落在哪一节。
   const [overlay, setOverlay] = useState<ProjectOverlayState>(null)
   const retainedOverlay = useRetainedValue(overlay, 150)
@@ -477,6 +477,19 @@ export default function ProjectPage() {
   const [folderSectionCollapsed, setFolderSectionCollapsed] = useState(false)
   const [selectedFolderIds, setSelectedFolderIds] = useState<Set<string>>(() => new Set())
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null)
+
+  useEffect(() => {
+    setSelectedFolderIds(new Set())
+  }, [id, activeFolderId, activeWorkspace, videoDisplay.flattenFolders])
+
+  useEffect(() => {
+    const validIds = new Set(projectFolders.map((folder) => folder.id))
+    setSelectedFolderIds((current) => {
+      if (current.size === 0) return current
+      const next = new Set([...current].filter((folderId) => validIds.has(folderId)))
+      return next.size === current.size ? current : next
+    })
+  }, [projectFolders])
   const [folderMenu, setFolderMenu] = useState<{ id: string } | null>(null)
   const [folderMenuOpen, setFolderMenuOpen] = useState(false)
   const [folderShareMenuId, setFolderShareMenuId] = useState<string | null>(null)
@@ -1527,6 +1540,33 @@ export default function ProjectPage() {
     await fetchProject()
   }
 
+  const deleteSelectedFolders = async (folderIds: string[], skipConfirm = false): Promise<boolean> => {
+    if (folderIds.length === 0) return false
+    if (!skipConfirm && !await appConfirm({
+      title: '放入回收站',
+      message: `确定将选中的 ${folderIds.length} 个文件夹及其中的视频放入回收站吗？内容将在 7 天后永久删除。`,
+      confirmLabel: '放入回收站',
+      tone: 'destructive',
+    })) return false
+
+    let failed = false
+    let failureMessage = ''
+    for (const folderId of folderIds) {
+      const response = await apiFetch(`/api/projects/${id}/folders?folderId=${encodeURIComponent(folderId)}`, { method: 'DELETE' })
+      if (!response.ok) {
+        failed = true
+        if (!failureMessage) {
+          const data = await response.json().catch(() => ({}))
+          failureMessage = data.error || '放入回收站失败'
+        }
+      }
+    }
+    setSelectedFolderIds(new Set())
+    await fetchProject()
+    if (failed) appAlert(failureMessage || '放入回收站失败')
+    return !failed
+  }
+
   const deleteVideoVersion = async (video: any) => {
     if (deletingVersionId) return
     if (!await appConfirm(tv('deleteVersionConfirm', { version: video.versionLabel || `v${video.version}` }))) return
@@ -2199,6 +2239,18 @@ export default function ProjectPage() {
                 uploadRequestFolderId={uploadRequestFolderId}
                 selectionToolbarTargetId="video-selection-toolbar"
                 folders={projectFolders.map((folder) => ({ id: folder.id, name: folder.name }))}
+                folderSelection={!activeFolderId && !videoDisplay.flattenFolders && projectFolders.length > 0 ? {
+                  selectedIds: selectedFolderIds,
+                  totalCount: projectFolders.length,
+                  selectedVideos: (project.videos || []).filter((video: any) => (
+                    video.folderId && selectedFolderIds.has(video.folderId) && !(video.status === 'PROCESSING' && video.sourceUpload?.id)
+                  )),
+                  canDelete: canEdit,
+                  onClear: () => setSelectedFolderIds(new Set()),
+                  onSelectAll: () => setSelectedFolderIds(new Set(projectFolders.map((folder) => folder.id))),
+                  onDeleteSelected: deleteSelectedFolders,
+                  onDownloadSingleFolderZip: downloadFolderZip,
+                } : undefined}
                 onMoveSelection={moveVideoGroups}
                 emptyMessage={videoFiltersActive ? tu('noMatchingAssets') : undefined}
                 onShowVideoInfo={showVersionInfo}
@@ -2385,7 +2437,7 @@ export default function ProjectPage() {
           onMembersChange={fetchProject}
         />
       )}
-      <div ref={selectionBarHostRef} id="video-selection-toolbar" className="pointer-events-none fixed z-50 empty:hidden" />
+      <div ref={selectionBarHostRef} id="video-selection-toolbar" className="pointer-events-none fixed bottom-0 left-0 right-0 z-50 empty:hidden" />
     </div>
   )
 }

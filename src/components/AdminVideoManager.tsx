@@ -152,6 +152,16 @@ interface AdminVideoManagerProps {
   onOpenInPlayerPane?: (videoGroup: { name: string; videos: any[] }) => void
   onCreateShare?: (preset: SharePreset, target: ShareTarget) => void
   selectionToolbarTargetId?: string
+  folderSelection?: {
+    selectedIds: Set<string>
+    totalCount: number
+    selectedVideos: any[]
+    canDelete?: boolean
+    onClear: () => void
+    onSelectAll: () => void
+    onDeleteSelected?: (folderIds: string[], skipConfirm?: boolean) => Promise<boolean>
+    onDownloadSingleFolderZip?: (folderId: string) => Promise<void>
+  }
 }
 
 interface CollectedUpload {
@@ -203,6 +213,7 @@ export default function AdminVideoManager({
   onOpenInPlayerPane,
   onCreateShare,
   selectionToolbarTargetId,
+  folderSelection,
   canUpload = true,
   canDelete = true,
 }: AdminVideoManagerProps) {
@@ -316,11 +327,13 @@ export default function AdminVideoManager({
   const [selectionOverflowOpen, setSelectionOverflowOpen] = useState(false)
   const bulkMoveTriggerRef = useRef<HTMLButtonElement | null>(null)
   const selectionOverflowTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const selectedFolderCount = folderSelection?.selectedIds.size ?? 0
+  const totalSelectedCount = selectedGroups.size + selectedFolderCount
   const [selectionToolbarTarget, setSelectionToolbarTarget] = useState<HTMLElement | null>(null)
   const retainedPreview = useRetainedValue(preview, 150)
   const comparisonPresence = useRetainedValue(comparisonVideos, 160)
-  const selectionBarPresence = usePresence(selectedGroups.size > 0, 145)
-  const retainedSelectedCount = useRetainedValue(selectedGroups.size > 0 ? selectedGroups.size : null, 145)
+  const selectionBarPresence = usePresence(totalSelectedCount > 0, 145)
+  const retainedSelectedCount = useRetainedValue(totalSelectedCount > 0 ? totalSelectedCount : null, 145)
   const selectionOverflowPresence = usePresence(selectionOverflowOpen, 120)
   const bulkMovePresence = usePresence(bulkMoveOpen, 120)
   const retainedShareGroup = useRetainedValue(shareTypeMenuGroup, 120)
@@ -504,7 +517,7 @@ export default function AdminVideoManager({
     setSelectionToolbarTarget(
       selectionToolbarTargetId ? document.getElementById(selectionToolbarTargetId) : null
     )
-  }, [selectionToolbarTargetId])
+  }, [selectionToolbarTargetId, totalSelectedCount])
 
   useEffect(() => {
     if (!selectionOverflowOpen && !bulkMoveOpen) return
@@ -525,10 +538,10 @@ export default function AdminVideoManager({
   }, [selectionOverflowOpen, bulkMoveOpen])
 
   useEffect(() => {
-    if (selectedGroups.size > 0) return
+    if (totalSelectedCount > 0) return
     setSelectionOverflowOpen(false)
     setBulkMoveOpen(false)
-  }, [selectedGroups.size])
+  }, [totalSelectedCount])
 
   useEffect(() => {
     if (!selectionOverflowOpen) return
@@ -808,11 +821,28 @@ export default function AdminVideoManager({
     return { ...video, approved: reviewStatus === 'APPROVED', reviewStatus }
   }
 
+  const selectedFolderLatestVideos = folderSelection?.selectedVideos?.length
+    ? Object.values(
+        groupBy(folderSelection.selectedVideos, (video: any) => `${video.folderId ?? ''}:${video.name}`) as Record<string, any[]>
+      )
+        .map((group) => getLatestVideo(group))
+        .filter((video): video is any => Boolean(video))
+    : []
+
+  const selectedLatestRawVideos = Array.from(
+    new Map<string, any>(
+      [
+        ...[...selectedGroups]
+          .map(name => getLatestVideo(videoGroups[name] || []))
+          .filter((video): video is any => Boolean(video)),
+        ...selectedFolderLatestVideos,
+      ].map((video) => [video.id, video])
+    ).values()
+  )
+
   const handleBulkReviewStatus = async (reviewStatus: VideoReviewStatus | null) => {
-    if (bulkStatusLoading || selectedGroups.size === 0) return
-    const selectedVideos = [...selectedGroups]
-      .map(name => getLatestVideo(videoGroups[name] || []))
-      .filter((video): video is any => Boolean(video))
+    if (bulkStatusLoading || totalSelectedCount === 0) return
+    const selectedVideos = selectedLatestRawVideos
       .filter(video => getEffectiveVideoReviewStatus(getDisplayVideo(video)) !== reviewStatus)
 
     if (selectedVideos.length === 0) return
@@ -1116,10 +1146,10 @@ export default function AdminVideoManager({
   ), 0)
   const allGroupsSelected = sortedGroupNames.length > 0 && sortedGroupNames.every((name) => selectedGroups.has(name))
   const someGroupsSelected = sortedGroupNames.some((name) => selectedGroups.has(name))
-  const selectedLatestVideos = [...selectedGroups]
-    .map(name => getLatestVideo(videoGroups[name] || []))
-    .filter((video): video is any => Boolean(video))
-    .map(getDisplayVideo)
+  const allFoldersSelectedInToolbar = !folderSelection || folderSelection.totalCount === 0 || selectedFolderCount >= folderSelection.totalCount
+  const allItemsSelected = (sortedGroupNames.length === 0 || allGroupsSelected) && allFoldersSelectedInToolbar
+  const canDeleteSelection = (selectedGroups.size > 0 && canDelete) || (selectedFolderCount > 0 && Boolean(folderSelection?.canDelete))
+  const selectedLatestVideos = selectedLatestRawVideos.map(getDisplayVideo)
   const selectedStatuses = selectedLatestVideos.map(getEffectiveVideoReviewStatus)
   const selectedStatusesAreUniform = selectedStatuses.length > 0 && selectedStatuses.every(status => status === selectedStatuses[0])
   const bulkStatusValue = selectedStatusesAreUniform
@@ -1139,6 +1169,16 @@ export default function AdminVideoManager({
   ].filter(Boolean).join(' • ')
   const selectionMode = selectedGroups.size > 0
   const handleDownloadSelection = async () => {
+    if (selectedGroups.size === 0 && selectedFolderCount === 1 && folderSelection?.onDownloadSingleFolderZip) {
+      const [onlyFolderId] = [...folderSelection.selectedIds]
+      setDownloadingSelection(true)
+      try {
+        await folderSelection.onDownloadSingleFolderZip(onlyFolderId)
+      } finally {
+        setDownloadingSelection(false)
+      }
+      return
+    }
     const targets = selectedLatestVideos
     setDownloadingSelection(true)
     try {
@@ -1173,8 +1213,17 @@ export default function AdminVideoManager({
     }
   }
   const handleBulkDelete = async () => {
-    if (bulkDeleting || selectedGroups.size === 0) return
-    if (!await appConfirm(tu('deleteSelectionConfirm', { count: selectedGroups.size }))) return
+    if (bulkDeleting || totalSelectedCount === 0) return
+    if (selectedGroups.size === 0 && selectedFolderCount > 0 && folderSelection?.onDeleteSelected) {
+      setBulkDeleting(true)
+      try {
+        await folderSelection.onDeleteSelected([...folderSelection.selectedIds], false)
+      } finally {
+        setBulkDeleting(false)
+      }
+      return
+    }
+    if (!await appConfirm(tu('deleteSelectionConfirm', { count: totalSelectedCount }))) return
     setBulkDeleting(true)
     let failed = false
     let failureMessage = ''
@@ -1192,8 +1241,12 @@ export default function AdminVideoManager({
         }
       }
       setSelectedGroups(new Set())
-      onRefresh?.()
-      router.refresh()
+      if (selectedFolderCount > 0 && folderSelection?.onDeleteSelected) {
+        await folderSelection.onDeleteSelected([...folderSelection.selectedIds], true)
+      } else {
+        onRefresh?.()
+        router.refresh()
+      }
     } finally {
       setBulkDeleting(false)
       if (failed) appAlert(failureMessage || t('deleteGroupFailed'))
@@ -1236,8 +1289,8 @@ export default function AdminVideoManager({
       className={selectionBarStyles.bar}
       data-selection-bar
       data-state={selectionBarPresence.state}
-      aria-hidden={selectedGroups.size === 0 || undefined}
-      inert={selectedGroups.size === 0 || undefined}
+      aria-hidden={totalSelectedCount === 0 || undefined}
+      inert={totalSelectedCount === 0 || undefined}
       aria-atomic="true"
       aria-live="polite"
     >
@@ -1251,13 +1304,14 @@ export default function AdminVideoManager({
             setSelectionOverflowOpen(false)
             setBulkMoveOpen(false)
             setSelectedGroups(new Set())
+            folderSelection?.onClear()
           }}
         >
           <SelectionIconX />
         </button>
         <div className={selectionBarStyles.text}>
           <span className={selectionBarStyles.primary}>
-            {t('selectionBarAssets', { count: retainedSelectedCount.value ?? selectedGroups.size })}
+            {t('selectionBarAssets', { count: retainedSelectedCount.value ?? totalSelectedCount })}
           </span>
           {selectedMetaText && (
             <span className={selectionBarStyles.secondary}>&nbsp; • {selectedMetaText}</span>
@@ -1298,16 +1352,17 @@ export default function AdminVideoManager({
                   <button
                     type="button"
                     role="menuitem"
-                    data-hover-item={allGroupsSelected ? undefined : ''}
+                    data-hover-item={allItemsSelected ? undefined : ''}
                     className={selectionBarStyles.menuItem}
-                    disabled={allGroupsSelected}
+                    disabled={allItemsSelected}
                     onClick={() => {
                       setSelectionOverflowOpen(false)
                       setSelectedGroups(new Set(sortedGroupNames))
+                      folderSelection?.onSelectAll()
                     }}
                   >
                     {tc('selectAll')}
-                    {allGroupsSelected && <Check className={selectionBarStyles.menuCheck} />}
+                    {allItemsSelected && <Check className={selectionBarStyles.menuCheck} />}
                   </button>
                   <div className={selectionBarStyles.menuSeparator} />
                   <div className={selectionBarStyles.menuLabel}>{tc('status')}</div>
@@ -1359,7 +1414,7 @@ export default function AdminVideoManager({
                     )}
                   </button>
                 </SharedHover>
-                {canDelete && (
+                {canDeleteSelection && (
                   <>
                     <div className={selectionBarStyles.menuSeparator} />
                     <button
@@ -1393,7 +1448,7 @@ export default function AdminVideoManager({
                 setSelectionOverflowOpen(false)
                 setBulkMoveOpen((current) => !current)
               }}
-              disabled={bulkMoving}
+              disabled={bulkMoving || selectedGroups.size === 0}
               aria-expanded={bulkMoveOpen}
               aria-haspopup="menu"
               aria-label={tu('moveTo')}
@@ -1432,7 +1487,7 @@ export default function AdminVideoManager({
           type="button"
           className={selectionBarStyles.actionButton}
           onClick={handleDownloadSelection}
-          disabled={downloadingSelection || selectedLatestVideos.length === 0}
+          disabled={downloadingSelection || (selectedLatestVideos.length === 0 && !(selectedGroups.size === 0 && selectedFolderCount === 1 && folderSelection?.onDownloadSingleFolderZip))}
           aria-label={tc('download')}
           title={tc('download')}
         >
@@ -1456,7 +1511,7 @@ export default function AdminVideoManager({
     : VIDEO_THUMB_ASPECT_RATIO[thumbAspect]
 
   return (
-    <div className="space-y-4 rounded-lg">
+    <div className={cn('space-y-4 rounded-lg', selectionBarPresence.mounted && 'pb-14')}>
       {/* Upload Modal - handles full upload with TUS, processing shows inline after */}
       <VideoUploadModal
         isOpen={isUploadModalOpen}
@@ -1488,11 +1543,14 @@ export default function AdminVideoManager({
         />
       )}
 
-      {selectionToolbar && (
-        selectionToolbarTargetId
-          ? selectionToolbarTarget && createPortal(selectionToolbar, selectionToolbarTarget)
+      {selectionToolbar && (() => {
+        const portalTarget = selectionToolbarTargetId
+          ? (selectionToolbarTarget?.isConnected ? selectionToolbarTarget : document.getElementById(selectionToolbarTargetId))
+          : null
+        return portalTarget
+          ? createPortal(selectionToolbar, portalTarget)
           : <div className="border-y border-border py-2.5">{selectionToolbar}</div>
-      )}
+      })()}
 
       {sortedGroupNames.length === 0 && (
         <Card>
@@ -1639,7 +1697,7 @@ export default function AdminVideoManager({
                   inert={reviewStatusMenuGroup !== groupName || undefined}
                   onMouseEnter={cancelActionSubmenuClose}
                   onMouseLeave={scheduleActionSubmenuClose}
-                  className={cn(motion.submenu, 'absolute top-0 z-[60] w-44 overflow-hidden rounded-[8px] border border-border bg-popover p-1 text-popover-foreground shadow-md', submenuSide === 'left' ? 'right-full mr-[8.25px]' : 'left-full ml-[8.25px]')}
+                  className={cn(motion.submenu, 'absolute top-0 z-[100] w-44 overflow-hidden rounded-[8px] border border-border bg-popover p-1 text-popover-foreground shadow-md', submenuSide === 'left' ? 'right-full mr-[8.25px]' : 'left-full ml-[8.25px]')}
                   role="menu"
                 >
                   <SharedHover radius={4} graceMs={80}>
@@ -1725,7 +1783,7 @@ export default function AdminVideoManager({
                     inert={versionSourceMenuGroup !== groupName || undefined}
                     onMouseEnter={cancelActionSubmenuClose}
                     onMouseLeave={scheduleActionSubmenuClose}
-                    className={cn(motion.submenu, 'absolute top-0 z-[60] w-40 overflow-hidden rounded-[8px] border border-border bg-popover p-1 text-popover-foreground shadow-md', submenuSide === 'left' ? 'right-full mr-[8.25px]' : 'left-full ml-[8.25px]')}
+                    className={cn(motion.submenu, 'absolute top-0 z-[100] w-40 overflow-hidden rounded-[8px] border border-border bg-popover p-1 text-popover-foreground shadow-md', submenuSide === 'left' ? 'right-full mr-[8.25px]' : 'left-full ml-[8.25px]')}
                     role="menu"
                   >
                     <SharedHover radius={4} graceMs={80}>
@@ -2085,13 +2143,13 @@ export default function AdminVideoManager({
                                 }
                                 outsideMenuRef.current = true
                               }}
-                              className={cn('fixed z-50 w-52 rounded-[8px] border border-border bg-popover p-1 text-popover-foreground outline-none', motion.surface, motion.anchoredMenu)}
+                              className={cn('fixed z-[90] w-52 rounded-[8px] border border-border bg-popover p-1 text-popover-foreground outline-none', motion.surface, motion.anchoredMenu)}
                               style={{
                                 left: actionMenuPosition.left,
                                 top: actionMenuPosition.top,
                                 visibility: actionMenuPosition.ready ? undefined : 'hidden',
                                 maxHeight: actionMenuPosition.ready ? actionMenuPosition.maxHeight : undefined,
-                                overflowY: actionMenuPosition.ready && actionMenuPosition.height >= actionMenuPosition.maxHeight ? 'auto' : undefined,
+                                overflowY: actionMenuPosition.ready && actionMenuPosition.height >= actionMenuPosition.maxHeight && !shareTypeMenuGroup && !reviewStatusMenuGroup && !versionSourceMenuGroup ? 'auto' : undefined,
                                 ['--surface-y' as string]: actionMenuPosition.side === 'bottom' ? '-8px' : '8px',
                               }}
                               onClick={(event) => event.stopPropagation()}

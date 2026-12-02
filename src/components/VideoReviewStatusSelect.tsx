@@ -74,7 +74,7 @@ export function VideoReviewStatusControl({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-label={t('setReviewStatus')}
-        title={loading ? t('updatingReviewStatus') : t('setReviewStatus')}
+        title={loading ? t('updatingReviewStatus') : currentOption ? `${t(currentOption.labelKey)} · ${t('setReviewStatus')}` : t('setReviewStatus')}
         onClick={() => {
           if (isDisabled) return
           setOpen(current => !current)

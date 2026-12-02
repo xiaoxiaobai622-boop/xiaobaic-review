@@ -388,9 +388,10 @@ export function AppDialogProvider({ children }: { children: React.ReactNode }) {
       </Dialog>
 
       <div
+        data-app-notice-stack
         aria-live="polite"
         aria-atomic="false"
-        className="pointer-events-none fixed bottom-4 right-4 z-[45] flex w-[min(92vw,380px)] flex-col gap-2"
+        className="pointer-events-none fixed bottom-4 right-4 z-[120] flex w-[min(92vw,380px)] flex-col gap-2 transition-[bottom] duration-150 ease-out"
       >
         {noticeItems.map((notice) => <Notice key={notice.id} notice={notice} />)}
       </div>

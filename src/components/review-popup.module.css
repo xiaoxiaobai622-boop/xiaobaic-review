@@ -1,6 +1,6 @@
 .surface {
   position: fixed;
-  z-index: 50;
+  z-index: 95;
   box-sizing: border-box;
   overflow: auto;
   overscroll-behavior: contain;

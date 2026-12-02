@@ -1768,3 +1768,14 @@ html.no-scrollbar::-webkit-scrollbar {
 [data-review-popup][data-overflow-visible] {
   overflow: visible;
 }
+
+/* 底部批量操作栏挂载时，右下角轻提示上移避开操作栏，防止提示文案或操作按钮被遮挡。 */
+body:has([data-selection-bar], [data-project-batch-bar]) [data-app-notice-stack] {
+  bottom: 4rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-app-notice-stack] {
+    transition: none;
+  }
+}
