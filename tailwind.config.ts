@@ -7,6 +7,9 @@ const config: Config = {
     "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
+    // lib owns class tokens too (e.g. video-review-status badge styles);
+    // dropping this glob silently leaves those utilities out of the build.
+    "./src/lib/**/*.{js,ts,jsx,tsx,mdx}",
   ],
   safelist: [
     // Dynamic user color borders for message bubbles

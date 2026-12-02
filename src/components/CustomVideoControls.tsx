@@ -681,8 +681,8 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
   const topQualityLabel =
     local1080Label === '1080P' || local1080Label === '720P' ? t('quality1080') : local1080Label
   const currentQualityLabel = currentQuality === '1080p' ? topQualityLabel : t('quality720')
-  const qualitySummary = isSourceQuality ? t('qualityOriginal') : currentQualityLabel
-  const showQualityRow = Boolean(onSelectQuality)
+  const qualitySummary = isSourceQuality ? t('sourceQuality') : currentQualityLabel
+  const showQualityRow = Boolean(onSelectQuality || onToggleSourceQuality)
 
   const closeMenu = () => {
     cancelSubmenuClose()
@@ -714,7 +714,7 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
     safeStartRef.current = null
     const rect = menuRef.current?.getBoundingClientRect()
     const roomRight = rect ? window.innerWidth - rect.right : 0
-    setFlyoutSide(roomRight >= 176 ? 'right' : 'left')
+    setFlyoutSide(roomRight >= 184 ? 'right' : 'left')
     setActiveSection(section)
   }
 
@@ -814,7 +814,7 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
                   data-submenu-side={flyoutSide === 'left' ? 'left' : undefined}
                   onMouseEnter={cancelSubmenuClose}
                   onMouseLeave={() => scheduleSubmenuClose(140)}
-                  className={`${motion.submenu} absolute bottom-0 w-36 max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl ${flyoutSide === 'right' ? 'left-full ml-2' : 'right-full mr-2'}`}
+                  className={`${motion.submenu} absolute bottom-0 min-w-36 w-max whitespace-nowrap max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl ${flyoutSide === 'right' ? 'left-full ml-2' : 'right-full mr-2'}`}
                 >
                   {flyoutTriangle}
                   <SharedHover radius={6} graceMs={80}>
@@ -861,7 +861,7 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
                     }}
                     className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12px] transition-colors enabled:hover:bg-muted [&[data-hover-item]]:enabled:hover:bg-transparent enabled:focus-visible:bg-muted enabled:focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    <span>{t('qualityOriginal')}</span>
+                    <span>{t('sourceQuality')}</span>
                     {!sourceQualityAvailable ? (
                       <span className="text-[11px] text-muted-foreground">{t('qualityUnavailable')}</span>
                     ) : isSourceQuality ? (
@@ -1173,19 +1173,6 @@ const UtilityPlaybackButtons = memo(function UtilityPlaybackButtons({
 
   return (
     <SharedHover data-player-button-group radius={6} graceMs={90} className="relative z-[2] flex items-center gap-1 sm:gap-2">
-      {sourceQualityAvailable && (
-        <button
-          type="button"
-          data-hover-item={isSourceQuality ? undefined : ''}
-          onClick={onToggleSourceQuality}
-          className={`flex h-8 items-center justify-center rounded-md px-2 text-[11px] font-medium transition-colors hover:bg-foreground/10 [&[data-hover-item]]:hover:bg-transparent active:bg-foreground/20 touch-manipulation sm:h-[32px] sm:text-[12px] ${isSourceQuality ? 'bg-foreground/10 text-primary' : 'text-foreground'}`}
-          aria-label={isSourceQuality ? t('previewQuality') : t('sourceQuality')}
-          aria-pressed={isSourceQuality}
-          title={isSourceQuality ? t('previewQuality') : t('sourceQuality')}
-        >
-          {isSourceQuality ? t('previewQuality') : t('sourceQuality')}
-        </button>
-      )}
       <div
         className="relative"
         onMouseEnter={onVolumeMouseEnter}

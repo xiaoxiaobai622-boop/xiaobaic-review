@@ -419,6 +419,8 @@ export default function VideoPlayer({
   const presentedTimeRef = useRef<number | null>(null)
   const drawingEntryPendingRef = useRef(false)
   const playIntentRef = useRef(false)
+  // 只在“进入审片自动起播”这一种情况下允许一次静音兜底；用户的点播/深链 seek 不走它。
+  const autoplayFallbackPendingRef = useRef(false)
   const playRequestRef = useRef<Promise<void> | null>(null)
   const playRequestIdRef = useRef(0)
   const pendingSeekRef = useRef<PendingSeek | null>(null)
@@ -502,7 +504,28 @@ export default function VideoPlayer({
         // failures so `canplay` can resume after HLS finishes loading. The
         // toggle handler checks the actual pending Promise, so a later click or
         // Space press can still issue a fresh request after this one settles.
-        if (errorName === 'NotAllowedError' || errorName === 'NotSupportedError') {
+        if (errorName === 'NotAllowedError') {
+          // 进入审片时浏览器会拦掉带声音的自动播放。这里只对“进片即播”兜底一次：
+          // 静音后重试，至少把画面放起来；播控条上的静音按钮可以恢复声音。
+          if (autoplayFallbackPendingRef.current && !video.muted) {
+            autoplayFallbackPendingRef.current = false
+            video.muted = true
+            setIsMuted(true)
+            try {
+              void video.play().catch(() => {
+                if (video === videoRef.current && requestId === playRequestIdRef.current) {
+                  playIntentRef.current = false
+                  setIsPlaying(false)
+                  setIsBuffering(false)
+                }
+              })
+            } catch {
+              playIntentRef.current = false
+            }
+          } else {
+            playIntentRef.current = false
+          }
+        } else if (errorName === 'NotSupportedError') {
           playIntentRef.current = false
         }
         setIsPlaying(false)
@@ -524,6 +547,7 @@ export default function VideoPlayer({
     }
     seekResumePendingRef.current = false
     playIntentRef.current = false
+    autoplayFallbackPendingRef.current = false
     pendingSeekRef.current = null
     playRequestIdRef.current += 1
     const video = videoRef.current
@@ -548,6 +572,8 @@ export default function VideoPlayer({
     if (hasPendingPlayRequest || (!video.paused && !video.ended)) {
       pausePlayback()
     } else {
+      // 用户亲手点的播放属于明确交互，不该走自动静音兜底。
+      autoplayFallbackPendingRef.current = false
       requestPlay()
     }
   }, [pausePlayback, requestPlay])
@@ -1196,6 +1222,12 @@ export default function VideoPlayer({
     setPendingRangeEnd(null)
     setIsSelectingRange(false)
 
+    // 进入审片即播：复位完成后把播放意图立起来，源就绪后由下面的就绪 effect / canplay 接手。
+    // 放在这里而不是单独的“选中变化”effect，是因为分享页会晚一步补 activeVideoName，
+    // 且开发模式会二次执行 effect——只有复位一次就重新武装一次才不会被后一次复位清掉。
+    autoplayFallbackPendingRef.current = true
+    playIntentRef.current = true
+
     window.dispatchEvent(new CustomEvent('videoPositionChanged', {
       detail: { time: 0, videoId: selectedVideo?.id ?? null },
     }))
@@ -1249,6 +1281,32 @@ export default function VideoPlayer({
     setForcePreviewForQuality(false)
     setQualityFallbackNotice(null)
   }, [activeVideoName, selectedVideo?.id])
+
+  // 复位 effect 立好播放意图之后，源一就绪就起播：缓存命中时立即播，否则挂一次性
+  // loadeddata/canplay。用户主动暂停会把意图清掉，这里也就不会再抢播。
+  useEffect(() => {
+    if (!playIntentRef.current) return
+
+    const video = videoRef.current
+    if (!video) return
+    // 换清晰度/源回退时的位置恢复由 pendingSeek + canplay 负责，别在这里抢跑。
+    if (pendingSeekRef.current) return
+
+    if (video.currentSrc && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+      requestPlay()
+      return
+    }
+
+    const tryStart = () => {
+      if (playIntentRef.current) requestPlay()
+    }
+    video.addEventListener('loadeddata', tryStart, { once: true })
+    video.addEventListener('canplay', tryStart, { once: true })
+    return () => {
+      video.removeEventListener('loadeddata', tryStart)
+      video.removeEventListener('canplay', tryStart)
+    }
+  }, [activeVideoName, selectedVideo?.id, activeVideoUrl, activeHlsUrl, requestPlay])
 
   useEffect(() => () => {
     if (sourceQualityResumeTimerRef.current !== null) {
@@ -1444,8 +1502,9 @@ export default function VideoPlayer({
             ? Math.min(Math.max(0, initialSeekTime), duration)
             : Math.max(0, initialSeekTime)
 
-          handleTimelineSeek(seekTime, false)
-          // Don't auto-play - mobile browsers block this
+          // 进入审片默认直接播放：深链时间点/上次进度先落位，然后沿续播路径起播。
+          // 浏览器拦有声自动播放时由 requestPlay 做一次静音兜底。
+          handleTimelineSeek(seekTime, true)
 
           hasInitiallySeenRef.current = true
         }
@@ -1833,6 +1892,8 @@ export default function VideoPlayer({
         setIsPlaying(false)
         return
       }
+      // 真正播起来了，自动静音兜底就不再适用；后续播放问题按用户意图处理。
+      autoplayFallbackPendingRef.current = false
       // A recovered token has now produced real playback. The next idle
       // expiry on this page deserves the same recovery budget, and a network
       // retry that succeeded must not leave its old failure overlay on screen.
