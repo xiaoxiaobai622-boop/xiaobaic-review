@@ -10,7 +10,7 @@ import ThumbnailReel from '@/components/ThumbnailReel'
 import ReviewBetaBanner from '@/components/ReviewBetaBanner'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { ArrowLeft, Check, LoaderCircle, Share2 } from 'lucide-react'
+import { ArrowLeft, Check, Share2 } from 'lucide-react'
 import { apiFetch } from '@/lib/api-client'
 import { groupBy } from '@/lib/array-compat'
 import { useStudioTitle } from '@/lib/use-studio-title'
@@ -20,6 +20,7 @@ import ReviewLoginActions from '@/components/ReviewLoginActions'
 import ReviewMoreMenu from '@/components/ReviewMoreMenu'
 import { SharedHover } from '@/components/ui/SharedHover'
 import { useRetainedValue } from '@/hooks/usePresence'
+import { useSmoothLoading } from '@/hooks/useSmoothLoading'
 import { InitialsAvatar } from '@/components/InitialsAvatar'
 import ReviewWorkspace from '@/components/review/ReviewWorkspace'
 import { ReviewWorkspaceSkeleton } from '@/components/review/ReviewWorkspaceSkeleton'
@@ -160,6 +161,8 @@ export default function AdminSharePage() {
   const [_commentsLoading, setCommentsLoading] = useState(false)
   const commentsRequestRef = useRef<Promise<void> | null>(null)
   const [loading, setLoading] = useState(true)
+  const showSkeleton = useSmoothLoading(loading)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<ShareViewMode>('grid')
   const [albumCount, setAlbumCount] = useState(0)
 
@@ -632,6 +635,7 @@ export default function AdminSharePage() {
           }
 
           if (isMounted) {
+            setLoadError(null)
             const transformedData = transformProjectData(projectData)
             setProject(transformedData)
 
@@ -643,9 +647,19 @@ export default function AdminSharePage() {
             setComments([])
             if (!projectData.hideFeedback) void fetchComments()
           }
+        } else if (projectResponse.status !== 404) {
+          setLoadError(
+            projectResponse.status === 403
+              ? '当前账号没有权限访问该项目'
+              : `项目加载失败（HTTP ${projectResponse.status}），请稍后重试`
+          )
+        } else {
+          setLoadError(null)
         }
       } catch {
-        // Silent fail
+        if (isMounted) {
+          setLoadError('项目加载失败，请检查网络或服务状态后重试')
+        }
       } finally {
         if (isMounted && !redirectingMember) {
           setLoading(false)
@@ -928,23 +942,30 @@ export default function AdminSharePage() {
   }, [projectUrl, router])
 
   // Show loading state
-  if (loading) {
+  if (showSkeleton) {
     return <ReviewWorkspaceSkeleton mode="player" label={tc('loading')} />
   }
 
-  // Show project not found
+  // Show project not found or load error
   if (!project) {
     return (
       <div data-review-surface className="fixed inset-0 bg-background flex items-center justify-center p-4">
         <Card className="bg-card">
-          <CardContent className="py-12 text-center">
-            <p className="text-muted-foreground mb-4">{t('projectNotFound')}</p>
-            <Link href="/studio/projects">
-              <Button>
-                <ArrowLeft className="w-4 h-4 mr-2" />
-                {t('backToProjects')}
-              </Button>
-            </Link>
+          <CardContent className="py-12 text-center space-y-4">
+            <p className="text-muted-foreground">{loadError || t('projectNotFound')}</p>
+            <div className="flex items-center justify-center gap-2">
+              {loadError && (
+                <Button variant="outline" onClick={() => window.location.reload()}>
+                  {tc('retry')}
+                </Button>
+              )}
+              <Link href="/studio/projects">
+                <Button variant={loadError ? 'ghost' : 'default'}>
+                  <ArrowLeft className="w-4 h-4 mr-2" />
+                  {t('backToProjects')}
+                </Button>
+              </Link>
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -953,6 +974,17 @@ export default function AdminSharePage() {
 
   // Filter to READY videos
   const readyVideos = activeVideos.filter((v: any) => v.status === 'READY')
+  const projectHasReadyVideos = Boolean(
+    project?.videosByName &&
+    Object.values(project.videosByName as Record<string, any[]>).some(
+      (group) => Array.isArray(group) && group.some((v) => v?.status === 'READY')
+    )
+  )
+  const targetGroupVideos = activeVideoName ? project?.videosByName?.[activeVideoName] : undefined
+  const targetHasReadyVideos = Array.isArray(targetGroupVideos)
+    ? targetGroupVideos.some((v) => v?.status === 'READY')
+    : projectHasReadyVideos
+  const isHydratingPlayerVideos = targetHasReadyVideos && (tokensLoading || readyVideos.length === 0)
 
   const activeVideoIds = new Set(activeVideos.map((v: any) => v.id))
   const filteredComments = comments.filter((comment: any) => {
@@ -1087,6 +1119,7 @@ export default function AdminSharePage() {
         team: project.team,
       }}
       videos={readyVideos}
+      videosLoading={isHydratingPlayerVideos}
       videosByName={project.videosByName}
       thumbnailsByName={thumbnailsByName}
       activeVideoName={activeVideoName}
@@ -1118,24 +1151,6 @@ export default function AdminSharePage() {
               videoId={activeVideoState.selectedVideo.id}
               size="sm"
             />
-          </div>
-        ) : undefined,
-        emptyState: tokensLoading ? (
-          <div className="flex min-h-0 flex-1 flex-col rounded-[6px] bg-muted/80 p-3" role="status" aria-live="polite" aria-busy="true">
-            <div className="relative flex-1 overflow-hidden rounded-md bg-black/90">
-              <div className="skeleton absolute inset-0 opacity-15" />
-              <div className="absolute inset-0 flex items-center justify-center">
-                <span className="inline-flex items-center gap-2 rounded-full bg-black/55 px-4 py-2 text-sm text-white shadow-lg">
-                  <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  {t('loadingVideo')}
-                </span>
-              </div>
-            </div>
-            <div className="mt-3 flex items-center gap-3">
-              <div className="skeleton h-9 w-9 rounded-full" />
-              <div className="skeleton h-1.5 flex-1 rounded-full" />
-              <div className="skeleton h-4 w-16 rounded" />
-            </div>
           </div>
         ) : undefined,
       }}

@@ -11,6 +11,7 @@ import OverlayMenu from '@/components/OverlayMenu'
 import { SharedHover } from '@/components/ui/SharedHover'
 import motion from '@/components/ui/surface-motion.module.css'
 import { usePresence, useRetainedValue } from '@/hooks/usePresence'
+import { useSmoothLoading } from '@/hooks/useSmoothLoading'
 import { useSubmenuClamp } from '@/hooks/useSubmenuClamp'
 import ProjectActions from '@/components/ProjectActions'
 import ProjectMembersButton from '@/components/ProjectMembersButton'
@@ -28,6 +29,7 @@ import VideoDisplayMenu from '@/components/projects/VideoDisplayMenu'
 import VideoSortMenu from '@/components/projects/VideoSortMenu'
 import VideoFieldsMenu from '@/components/projects/VideoFieldsMenu'
 import ProjectSwitcher from '@/components/projects/ProjectSwitcher'
+import ProjectFolderBreadcrumb from '@/components/projects/ProjectFolderBreadcrumb'
 import { ProjectWorkspaceSkeleton } from '@/components/projects/ProjectWorkspaceSkeleton'
 import { ProjectDocsWorkspace } from '@/components/projects/ProjectDocsWorkspace'
 import { VIDEO_REVIEW_STATUS_OPTIONS, getEffectiveVideoReviewStatus, type VideoReviewStatus } from '@/lib/video-review-status'
@@ -369,6 +371,8 @@ export default function ProjectPage() {
   const [project, setProject] = useState<any>(null)
   useStudioTitle(project?.title)
   const [loading, setLoading] = useState(true)
+  const showSkeleton = useSmoothLoading(loading)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [videoViewMode, setVideoViewMode] = useState<'list' | 'grid'>('grid')
   const [videoDisplay, setVideoDisplay] = useState<VideoDisplayPrefs>(() => loadVideoDisplayPrefs())
   const [videoSort, setVideoSort] = useState<VideoSortPrefs>(() => loadVideoSortPrefs())
@@ -591,11 +595,27 @@ export default function ProjectPage() {
   }, [id])
 
   useEffect(() => {
-    const requestedFolder = searchParams?.get('folder')
-    if (requestedFolder && projectFolders.some((folder) => folder.id === requestedFolder)) {
-      setActiveFolderId(requestedFolder)
+    const requestedFolder = searchParams?.get('folder') || null
+    if (!requestedFolder) {
+      setActiveFolderId(null)
+      return
     }
-  }, [projectFolders, searchParams])
+    if (projectFolders.some((folder) => folder.id === requestedFolder)) {
+      setActiveFolderId(requestedFolder)
+    } else if (!loading) {
+      setActiveFolderId(null)
+    }
+  }, [loading, projectFolders, searchParams])
+
+  const selectFolder = useCallback((nextFolderId: string | null) => {
+    setActiveFolderId(nextFolderId)
+    setFolderDropTargetId(undefined)
+    const nextParams = new URLSearchParams(searchParams?.toString() || '')
+    nextParams.set('workspace', 'videos')
+    if (nextFolderId) nextParams.set('folder', nextFolderId)
+    else nextParams.delete('folder')
+    router.push(`/studio/projects/${id}?${nextParams.toString()}`, { scroll: false })
+  }, [id, router, searchParams])
 
   // 搜索整页那一行跳进来时带 ?asset=：选中它、拉开审阅面板，
   // 动作和窄栏就地选中（railOpenAsset）同一套，只是那枚在同一页里、这枚要换页。
@@ -663,16 +683,24 @@ export default function ProjectPage() {
       const response = await apiFetch(`/api/projects/${id}`)
       if (!response.ok) {
         if (response.status === 404) {
+          setLoadError(null)
           router.push('/studio/projects')
           return
         }
-        throw new Error('Failed to fetch project')
+        setLoadError(
+          response.status === 403
+            ? '当前账号没有权限访问该项目'
+            : `项目加载失败（HTTP ${response.status}），请稍后重试`
+        )
+        return
       }
       const data = await response.json()
+      setLoadError(null)
       setProject(data)
       setProjectFolders(data.folders || [])
     } catch (error) {
       logError('Error fetching project:', error)
+      setLoadError('项目加载失败，请检查网络或服务状态后重试')
     } finally {
       setLoading(false)
     }
@@ -783,6 +811,8 @@ export default function ProjectPage() {
       setActiveWorkspace('videos')
       const params = new URLSearchParams(window.location.search)
       params.set('workspace', 'videos')
+      if (detail.folderId) params.set('folder', detail.folderId)
+      else params.delete('folder')
       router.replace(`/studio/projects/${id}?${params.toString()}`, { scroll: false })
       setActiveFolderId(detail.folderId ?? null)
       setSelectedVideoGroupName(detail.name)
@@ -840,6 +870,46 @@ export default function ProjectPage() {
         : (videoDisplay.flattenFolders ? true : !video.folderId))
     )
   }, [project?.videos, activeFolderId, videoDisplay.flattenFolders])
+
+  const totalProjectVideoCount = useMemo(() => {
+    const videos = (project?.videos as any[] | undefined) || []
+    return new Set(
+      videos
+        .filter((video: any) => !(video.status === 'PROCESSING' && video.sourceUpload?.id))
+        .map((video: any) => video.name)
+    ).size
+  }, [project?.videos])
+
+  const breadcrumbFolders = useMemo(() => {
+    const videos = (project?.videos as any[] | undefined) || []
+    const namesByFolder = new Map<string, Set<string>>()
+    for (const video of videos) {
+      if (!video?.folderId || (video.status === 'PROCESSING' && video.sourceUpload?.id)) continue
+      let names = namesByFolder.get(video.folderId)
+      if (!names) {
+        names = new Set<string>()
+        namesByFolder.set(video.folderId, names)
+      }
+      names.add(video.name)
+    }
+    return projectFolders.map((folder) => ({
+      id: folder.id,
+      name: folder.name,
+      count: namesByFolder.get(folder.id)?.size ?? 0,
+    }))
+  }, [project?.videos, projectFolders])
+
+  const folderCountsById = useMemo(
+    () => new Map(breadcrumbFolders.map((folder) => [folder.id, folder.count])),
+    [breadcrumbFolders]
+  )
+
+  const activeFolder = useMemo(
+    () => activeWorkspace === 'videos' && activeFolderId
+      ? breadcrumbFolders.find((folder) => folder.id === activeFolderId) ?? null
+      : null,
+    [activeFolderId, activeWorkspace, breadcrumbFolders]
+  )
 
   const videoGroupNames = useMemo(
     () => Array.from(new Set(workspaceVideos.map((v: any) => v.name))) as string[],
@@ -1078,7 +1148,7 @@ export default function ProjectPage() {
   }, [mintReviewToken])
 
 
-  if (loading) {
+  if (showSkeleton) {
     // 四枚工作区入口不依赖项目详情，所以骨架期间就该能点；页头那几枚按钮要 project，
     // 只能先占位。骨架的列模板与真页面同源，内容到达时不跳版式。
     return (
@@ -1092,10 +1162,24 @@ export default function ProjectPage() {
 
   if (!project) {
     return (
-      <div className="flex-1 min-h-0 bg-background flex items-center justify-center">
+      <div className="flex-1 min-h-0 bg-background flex items-center justify-center p-4">
         <Card>
-          <CardContent className="py-12 text-center">
-            <p className="text-muted-foreground">{t('projectNotFound')}</p>
+          <CardContent className="py-12 text-center space-y-4">
+            <p className="text-muted-foreground">{loadError || t('projectNotFound')}</p>
+            {loadError && (
+              <div className="flex items-center justify-center gap-2">
+                <Button variant="outline" onClick={() => { setLoading(true); void fetchProject() }}>
+                  <RotateCcw className="mr-2 h-4 w-4" />
+                  {tc('retry')}
+                </Button>
+                <Link href="/studio/projects">
+                  <Button variant="ghost">
+                    <ArrowLeft className="mr-2 h-4 w-4" />
+                    {t('backToProjects')}
+                  </Button>
+                </Link>
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -1439,7 +1523,7 @@ export default function ProjectPage() {
       appAlert(data.error || '放入回收站失败')
       return
     }
-    if (activeFolderId === folderId) setActiveFolderId(null)
+    if (activeFolderId === folderId) selectFolder(null)
     await fetchProject()
   }
 
@@ -1714,7 +1798,26 @@ export default function ProjectPage() {
               {activeTeamName || tu('allProjects')}
             </Link>
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-            <ProjectSwitcher currentProjectId={project.id} currentTitle={project.title} />
+            <ProjectSwitcher
+              currentProjectId={project.id}
+              currentTitle={project.title}
+              onNavigateRoot={activeFolder ? () => selectFolder(null) : undefined}
+              rootDropActive={Boolean(activeFolder && folderDropTargetId === null)}
+              onRootDragEnter={activeFolder ? (event) => { event.preventDefault(); setFolderDropTargetId(null) } : undefined}
+              onRootDragOver={activeFolder ? (event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setFolderDropTargetId(null) } : undefined}
+              onRootDragLeave={activeFolder ? () => setFolderDropTargetId(undefined) : undefined}
+              onRootDrop={activeFolder ? (event) => void moveVideoToFolder(event, null) : undefined}
+            />
+            {activeFolder && (
+              <>
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <ProjectFolderBreadcrumb
+                  activeFolder={activeFolder}
+                  folders={breadcrumbFolders}
+                  onSelectFolder={selectFolder}
+                />
+              </>
+            )}
           </SharedHover>
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
             <TeamExpiryText />
@@ -1769,7 +1872,7 @@ export default function ProjectPage() {
           )}>
             <SharedHover as="nav" radius={6} graceMs={90} className="scrollbar-hidden flex gap-1 overflow-x-auto rounded-[8px] bg-popover p-2 lg:flex-col lg:overflow-y-auto lg:py-4">
               {([
-                { id: 'videos' as const, label: t('videos'), count: videoGroupNames.length, icon: Video },
+                { id: 'videos' as const, label: t('videos'), count: totalProjectVideoCount, icon: Video },
                 { id: 'documents' as const, label: '文档', count: 0, icon: FileText },
                 { id: 'photos' as const, label: t('photoAlbums'), count: photoCounts?.albums || 0, icon: Images },
                 ...(canShare ? [
@@ -1781,16 +1884,28 @@ export default function ProjectPage() {
               ]).map((item) => {
                 const Icon = item.icon
                 const active = activeWorkspace === item.id
+                const rootDropEnabled = item.id === 'videos' && Boolean(activeFolderId)
                 return (
                   <button
                     key={item.id}
                     type="button"
                     data-hover-item=""
                     data-hover-active={active ? 'true' : undefined}
-                    onClick={() => changeWorkspace(item.id)}
+                    onClick={() => {
+                      if (item.id === 'videos' && activeWorkspace === 'videos' && activeFolderId) {
+                        selectFolder(null)
+                      } else {
+                        changeWorkspace(item.id)
+                      }
+                    }}
+                    onDragEnter={rootDropEnabled ? (event) => { event.preventDefault(); setFolderDropTargetId(null) } : undefined}
+                    onDragOver={rootDropEnabled ? (event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setFolderDropTargetId(null) } : undefined}
+                    onDragLeave={rootDropEnabled ? () => setFolderDropTargetId(undefined) : undefined}
+                    onDrop={rootDropEnabled ? (event) => void moveVideoToFolder(event, null) : undefined}
                     aria-current={active ? 'page' : undefined}
                     className={cn(
                       'flex min-w-max items-center gap-2 rounded-md px-3 py-2 text-[14px] transition-colors lg:w-full',
+                      rootDropEnabled && folderDropTargetId === null && 'bg-primary/5 ring-2 ring-primary/35',
                       active
                         // 选中行只靠底色区分，字色走中性前景：全仓那套 `bg-accent text-accent-foreground`
                         // 会把主题强调色画进导航文字里，换主题时这一栏跟着变色。
@@ -1935,19 +2050,6 @@ export default function ProjectPage() {
                 </button>
                 </SharedHover>
               </div>
-              {activeFolderId && (
-                <button
-                  type="button"
-                  className={cn('mb-3 inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-accent', folderDropTargetId === null ? 'border-primary bg-primary/5 ring-2 ring-primary/30' : 'border-border')}
-                  onClick={() => setActiveFolderId(null)}
-                  onDragEnter={(event) => { event.preventDefault(); setFolderDropTargetId(null) }}
-                  onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setFolderDropTargetId(null) }}
-                  onDragLeave={() => setFolderDropTargetId(undefined)}
-                  onDrop={(event) => void moveVideoToFolder(event, null)}
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />项目根目录
-                </button>
-              )}
               {!activeFolderId && !videoDisplay.flattenFolders && projectFolders.length > 0 && (
                 <section className="mb-4">
                   <ProjectGroupHeader
@@ -1964,7 +2066,7 @@ export default function ProjectPage() {
                   {!folderSectionCollapsed && (
                   <div className="grid content-start gap-[16px]" style={{ gridTemplateColumns: VIDEO_GRID_TEMPLATE[videoDisplay.size] }} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move' }} onDrop={(event) => void moveVideoToFolder(event, null)}>
                   {projectFolders.map((folder) => {
-                    const count = new Set(project.videos.filter((video: any) => video.folderId === folder.id).map((video: any) => video.name)).size
+                    const count = folderCountsById.get(folder.id) ?? 0
                     return (
                       <ProjectFolderCard
                         key={folder.id}
@@ -1979,7 +2081,7 @@ export default function ProjectPage() {
                         dropTarget={folderDropTargetId === folder.id}
                         selected={selectedFolderIds.has(folder.id)}
                         onToggleSelected={() => toggleFolderSelected(folder.id)}
-                        onOpen={() => setActiveFolderId(folder.id)}
+                        onOpen={() => selectFolder(folder.id)}
                         onMenuClick={(event) => {
                           event.stopPropagation()
                           folderMenuTriggerRef.current = event.currentTarget

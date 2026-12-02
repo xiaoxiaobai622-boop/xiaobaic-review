@@ -17,7 +17,7 @@ import { logError, logMessage } from '@/lib/logging'
 import { recordTeamAuditEvent } from '@/lib/team-audit'
 import { dispatchDurableTask, recordDurableTask } from '@/lib/durable-tasks'
 import { teamProjectStorageKey } from '@/lib/storage-keys'
-import { hasProgressivePlayback } from '@/lib/video-playback'
+import { hasProgressivePlayback, canPlaySourceQuality } from '@/lib/video-playback'
 import {
   checkWechatText,
   CONTENT_VIOLATION_MESSAGE,
@@ -205,14 +205,9 @@ export async function GET(
         // Kept explicit so the payload contract survives a narrower select later.
         local1080Status: video.local1080Status ?? 'NONE',
         local1080Error: video.local1080Error ?? null,
-        hasSourceQuality: Boolean(
-          sourceQualityEnabled &&
-          video.sourceQualityPath &&
-          !project.watermarkEnabled &&
-          !project.applyPreviewLut
-        ),
+        hasSourceQuality: Boolean(sourceQualityEnabled && canPlaySourceQuality(video)),
         hasProgressivePlayback: hasProgressivePlayback(video),
-        sourceQualityUnavailableReason: sourceQualityEnabled && video.sourceQualityError
+        sourceQualityUnavailableReason: sourceQualityEnabled && !canPlaySourceQuality(video) && video.status === 'READY'
           ? 'source_quality_unsupported'
           : null,
         originalFileSize: video.originalFileSize.toString(),

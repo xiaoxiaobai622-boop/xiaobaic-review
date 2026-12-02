@@ -12,7 +12,7 @@ export function StudioPageSkeleton({
   variant?: StudioPageSkeletonVariant
 }) {
   return (
-    <div className={cn('space-y-5', className)} aria-busy="true">
+    <div className={cn('skeleton-group space-y-5', className)} aria-busy="true">
       <span className="sr-only" role="status" aria-live="polite">{label}</span>
 
       <div className="flex items-center justify-between gap-3">

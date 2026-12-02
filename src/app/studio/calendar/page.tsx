@@ -9,6 +9,7 @@ import { apiFetch } from '@/lib/api-client'
 import Link from 'next/link'
 import { copyTextToClipboard } from '@/lib/clipboard'
 import { useSlidingIndicator } from '@/hooks/useSlidingIndicator'
+import { useSmoothLoading } from '@/hooks/useSmoothLoading'
 import { SharedHover } from '@/components/ui/SharedHover'
 
 interface CalendarProject {
@@ -71,6 +72,7 @@ export default function CalendarPage() {
   const locale = useLocale()
   const [projects, setProjects] = useState<CalendarProject[]>([])
   const [loading, setLoading] = useState(true)
+  const showSkeleton = useSmoothLoading(loading)
   const [viewMode, setViewMode] = useState<ViewMode>('calendar')
   const { containerRef: viewSwitchRef, rect: viewSwitchRect } = useSlidingIndicator(viewMode === 'calendar' ? 0 : 1)
   const [calendarScale, setCalendarScale] = useState<CalendarScale>('month')
@@ -551,7 +553,7 @@ export default function CalendarPage() {
   // ── Render ──
   const weekdayLabels = [t('sun'), t('mon'), t('tue'), t('wed'), t('thu'), t('fri'), t('sat')]
 
-  if (loading) {
+  if (showSkeleton) {
     return (
       <div className="flex-1 min-h-0 bg-background" aria-busy="true">
         <span className="sr-only" role="status">{tc('loading')}</span>
@@ -566,7 +568,7 @@ export default function CalendarPage() {
             </div>
             <div className="skeleton h-9 w-36 rounded-md" />
           </div>
-          <div className="rounded-xl border border-border bg-card p-4 space-y-4">
+          <div className="skeleton-group rounded-xl border border-border bg-card p-4 space-y-4">
             <div className="flex items-center justify-between gap-3">
               <div className="skeleton h-7 w-36 rounded-md" />
               <div className="flex items-center gap-2">

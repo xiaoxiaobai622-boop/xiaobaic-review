@@ -102,6 +102,8 @@ export interface ReviewWorkspaceProps {
   followLatestVersion?: boolean
   usePreviewForApprovedPlayback?: boolean
   timestampDisplayMode?: 'TIMECODE' | 'AUTO'
+  /** 流令牌仍在首次水合期间，先保留双栏骨架占位而不是闪出「暂无视频」。 */
+  videosLoading?: boolean
 }
 
 function latestByName(videos: any[], name: string) {
@@ -124,6 +126,7 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
     initialSeekTime, initialVideoIndex, followLatestVersion = true, focusCommentId = null, restrictCommentsToLatestVersion = false, smtpConfigured = false, hidePlayerDownload = false,
     usePreviewForApprovedPlayback = false, timestampDisplayMode,
     showSupportMenu = false,
+    videosLoading = false,
   } = props
   const tu = useTranslations('videoUi')
   const tv = useTranslations('videos')
@@ -196,7 +199,10 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
   const activeIndex = playableNames.indexOf(activeVideoName)
   const previousVideoName = activeIndex > 0 ? playableNames[activeIndex - 1] : null
   const nextVideoName = activeIndex >= 0 && activeIndex < playableNames.length - 1 ? playableNames[activeIndex + 1] : null
-  const selectedVideo = pinnedVideo ?? latestByName(videos, activeVideoName)
+  const fallbackRawVideo = activeVideoName && videosByName[activeVideoName]?.length
+    ? videosByName[activeVideoName][0]
+    : undefined
+  const selectedVideo = pinnedVideo ?? latestByName(videos, activeVideoName) ?? fallbackRawVideo
   const showCommentPanel = commentPanelAvailable && !hideComments
   const commentPanelPresence = usePresence(showCommentPanel, 200)
   const canCompare = capabilities.canCompareVersions && videos.length > 1
@@ -291,7 +297,7 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
       />
 
       <div className="flex min-h-0 flex-1 flex-col gap-2 p-2 sm:flex-row sm:gap-4 sm:py-0 sm:pr-0 sm:pl-4">
-        {videos.length === 0 ? (
+        {videos.length === 0 && !videosLoading ? (
           slots?.emptyState ?? (
             <div className="flex-1 flex items-center justify-center p-4">
               <Card className="bg-card">
@@ -304,48 +310,60 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
         ) : (
           <>
             <div data-review-player-column data-tutorial="video-player" data-video-menu-open={videoMenuOpen ? 'true' : undefined} className={`flex min-w-0 flex-col rounded-[8px] bg-[hsl(var(--review-gutter))] sm:h-full sm:min-h-0 sm:flex-1 sm:px-[2px] sm:pt-[10px] sm:pb-[10px] ${videoMenuOpen ? 'lg:pl-[275px]' : ''} ${showCommentPanel ? 'sm:flex-[2] 2xl:flex-[2.5]' : ''}`}>
-              <VideoPlayer
-                videos={stableVideos}
-                projectId={project.id}
-                projectStatus={project.status as any}
-                defaultQuality={defaultQuality}
-                projectTitle={project.title}
-                projectDescription={isGuest ? undefined : project.description ?? undefined}
-                clientName={clientName}
-                isPasswordProtected={isPasswordProtected}
-                watermarkEnabled={project.watermarkEnabled}
-                activeVideoName={activeVideoName}
-                initialSeekTime={initialSeekTime}
-                initialVideoIndex={playerVideoIndex}
-                followLatestVersion={false}
-                isAdmin={capabilities.canSeeInternalComments}
-                isGuest={isGuest}
-                allowAssetDownload={Boolean(project.allowAssetDownload)}
-                clientCanApprove={project.clientCanApprove}
-                shareToken={shareToken}
-                onStreamAuthExpired={actions.onStreamAuthExpired}
-                hideDownloadButton={hidePlayerDownload || !capabilities.canDownloadOriginal}
-                onDownloadToken={actions.onDownloadToken}
-                onApprove={capabilities.canApprove ? actions.onApprove : undefined}
-                authenticatedEmail={identity?.email ?? null}
-                authenticatedName={identity?.name ?? null}
-                onVideoStateChange={handleVideoStateChange}
-                hideApprovalAction={capabilities.canManageApproval || !capabilities.canApprove}
-                allowComparison={capabilities.canCompareVersions}
-                onPreviousVideo={previousVideoName ? () => actions.onVideoSelect(previousVideoName) : undefined}
-                onNextVideo={nextVideoName ? () => actions.onVideoSelect(nextVideoName) : undefined}
-                hasPreviousVideo={Boolean(previousVideoName)}
-                hasNextVideo={Boolean(nextVideoName)}
-                comments={showCommentPanel ? comments : []}
-                timestampDisplayMode={timestampDisplayMode}
-                onCommentFocus={actions.onCommentFocus}
-                usePreviewForApprovedPlayback={usePreviewForApprovedPlayback}
-                fillContainer={true}
-                playerSurfaceClassName="bg-[hsl(var(--review-player-bg))]"
-                playerSurfaceColor="hsl(var(--review-player-bg))"
-                controlsSurfaceClassName="bg-[hsl(var(--review-controls-bg))]"
-                projectInfoClassName="mt-2 lg:order-3 xl:mt-0"
-              />
+              {videos.length === 0 ? (
+                <div className="skeleton-group flex min-h-0 flex-1 flex-col p-2" role="status" aria-live="polite" aria-busy="true">
+                  <span className="sr-only">{tv('loadingVideo')}</span>
+                  <div className="skeleton min-h-[200px] flex-1 rounded-[6px]" />
+                  <div className="mt-3 flex items-center gap-3">
+                    <div className="skeleton h-8 w-8 rounded-full" />
+                    <div className="skeleton h-1.5 flex-1 rounded-full" />
+                    <div className="skeleton h-4 w-16 rounded" />
+                  </div>
+                </div>
+              ) : (
+                <VideoPlayer
+                  videos={stableVideos}
+                  projectId={project.id}
+                  projectStatus={project.status as any}
+                  defaultQuality={defaultQuality}
+                  projectTitle={project.title}
+                  projectDescription={isGuest ? undefined : project.description ?? undefined}
+                  clientName={clientName}
+                  isPasswordProtected={isPasswordProtected}
+                  watermarkEnabled={project.watermarkEnabled}
+                  activeVideoName={activeVideoName}
+                  initialSeekTime={initialSeekTime}
+                  initialVideoIndex={playerVideoIndex}
+                  followLatestVersion={false}
+                  isAdmin={capabilities.canSeeInternalComments}
+                  isGuest={isGuest}
+                  allowAssetDownload={Boolean(project.allowAssetDownload)}
+                  clientCanApprove={project.clientCanApprove}
+                  shareToken={shareToken}
+                  onStreamAuthExpired={actions.onStreamAuthExpired}
+                  hideDownloadButton={hidePlayerDownload || !capabilities.canDownloadOriginal}
+                  onDownloadToken={actions.onDownloadToken}
+                  onApprove={capabilities.canApprove ? actions.onApprove : undefined}
+                  authenticatedEmail={identity?.email ?? null}
+                  authenticatedName={identity?.name ?? null}
+                  onVideoStateChange={handleVideoStateChange}
+                  hideApprovalAction={capabilities.canManageApproval || !capabilities.canApprove}
+                  allowComparison={capabilities.canCompareVersions}
+                  onPreviousVideo={previousVideoName ? () => actions.onVideoSelect(previousVideoName) : undefined}
+                  onNextVideo={nextVideoName ? () => actions.onVideoSelect(nextVideoName) : undefined}
+                  hasPreviousVideo={Boolean(previousVideoName)}
+                  hasNextVideo={Boolean(nextVideoName)}
+                  comments={showCommentPanel ? comments : []}
+                  timestampDisplayMode={timestampDisplayMode}
+                  onCommentFocus={actions.onCommentFocus}
+                  usePreviewForApprovedPlayback={usePreviewForApprovedPlayback}
+                  fillContainer={true}
+                  playerSurfaceClassName="bg-[hsl(var(--review-player-bg))]"
+                  playerSurfaceColor="hsl(var(--review-player-bg))"
+                  controlsSurfaceClassName="bg-[hsl(var(--review-controls-bg))]"
+                  projectInfoClassName="mt-2 lg:order-3 xl:mt-0"
+                />
+              )}
               <div id="review-comment-composer" className="pt-[2px] lg:mx-auto lg:mt-auto lg:w-[var(--review-video-width,100%)]" />
             </div>
 

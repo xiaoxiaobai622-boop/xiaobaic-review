@@ -15,7 +15,7 @@ import { resolveShareMetadata, isShareLinkActive, incrementShareLinkView, scopeV
 import { SHARE_ERROR_CODES } from '@/lib/share-error-codes'
 import { logShareDenial, requestEndpoint } from '@/lib/share-auth'
 import { isShareSessionRevoked } from '@/lib/session-invalidation'
-import { hasProgressivePlayback } from '@/lib/video-playback'
+import { hasProgressivePlayback, canPlaySourceQuality } from '@/lib/video-playback'
 export const runtime = 'nodejs'
 
 
@@ -242,13 +242,10 @@ export async function GET(
       status: video.status,
       hasSourceQuality: Boolean(
         sourceQualityEnabled &&
-        video.sourceQualityPath &&
-        linkPermissions(policy).includes('download') &&
-        !project.watermarkEnabled &&
-        !project.applyPreviewLut &&
-        (isAdmin || (video.approved && projectMeta.authMode !== 'NONE' && !isGuest))
+        canPlaySourceQuality(video as any) &&
+        (isAdmin || (linkPermissions(policy).includes('download') && video.approved && !isGuest))
       ),
-      sourceQualityUnavailableReason: !sourceQualityEnabled || !video.sourceQualityError
+      sourceQualityUnavailableReason: !sourceQualityEnabled || canPlaySourceQuality(video as any) || video.status !== 'READY'
         ? null
         : 'source_quality_unsupported',
       approved: video.approved,

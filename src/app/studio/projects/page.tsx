@@ -24,6 +24,7 @@ import TeamAvatarStack from '@/components/projects/TeamAvatarStack'
 import TeamInviteButton from '@/components/projects/TeamInviteButton'
 import { SharedHover } from '@/components/ui/SharedHover'
 import { usePresence } from '@/hooks/usePresence'
+import { useSmoothLoading } from '@/hooks/useSmoothLoading'
 import { apiFetch, apiPatch, apiPost, apiDelete } from '@/lib/api-client'
 import { logError } from '@/lib/logging'
 import { useTranslations } from 'next-intl'
@@ -105,6 +106,7 @@ export default function AdminPage() {
 
   const [projects, setProjects] = useState<ProjectListItem[] | null>(null)
   const [loading, setLoading] = useState(true)
+  const showSkeleton = useSmoothLoading(loading)
   const [loadError, setLoadError] = useState('')
   const [filters, setFilters] = useState<ProjectsFilterState>(() =>
     loadInitialFilters(new URLSearchParams(typeof window !== 'undefined' ? window.location.search : ''))
@@ -629,7 +631,7 @@ export default function AdminPage() {
     return () => { cancelled = true; window.clearInterval(timer) }
   }, [activeTeam?.team.id])
 
-  if (loading) {
+  if (showSkeleton) {
     const skeletonGridClass = cardSize === 'compact'
       ? 'grid gap-x-[16px] gap-y-[20px] [grid-template-columns:repeat(auto-fill,minmax(236px,1fr))]'
       : 'grid gap-x-[20px] gap-y-[24px] [grid-template-columns:repeat(auto-fill,minmax(300px,1fr))]'
@@ -662,7 +664,7 @@ export default function AdminPage() {
                 <div className="skeleton ml-auto h-8 w-56 rounded-[8px]" />
               </div>
 
-              <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <div className="skeleton-group mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
                 {[0, 1, 2, 3].map((key) => (
                   <div key={key} className="flex items-center gap-3 rounded-lg border border-border/50 bg-card p-4 shadow-elevation-md">
                     <div className="skeleton h-9 w-9 flex-shrink-0 rounded-[10px]" />
@@ -696,7 +698,7 @@ export default function AdminPage() {
                   </div>
                 </>
               ) : (
-                <div className="space-y-2.5 rounded-xl border border-border bg-card p-3">
+                <div className="skeleton-group space-y-2.5 rounded-xl border border-border bg-card p-3">
                   {[0, 1, 2, 3, 4, 5].map((key) => (
                     <div key={key} className="skeleton h-10 w-full rounded-md" />
                   ))}

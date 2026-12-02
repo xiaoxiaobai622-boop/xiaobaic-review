@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { StudioPageSkeleton } from '@/components/StudioPageSkeleton'
 import { apiFetch } from '@/lib/api-client'
 import { useSearchParams } from 'next/navigation'
+import { useSmoothLoading } from '@/hooks/useSmoothLoading'
 
 type Data = { quota: { maxStorageGB: number }; usage: { usedBytes: string; recycleBinBytes: string; bySource: { videos: string; assets: string; uploads: string; photos: string }; projects: number; members: number }; projects: Array<{ id: string; title: string; sizeBytes: string; updatedAt: string }> }
 const formatBytes = (value: string | number) => { const bytes = Number(value); if (!bytes) return '0 B'; const units = ['B', 'KB', 'MB', 'GB', 'TB']; const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1); const amount = bytes / 1024 ** i; return `${amount >= 10 || i === 0 ? amount.toFixed(0) : amount.toFixed(2)} ${units[i]}` }
@@ -16,9 +17,10 @@ export default function TeamStoragePage() {
   const tab = searchParams?.get('tab') || 'report'
   const [data, setData] = useState<Data | null>(null)
   const [loading, setLoading] = useState(true)
+  const showSkeleton = useSmoothLoading(loading)
   const [error, setError] = useState('')
   const load = async () => {
-    setLoading(true)
+    if (!data) setLoading(true)
     setError('')
     try {
       const center = await apiFetch('/api/team-center', { cache: 'no-store' })
@@ -34,7 +36,7 @@ export default function TeamStoragePage() {
     } finally { setLoading(false) }
   }
   useEffect(() => { void load() }, [])
-  if (loading) return <StudioPageSkeleton label="正在加载容量管理..." variant="storage" />
+  if (showSkeleton && !data) return <StudioPageSkeleton label="正在加载容量管理..." variant="storage" />
   if (error && !data) return <Card><CardContent className="py-16 text-center" role="alert"><p className="text-sm font-medium text-destructive">{error}</p><p className="mt-1 text-sm text-muted-foreground">容量数据仍在服务器上，恢复连接后重试即可。</p><Button variant="outline" className="mt-4" onClick={() => void load()}>重试</Button></CardContent></Card>
   if (!data) return <Card><CardContent className="py-16 text-center text-sm text-muted-foreground">暂无团队容量数据。</CardContent></Card>
   const bin = Number(data.usage.recycleBinBytes); const used = Number(data.usage.usedBytes) + bin; const total = data.quota.maxStorageGB * 1024 ** 3; const percent = total ? Math.min(100, used / total * 100) : 0

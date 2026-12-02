@@ -3,7 +3,7 @@ import { prisma } from '@/lib/db'
 import { requirePlatformAdmin } from '@/lib/auth'
 import { encrypt, decrypt } from '@/lib/encryption'
 import { rateLimit } from '@/lib/rate-limit'
-import { isSmtpConfigured, invalidateSourceQualitySettingsCache } from '@/lib/settings'
+import { isSmtpConfigured, invalidateSourceQualitySettingsCache, isSourceQualityPlaybackEnabled } from '@/lib/settings'
 import { logPlatformAudit } from '@/lib/platform-audit'
 import { isValidAccentColor } from '@/lib/accent'
 import { flushPendingAdminNotifications } from '@/lib/notifications'
@@ -119,6 +119,7 @@ export async function GET(request: NextRequest) {
     // SECURITY: Never send SMTP password in cleartext — return masked placeholder
     const maskedSettings = {
       ...settings,
+      enableSourceQualityPlayback: await isSourceQualityPlaybackEnabled(),
       smtpPassword: settings.smtpPassword ? '••••••••' : null,
     }
 
@@ -468,11 +469,7 @@ export async function PATCH(request: NextRequest) {
 
     let previousSourceQuality: boolean | null = null
     if (enableSourceQualityPlayback !== undefined) {
-      const current = await prisma.settings.findUnique({
-        where: { id: 'default' },
-        select: { enableSourceQualityPlayback: true },
-      })
-      previousSourceQuality = current?.enableSourceQualityPlayback ?? false
+      previousSourceQuality = await isSourceQualityPlaybackEnabled()
     }
 
     const settings = await prisma.settings.upsert({
@@ -512,7 +509,7 @@ export async function PATCH(request: NextRequest) {
     invalidateSourceQualitySettingsCache()
     invalidateEmailSettingsCache()
 
-    if (enableSourceQualityPlayback !== undefined) {
+    if (enableSourceQualityPlayback !== undefined && previousSourceQuality !== null && settings.enableSourceQualityPlayback !== previousSourceQuality) {
       await logPlatformAudit({
         request,
         actorId: authResult.id,
@@ -541,6 +538,7 @@ export async function PATCH(request: NextRequest) {
     // SECURITY: Never send SMTP password in cleartext — return masked placeholder
     const maskedSettings = {
       ...settings,
+      enableSourceQualityPlayback: await isSourceQualityPlaybackEnabled(),
       smtpPassword: settings.smtpPassword ? '••••••••' : null,
     }
 

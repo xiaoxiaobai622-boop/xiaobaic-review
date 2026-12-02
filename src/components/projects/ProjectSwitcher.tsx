@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import { ChevronDown, Loader2, Search } from 'lucide-react'
 import { useTranslations } from 'next-intl'
@@ -17,9 +17,24 @@ interface SwitchProject {
 interface ProjectSwitcherProps {
   currentProjectId: string
   currentTitle: string
+  onNavigateRoot?: () => void
+  rootDropActive?: boolean
+  onRootDragEnter?: (event: DragEvent) => void
+  onRootDragOver?: (event: DragEvent) => void
+  onRootDragLeave?: (event: DragEvent) => void
+  onRootDrop?: (event: DragEvent) => void
 }
 
-export default function ProjectSwitcher({ currentProjectId, currentTitle }: ProjectSwitcherProps) {
+export default function ProjectSwitcher({
+  currentProjectId,
+  currentTitle,
+  onNavigateRoot,
+  rootDropActive = false,
+  onRootDragEnter,
+  onRootDragOver,
+  onRootDragLeave,
+  onRootDrop,
+}: ProjectSwitcherProps) {
   const t = useTranslations('videoUi')
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -83,20 +98,53 @@ export default function ProjectSwitcher({ currentProjectId, currentTitle }: Proj
   }
 
   return (
-    <div className="relative min-w-0">
-      <button
-        ref={triggerRef}
-        type="button"
-        data-hover-item=""
-        onClick={() => setOpen((current) => !current)}
-        className="flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-sm font-semibold text-foreground outline-none hover:bg-foreground/[0.06] [&[data-hover-item]]:hover:bg-transparent focus-visible:ring-2 focus-visible:ring-ring"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title={t('switchProject')}
-      >
-        <span className="max-w-[14rem] truncate">{currentTitle}</span>
-        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-      </button>
+    <div className="relative flex min-w-0 items-center">
+      {onNavigateRoot ? (
+        <>
+          <button
+            type="button"
+            data-hover-item=""
+            onClick={onNavigateRoot}
+            onDragEnter={onRootDragEnter}
+            onDragOver={onRootDragOver}
+            onDragLeave={onRootDragLeave}
+            onDrop={onRootDrop}
+            title={t('rootFolder')}
+            className={`max-w-[12rem] truncate rounded px-1 py-0.5 text-sm font-medium outline-none transition-colors hover:text-foreground [&[data-hover-item]]:hover:bg-transparent focus-visible:ring-2 focus-visible:ring-ring ${
+              rootDropActive ? 'bg-primary/10 text-foreground ring-2 ring-primary/35' : 'text-muted-foreground'
+            }`}
+          >
+            {currentTitle}
+          </button>
+          <button
+            ref={triggerRef}
+            type="button"
+            data-hover-item=""
+            onClick={() => setOpen((current) => !current)}
+            className="inline-flex h-6 w-5 shrink-0 items-center justify-center rounded text-muted-foreground outline-none transition-colors hover:text-foreground [&[data-hover-item]]:hover:bg-transparent focus-visible:ring-2 focus-visible:ring-ring"
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            aria-label={t('switchProject')}
+            title={t('switchProject')}
+          >
+            <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+          </button>
+        </>
+      ) : (
+        <button
+          ref={triggerRef}
+          type="button"
+          data-hover-item=""
+          onClick={() => setOpen((current) => !current)}
+          className="flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-sm font-semibold text-foreground outline-none hover:bg-foreground/[0.06] [&[data-hover-item]]:hover:bg-transparent focus-visible:ring-2 focus-visible:ring-ring"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          title={t('switchProject')}
+        >
+          <span className="max-w-[14rem] truncate">{currentTitle}</span>
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        </button>
+      )}
 
       <ReviewPopup
         id="project-switcher"

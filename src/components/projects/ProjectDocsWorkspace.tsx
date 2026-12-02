@@ -32,6 +32,13 @@ function formatTime(ms: number) {
   }).format(new Date(ms))
 }
 
+function formatDocsError(err: unknown, fallback: string) {
+  if (err instanceof TypeError || (err instanceof Error && /failed to fetch/i.test(err.message))) {
+    return '无法连接文档服务，请刷新页面或检查网络后重试'
+  }
+  return err instanceof Error ? err.message : fallback
+}
+
 async function fetchDocsToken(projectId: string, purpose: 'api' | 'editor', docId?: string) {
   const params = new URLSearchParams({ projectId, purpose })
   if (docId) params.set('docId', docId)
@@ -61,7 +68,7 @@ export function ProjectDocsWorkspace({ projectId, resetKey }: { projectId: strin
       setDocs(Array.isArray(data.docs) ? data.docs : [])
       setError('')
     } catch (err) {
-      setError(err instanceof Error ? err.message : '读取文档列表失败')
+      setError(formatDocsError(err, '读取文档列表失败'))
     } finally {
       setLoading(false)
     }
@@ -81,7 +88,7 @@ export function ProjectDocsWorkspace({ projectId, resetKey }: { projectId: strin
       const token = await fetchDocsToken(projectId, 'editor', doc.id)
       setEditing({ doc, token })
     } catch (err) {
-      setError(err instanceof Error ? err.message : '打开文档失败')
+      setError(formatDocsError(err, '打开文档失败'))
     }
   }
 
@@ -90,7 +97,7 @@ export function ProjectDocsWorkspace({ projectId, resetKey }: { projectId: strin
       const token = await fetchDocsToken(projectId, 'editor', doc.id)
       window.location.href = `${DOCS_API}/files/${doc.id}.${doc.ext}?download=1&token=${encodeURIComponent(token)}`
     } catch (err) {
-      setError(err instanceof Error ? err.message : '下载失败')
+      setError(formatDocsError(err, '下载失败'))
     }
   }
 
@@ -109,7 +116,7 @@ export function ProjectDocsWorkspace({ projectId, resetKey }: { projectId: strin
       await load()
       await openDoc(data.doc)
     } catch (err) {
-      setError(err instanceof Error ? err.message : '创建失败')
+      setError(formatDocsError(err, '创建失败'))
     } finally {
       setBusy(null)
     }
@@ -132,7 +139,7 @@ export function ProjectDocsWorkspace({ projectId, resetKey }: { projectId: strin
       await load()
       await openDoc(data.doc)
     } catch (err) {
-      setError(err instanceof Error ? err.message : '上传失败')
+      setError(formatDocsError(err, '上传失败'))
     } finally {
       setBusy(null)
     }
@@ -149,7 +156,7 @@ export function ProjectDocsWorkspace({ projectId, resetKey }: { projectId: strin
       if (!response.ok) throw new Error('删除失败')
       await load()
     } catch (err) {
-      setError(err instanceof Error ? err.message : '删除失败')
+      setError(formatDocsError(err, '删除失败'))
     }
   }
 
@@ -211,8 +218,18 @@ export function ProjectDocsWorkspace({ projectId, resetKey }: { projectId: strin
       </div>
 
       {error ? (
-        <div className="mb-3 rounded-md border border-destructive/20 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
-          {error}
+        <div className="mb-3 flex items-center justify-between gap-3 rounded-md border border-destructive/20 bg-destructive/10 px-3 py-2 text-[13px] text-destructive">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true)
+              void load()
+            }}
+            className="shrink-0 rounded px-2 py-0.5 text-xs font-medium hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            重试
+          </button>
         </div>
       ) : null}
 

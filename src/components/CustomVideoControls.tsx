@@ -821,19 +821,19 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
                   <button
                     type="button"
                     role="menuitemradio"
-                    aria-checked={currentQuality === '720p'}
+                    aria-checked={!isSourceQuality && currentQuality === '720p'}
                     data-hover-item=""
                     onClick={() => chooseQuality('720p')}
                     className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent focus-visible:bg-muted focus-visible:outline-none"
                   >
                     <span>{t('quality720')}</span>
-                    {currentQuality === '720p' && <Check aria-hidden="true" className="h-3.5 w-3.5 text-primary" />}
+                    {!isSourceQuality && currentQuality === '720p' && <Check aria-hidden="true" className="h-3.5 w-3.5 text-primary" />}
                   </button>
 
                   <button
                     type="button"
                     role="menuitemradio"
-                    aria-checked={currentQuality === '1080p'}
+                    aria-checked={!isSourceQuality && currentQuality === '1080p'}
                     disabled={disabled1080}
                     aria-disabled={disabled1080}
                     data-hover-item={disabled1080 ? undefined : ''}
@@ -843,7 +843,7 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
                     <span>{topQualityLabel}</span>
                     {disabled1080 ? (
                       <span className="text-[11px] text-muted-foreground">{state1080Label}</span>
-                    ) : currentQuality === '1080p' ? (
+                    ) : !isSourceQuality && currentQuality === '1080p' ? (
                       <Check aria-hidden="true" className="h-3.5 w-3.5 text-primary" />
                     ) : null}
                   </button>

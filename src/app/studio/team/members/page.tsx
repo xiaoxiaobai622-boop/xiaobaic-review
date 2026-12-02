@@ -16,6 +16,7 @@ import { maskPhoneDisplay } from '@/lib/phone-display'
 import { canProject, canTeam, type ProjectAction, type TeamAction } from '@/lib/project-policy'
 import { useActionFeedback, ActionFeedback } from '@/components/ActionFeedback'
 import { useSlidingIndicator } from '@/hooks/useSlidingIndicator'
+import { useSmoothLoading } from '@/hooks/useSmoothLoading'
 import { SharedHover } from '@/components/ui/SharedHover'
 
 type Role = 'OWNER' | 'ADMIN' | 'MEMBER'
@@ -166,6 +167,7 @@ export default function TeamMembersPage() {
   const [roleFilter, setRoleFilter] = useState<'ALL' | Role>('ALL')
   const [scopeFilter, setScopeFilter] = useState<'ALL' | 'ALL_PROJECTS' | 'ASSIGNED_ONLY'>('ALL')
   const [loading, setLoading] = useState(true)
+  const showSkeleton = useSmoothLoading(loading)
   // error 只承载页面级加载失败（顶部）；各动作的成功/错误就近放在所属卡片。
   const [error, setError] = useState('')
   const [inviteLink, setInviteLink] = useState('')
@@ -420,7 +422,7 @@ export default function TeamMembersPage() {
     }
   }
 
-  if (loading) return <StudioPageSkeleton label="正在加载成员管理..." variant={tab === 'org' ? 'form' : 'members'} />
+  if (showSkeleton) return <StudioPageSkeleton label="正在加载成员管理..." variant={tab === 'org' ? 'form' : 'members'} />
   if (!teamId) return <Card><CardContent className="py-16 text-center text-sm text-muted-foreground">请先加入一个团队。</CardContent></Card>
 
   return <div className="space-y-5">

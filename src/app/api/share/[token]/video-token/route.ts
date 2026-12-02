@@ -10,6 +10,7 @@ import { SHARE_ERROR_CODES } from '@/lib/share-error-codes'
 import { logShareDenial, requestEndpoint } from '@/lib/share-auth'
 import { isSourceQualityPlaybackEnabled } from '@/lib/settings'
 import { trackSourceQualityEvent } from '@/lib/source-quality-analytics'
+import { canPlaySourceQuality } from '@/lib/video-playback'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -72,10 +73,15 @@ export async function GET(
       id: true,
       projectId: true,
       approved: true,
+      status: true,
       thumbnailPath: true,
       name: true,
       folderId: true,
+      originalStoragePath: true,
+      originalFileName: true,
+      codec: true,
       sourceQualityPath: true,
+      sourceQualityError: true,
       project: { select: { watermarkEnabled: true, applyPreviewLut: true } },
     },
   })
@@ -94,7 +100,7 @@ export async function GET(
   }
 
   if (quality === 'source') {
-    if (!accessCheck.isAdmin && (accessCheck.isGuest || project.authMode === 'NONE' || !video.approved)) {
+    if (!accessCheck.isAdmin && (accessCheck.isGuest || !video.approved)) {
       logShareDenial({ shareToken: shareContext.shareId, endpoint: requestEndpoint(request), reason: SHARE_ERROR_CODES.PERMISSION_DENIED })
       return NextResponse.json(
         { error: shareMessages?.sourceQualityUnavailable || 'Source quality unavailable', code: SHARE_ERROR_CODES.PERMISSION_DENIED },
@@ -102,14 +108,7 @@ export async function GET(
       )
     }
     const enabled = await isSourceQualityPlaybackEnabled()
-    if (!enabled || !video.sourceQualityPath) {
-      return NextResponse.json(
-        { error: shareMessages?.sourceQualityUnavailable || 'Source quality unavailable', code: SHARE_ERROR_CODES.PERMISSION_DENIED },
-        { status: 403 },
-      )
-    }
-    if (video.project.watermarkEnabled || video.project.applyPreviewLut) {
-      logShareDenial({ shareToken: shareContext.shareId, endpoint: requestEndpoint(request), reason: SHARE_ERROR_CODES.PERMISSION_DENIED })
+    if (!enabled || !canPlaySourceQuality(video)) {
       return NextResponse.json(
         { error: shareMessages?.sourceQualityUnavailable || 'Source quality unavailable', code: SHARE_ERROR_CODES.PERMISSION_DENIED },
         { status: 403 },

@@ -2351,7 +2351,7 @@ export default function VideoPlayer({
                 >
                   <CustomVideoControls
                     videoRef={videoRef as React.RefObject<HTMLVideoElement>}
-                    previewVideoUrl={isUsingHls ? null : activeVideoUrl}
+                    previewVideoUrl={isUsingHls || sourceQualityActive ? null : activeVideoUrl}
                     videoDuration={videoDuration}
                     currentTime={currentTimeState}
                     isPlaying={isPlaying}

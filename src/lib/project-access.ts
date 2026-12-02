@@ -280,7 +280,12 @@ export async function findAccessibleVideo(
 ): Promise<{
   id: string
   projectId: string
+  status: string
+  originalStoragePath: string
+  originalFileName: string
+  codec: string | null
   sourceQualityPath: string | null
+  sourceQualityError: string | null
   project: { watermarkEnabled: boolean; applyPreviewLut: boolean }
 } | null> {
   const video = await db.video.findFirst({
@@ -292,7 +297,12 @@ export async function findAccessibleVideo(
     select: {
       id: true,
       projectId: true,
+      status: true,
+      originalStoragePath: true,
+      originalFileName: true,
+      codec: true,
       sourceQualityPath: true,
+      sourceQualityError: true,
       project: { select: { teamId: true, groupId: true, watermarkEnabled: true, applyPreviewLut: true } },
     },
   })
@@ -603,6 +613,7 @@ export async function fetchProjectWithVideos(
     reviewStatus: true,
     thumbnailPath: true,
     hlsPath: true,
+    originalStoragePath: true,
     sourceQualityPath: true,
     sourceQualityError: true,
     preview2160Path: true,

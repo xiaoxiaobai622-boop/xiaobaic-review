@@ -6,6 +6,7 @@ const DANGEROUS_PROTOCOL = /^(javascript|data|vbscript):/i
 const PUBLIC_MEDIA_ORIGIN = 'https://vidx.cn'
 // 首页演示视频这类静态媒体直接走对象存储 CDN；域名写死一份，免得本地 .env 没配就播不出来。
 const PUBLIC_MEDIA_CDN_ORIGIN = 'https://media.vidx.cn'
+const PUBLIC_DOCS_ORIGIN = 'https://office.vidx.cn'
 
 export async function proxy(request: NextRequest) {
   const url = request.nextUrl
@@ -72,9 +73,6 @@ export async function proxy(request: NextRequest) {
   const wechatSdkOrigin = isWechatHandoffPath ? ' https://res.wx.qq.com' : ''
   // 开放标签由微信以 *.qq.com / webcompt: 组件渲染；frame-src 不放行时标签静默不渲染。
   const wechatOpenTagFrameSrc = isWechatHandoffPath ? ' https://*.qq.com webcompt:' : ''
-  // 项目工作区的「文档」页要嵌 office.vidx.cn 的编辑器并调用其文档 API。
-  const isDocsEmbedPage = /^\/studio\/projects\/[^/]+$/.test(url.pathname)
-  const docsEmbedSrc = isDocsEmbedPage ? ' https://office.vidx.cn' : ''
 
   const connectSrc = Array.from(new Set([
     "'self'",
@@ -85,7 +83,7 @@ export async function proxy(request: NextRequest) {
     mediaCdnOrigin,
     s3Origin,
     s3BucketOrigin,
-    docsEmbedSrc.trim(),
+    PUBLIC_DOCS_ORIGIN,
   ].filter(Boolean))).join(' ')
 
   // Next/Turbopack's React development diagnostics use eval() for source
@@ -122,7 +120,7 @@ export async function proxy(request: NextRequest) {
     "base-uri 'self'",
     "form-action 'self'",
     "frame-ancestors 'none'",
-    `frame-src 'self'${wechatOpenTagFrameSrc}${docsEmbedSrc}`,
+    `frame-src 'self'${wechatOpenTagFrameSrc} ${PUBLIC_DOCS_ORIGIN}`,
   ]
 
   if (isHttpsEnabled) {

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { StudioPageSkeleton } from '@/components/StudioPageSkeleton'
 import { apiFetch } from '@/lib/api-client'
+import { useSmoothLoading } from '@/hooks/useSmoothLoading'
 
 type AuditActor = { id: string; name: string | null; email: string | null }
 type AuditEvent = {
@@ -49,10 +50,12 @@ export default function TeamAuditPage() {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [loading, setLoading] = useState(true)
+  const [loadedOnce, setLoadedOnce] = useState(false)
+  const showSkeleton = useSmoothLoading(loading && !loadedOnce)
   const [error, setError] = useState('')
 
   const load = async (id: string) => {
-    setLoading(true)
+    if (!loadedOnce) setLoading(true)
     setError('')
     try {
       const params = new URLSearchParams({ limit: '100' })
@@ -67,6 +70,7 @@ export default function TeamAuditPage() {
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '操作日志加载失败')
     } finally {
+      setLoadedOnce(true)
       setLoading(false)
     }
   }
@@ -77,19 +81,20 @@ export default function TeamAuditPage() {
         const center = await apiFetch('/api/team-center', { cache: 'no-store' })
         const data = await center.json()
         const id = data.activeTeamId || data.teams?.[0]?.team.id
-        if (!id) { setLoading(false); return }
+        if (!id) { setLoadedOnce(true); setLoading(false); return }
         setTeamId(id)
         const memberResponse = await apiFetch(`/api/teams/${id}/members`, { cache: 'no-store' })
         if (memberResponse.ok) setMembers((await memberResponse.json()).members || [])
         await load(id)
       } catch (reason) {
         setError(reason instanceof Error ? reason.message : '操作日志加载失败')
+        setLoadedOnce(true)
         setLoading(false)
       }
     })()
   }, [])
 
-  if (loading) return <StudioPageSkeleton label="正在加载操作日志..." variant="audit" />
+  if (showSkeleton) return <StudioPageSkeleton label="正在加载操作日志..." variant="audit" />
 
   return <div className="space-y-5">
     <div><h1 className="text-2xl font-semibold tracking-normal">操作日志</h1><p className="mt-1 text-sm text-muted-foreground">成员邀请、角色、项目访问、停用/移除和负责人转让的审计记录。</p></div>

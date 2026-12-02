@@ -39,3 +39,66 @@ export function pickQuickPreviewSource(video: PlaybackVideoShape | null | undefi
   if (video?.hlsPath) return 'hls'
   return 'unavailable'
 }
+
+export type SourceQualityVideoShape = {
+  status?: string | null
+  sourceQualityPath?: string | null
+  sourceQualityError?: string | null
+  originalStoragePath?: string | null
+  originalFileName?: string | null
+  codec?: string | null
+}
+
+const INLINE_ORIGINAL_EXTENSIONS = ['.mp4', '.m4v', '.mov', '.webm'] as const
+
+const NON_BROWSER_ORIGINAL_CODECS = new Set([
+  'prores',
+  'dnxhd',
+  'dnxhr',
+  'cfhd',
+  'v210',
+  'r210',
+  'rawvideo',
+  'qtrle',
+  'hap',
+  'mpeg1video',
+  'mpeg2video',
+  'wmv1',
+  'wmv2',
+  'wmv3',
+  'vc1',
+  'msmpeg4v1',
+  'msmpeg4v2',
+  'msmpeg4v3',
+  'rv10',
+  'rv20',
+  'rv30',
+  'rv40',
+  'cinepak',
+  'svq1',
+  'svq3',
+  'dvvideo',
+])
+
+export function canPlayOriginalInline(video: SourceQualityVideoShape | null | undefined): boolean {
+  if (!video || video.status !== 'READY' || !video.originalStoragePath) return false
+  if (video.sourceQualityError && video.sourceQualityError.includes('Alpha-channel')) return false
+
+  const name = (video.originalFileName || video.originalStoragePath || '').toLowerCase()
+  if (!INLINE_ORIGINAL_EXTENSIONS.some((ext) => name.endsWith(ext))) return false
+
+  const codec = video.codec?.trim().toLowerCase()
+  if (codec && NON_BROWSER_ORIGINAL_CODECS.has(codec)) return false
+
+  return true
+}
+
+export function resolveSourceQualityPath(video: SourceQualityVideoShape | null | undefined): string | null {
+  if (!video) return null
+  if (video.sourceQualityPath) return video.sourceQualityPath
+  return canPlayOriginalInline(video) ? video.originalStoragePath || null : null
+}
+
+export function canPlaySourceQuality(video: SourceQualityVideoShape | null | undefined): boolean {
+  return Boolean(resolveSourceQualityPath(video))
+}

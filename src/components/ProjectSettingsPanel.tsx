@@ -21,6 +21,7 @@ import { CompanyNameInput } from '@/components/CompanyNameInput'
 import { apiFetch, apiPatch, apiPost } from '@/lib/api-client'
 import { logError } from '@/lib/logging'
 import { cn } from '@/lib/utils'
+import { useSmoothLoading } from '@/hooks/useSmoothLoading'
 
 interface Project {
   id: string
@@ -66,6 +67,7 @@ export function ProjectSettingsPanel({ projectId, variant, initialSection = 'pro
 
   const [project, setProject] = useState<Project | null>(null)
   const [loading, setLoading] = useState(true)
+  const showSkeleton = useSmoothLoading(loading)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
@@ -636,10 +638,10 @@ export function ProjectSettingsPanel({ projectId, variant, initialSection = 'pro
     </Button>
   )
 
-  if (loading) {
+  if (showSkeleton) {
     const skeletonSections = (
       <>
-        <div className="lg:hidden space-y-4 sm:space-y-6" role="status" aria-busy="true">
+        <div className="skeleton-group lg:hidden space-y-4 sm:space-y-6" role="status" aria-busy="true">
           <span className="sr-only">{tc('loading')}</span>
           {[0, 1, 2].map((i) => (
             <div key={i} className="rounded-lg border border-border bg-card p-4 space-y-3">
@@ -648,7 +650,7 @@ export function ProjectSettingsPanel({ projectId, variant, initialSection = 'pro
             </div>
           ))}
         </div>
-        <div className="hidden lg:flex gap-6" role="status" aria-busy="true">
+        <div className="skeleton-group hidden lg:flex gap-6" role="status" aria-busy="true">
           <span className="sr-only">{tc('loading')}</span>
           <div className="w-56 flex-shrink-0 space-y-1.5">
             {[0, 1, 2].map((i) => (

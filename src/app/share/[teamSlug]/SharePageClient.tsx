@@ -31,6 +31,7 @@ import ReviewLoginActions from '@/components/ReviewLoginActions'
 import ReviewMoreMenu from '@/components/ReviewMoreMenu'
 import { SharedHover } from '@/components/ui/SharedHover'
 import { useStorageProvider } from '@/components/StorageConfigProvider'
+import { useSmoothLoading } from '@/hooks/useSmoothLoading'
 
 interface SharePageClientProps {
   token: string
@@ -207,8 +208,9 @@ export default function SharePageClient({ token }: SharePageClientProps) {
 
   const [focusCommentId, setFocusCommentId] = useState<string | null>(urlFocusCommentId)
   const [isPasswordProtected, setIsPasswordProtected] = useState<boolean | null>(null)
+  const showInitialSkeleton = useSmoothLoading(isPasswordProtected === null)
   // 410/403/404 以前直接 return，导致页面永远停在加载态。
-  const [accessFailure, setAccessFailure] = useState<'expired' | 'denied' | 'missing' | null>(null)
+  const [accessFailure, setAccessFailure] = useState<'expired' | 'denied' | 'missing' | 'server' | null>(null)
   const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [isGuest, setIsGuest] = useState(false)
   const [authMode, setAuthMode] = useState<string>('PASSWORD')
@@ -671,8 +673,15 @@ export default function SharePageClient({ token }: SharePageClientProps) {
               fetchComments()
             }
           }
+        } else if (isMounted) {
+          setAccessFailure('server')
+          setIsPasswordProtected(false)
         }
       } catch {
+        if (isMounted) {
+          setAccessFailure('server')
+          setIsPasswordProtected(false)
+        }
       }
     }
 
@@ -895,7 +904,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
           video.hasProgressivePlayback === false
             ? Promise.resolve('')
             : fetchVideoToken(video.id, qualityOrder[0], signal, force),
-          video.hasSourceQuality && canDownloadOriginal
+          video.hasSourceQuality
             ? fetchVideoToken(video.id, 'source', signal, force).catch(() => '')
             : Promise.resolve(''),
           // The share menu is available whenever the project payload carries a
@@ -953,7 +962,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
     })
 
     return videos.map((video: any) => tokenizedById.get(video.id) || video)
-  }, [canDownloadOriginal, defaultQuality, fetchVideoToken, shareToken, supportsHls])
+  }, [defaultQuality, fetchVideoToken, shareToken, supportsHls])
 
   // A stream URL the server has already let lapse is not something the viewer
   // can fix by reloading: drop this video's cached mint and sign a fresh one so
@@ -1313,7 +1322,13 @@ export default function SharePageClient({ token }: SharePageClientProps) {
         <div role="alert" className="w-full max-w-md rounded-lg border border-border bg-card p-6 text-center">
           <Lock className="mx-auto h-10 w-10 text-muted-foreground" aria-hidden />
           <p className="mt-3 text-sm text-foreground">
-            {accessFailure === 'expired' ? t('linkInvalid') : accessFailure === 'denied' ? t('accessDenied') : t('projectNotFound')}
+            {accessFailure === 'expired'
+              ? t('linkInvalid')
+              : accessFailure === 'denied'
+                ? t('accessDenied')
+                : accessFailure === 'server'
+                  ? '服务暂时不可用，请稍后重试'
+                  : t('projectNotFound')}
           </p>
           <Button variant="outline" className="mt-4" onClick={() => window.location.reload()}>{tc('retry')}</Button>
         </div>
@@ -1321,7 +1336,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
     )
   }
 
-  if (isPasswordProtected === null) {
+  if (showInitialSkeleton) {
     return <ReviewWorkspaceSkeleton mode={urlVideoName ? 'player' : 'grid'} label={tc('loading')} />
   }
 
@@ -1528,6 +1543,17 @@ export default function SharePageClient({ token }: SharePageClientProps) {
 
   // Filter to READY videos first
   const readyVideos = activeVideos.filter((v: any) => v.status === 'READY')
+  const projectHasReadyVideos = Boolean(
+    project?.videosByName &&
+    Object.values(project.videosByName as Record<string, any[]>).some(
+      (group) => Array.isArray(group) && group.some((v) => v?.status === 'READY')
+    )
+  )
+  const targetGroupVideos = activeVideoName ? project?.videosByName?.[activeVideoName] : undefined
+  const targetHasReadyVideos = Array.isArray(targetGroupVideos)
+    ? targetGroupVideos.some((v) => v?.status === 'READY')
+    : projectHasReadyVideos
+  const isHydratingPlayerVideos = targetHasReadyVideos && (tokensLoading || readyVideos.length === 0)
 
   const activeVideoIds = new Set(activeVideos.map((v: any) => v.id))
   const filteredComments = comments.filter((comment: any) => !comment.videoId || activeVideoIds.has(comment.videoId))
@@ -1682,6 +1708,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
           team: project.team,
         }}
         videos={readyVideos}
+        videosLoading={isHydratingPlayerVideos}
         videosByName={project.videosByName}
         thumbnailsByName={thumbnailsByName}
         activeVideoName={activeVideoName}

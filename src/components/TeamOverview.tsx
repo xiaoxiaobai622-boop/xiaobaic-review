@@ -5,6 +5,7 @@ import { Activity, Check, FolderKanban, HardDrive, Users } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { apiFetch } from '@/lib/api-client'
 import { InitialsAvatar } from '@/components/InitialsAvatar'
+import { useSmoothLoading } from '@/hooks/useSmoothLoading'
 
 type OverviewData = {
   team: { name: string; avatarUrl: string | null; status: string; createdAt: string; subscriptionPlan: string; subscriptionExpiresAt: string | null }
@@ -73,6 +74,7 @@ function DonutChart({ percent }: { percent: number }) {
 export default function TeamOverview({ teamId, showHeading = true }: { teamId: string; showHeading?: boolean }) {
   const [data, setData] = useState<OverviewData | null>(null)
   const [loading, setLoading] = useState(true)
+  const showSkeleton = useSmoothLoading(loading)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -129,9 +131,9 @@ export default function TeamOverview({ teamId, showHeading = true }: { teamId: s
         {data && <span className="text-xs text-muted-foreground">创建于 {formatDate(data.team.createdAt)}</span>}
       </div>}
 
-      {loading && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="正在加载团队概览">
-          {[1, 2, 3, 4].map((item) => <div key={item} className="h-24 animate-pulse rounded-lg border border-border bg-muted/40" />)}
+      {showSkeleton && !data && (
+        <div className="skeleton-group grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="正在加载团队概览">
+          {[1, 2, 3, 4].map((item) => <div key={item} className="skeleton h-24 rounded-lg" />)}
         </div>
       )}
       {error && <div className="rounded-lg border border-destructive/30 bg-destructive-visible p-3 text-sm text-destructive">{error}</div>}

@@ -12,6 +12,7 @@ import { apiFetch, apiPost, apiPatch, apiDelete } from '@/lib/api-client'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { SUPPORTED_LOCALES, LOCALE_NAMES } from '@/i18n/supported-locales'
 import { logError } from '@/lib/logging'
+import { useSmoothLoading } from '@/hooks/useSmoothLoading'
 
 interface ClientContact {
   id: string
@@ -38,6 +39,7 @@ export default function ClientsPage() {
   const tc = useTranslations('common')
   const [companies, setCompanies] = useState<ClientCompany[]>([])
   const [loading, setLoading] = useState(true)
+  const showSkeleton = useSmoothLoading(loading)
   const [loadError, setLoadError] = useState('')
   // 已发出/已加载过的关键字；React 严格模式下 effect 会跑两遍，靠它去重。
   const loadedQueryRef = useRef<string | null>(null)
@@ -313,7 +315,7 @@ export default function ClientsPage() {
     setShowDeleteConfirm(true)
   }
 
-  if (loading) {
+  if (showSkeleton) {
     return (
       <div className="max-w-screen-2xl mx-auto" aria-busy="true">
         <span className="sr-only" role="status">{tc('loading')}</span>
@@ -333,7 +335,7 @@ export default function ClientsPage() {
           </div>
         </div>
         <div className="skeleton mb-4 h-10 w-full max-w-sm rounded-md" />
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="skeleton-group grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, index) => (
             <div key={index} className="rounded-xl border border-border bg-card p-5 space-y-3">
               <div className="flex items-center justify-between gap-3">

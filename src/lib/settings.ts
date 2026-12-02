@@ -79,9 +79,26 @@ export async function isSmtpConfigured(): Promise<boolean> {
 }
 
 /**
- * Global ops switch for the source-quality playback proxy. Off means the
- * worker must not generate new proxies and the token/content routes must
- * refuse a source-quality playback request.
+ * Whether background worker transcoding should generate a high-bitrate
+ * source-quality MP4 proxy. Kept strictly opt-in via Settings so proxy transcode
+ * quota is only spent when explicitly enabled.
+ */
+export async function isSourceQualityProxyGenerationEnabled(): Promise<boolean> {
+  try {
+    const settings = await prisma.settings.findUnique({
+      where: { id: 'default' },
+      select: { enableSourceQualityPlayback: true },
+    })
+    return settings?.enableSourceQualityPlayback ?? false
+  } catch (error) {
+    logError('Error checking source-quality proxy generation setting:', error)
+    return false
+  }
+}
+
+/**
+ * Global ops switch for source-quality playback ("原片"). Defaults to enabled
+ * for inline original playback unless a platform admin explicitly toggled it off.
  */
 export async function isSourceQualityPlaybackEnabled(): Promise<boolean> {
   const now = Date.now()
@@ -94,9 +111,29 @@ export async function isSourceQualityPlaybackEnabled(): Promise<boolean> {
       where: { id: 'default' },
       select: { enableSourceQualityPlayback: true },
     })
-    cachedSourceQualityEnabled.value = settings?.enableSourceQualityPlayback ?? false
+    if (settings?.enableSourceQualityPlayback === true) {
+      cachedSourceQualityEnabled.value = true
+      cachedSourceQualityEnabled.expiresAt = now + SETTINGS_CACHE_TTL_MS
+      return true
+    }
+
+    const recentPlatformActions = await prisma.securityEvent.findMany({
+      where: { type: 'PLATFORM_ADMIN_ACTION' },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      select: { details: true },
+    }).catch(() => [])
+    const latestSourceQualityChange = recentPlatformActions.find((event) => {
+      const details = event.details as Record<string, unknown> | null
+      return details?.action === 'SOURCE_QUALITY_SWITCH_CHANGE'
+    })
+    const changeDetails = latestSourceQualityChange?.details as Record<string, unknown> | null
+    const explicitlyDisabled = changeDetails?.before === true && changeDetails?.after === false
+    const enabled = !explicitlyDisabled
+
+    cachedSourceQualityEnabled.value = enabled
     cachedSourceQualityEnabled.expiresAt = now + SETTINGS_CACHE_TTL_MS
-    return cachedSourceQualityEnabled.value
+    return enabled
   } catch (error) {
     logError('Error checking source-quality playback setting:', error)
     return cachedSourceQualityEnabled.value

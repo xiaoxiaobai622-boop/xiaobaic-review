@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useEffect, useState, ReactNode, useCallback } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, ReactNode, useCallback } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { apiFetch, attemptRefresh } from '@/lib/api-client'
 import { clearTokens, getAccessToken, getRefreshToken } from '@/lib/token-store'
@@ -61,8 +61,13 @@ export function AuthProvider({ children, requireAuth = false }: AuthProviderProp
   const t = useTranslations('common')
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
+  const userRef = useRef<User | null>(null)
   const router = useRouter()
   const pathname = usePathname()
+
+  useEffect(() => {
+    userRef.current = user
+  }, [user])
 
   // The query string is part of the destination: /sso/authorize carries
   // redirect_uri/state there, so dropping it breaks the round trip after login.
@@ -110,7 +115,11 @@ export function AuthProvider({ children, requireAuth = false }: AuthProviderProp
   }, [])
 
   const bootstrap = useCallback(async () => {
-    setLoading(true)
+    // 已有登录用户时切换内部路由不重置为全屏 loading，避免整棵 StudioRail 与工作区卸载闪白；
+    // 后台静默复验若遇 401，checkAuth 会清空 user 并触发登录跳转。
+    if (!userRef.current) {
+      setLoading(true)
+    }
     const refreshToken = getRefreshToken()
     const hasAccess = getAccessToken()
 
@@ -214,7 +223,7 @@ export function AuthProvider({ children, requireAuth = false }: AuthProviderProp
   if (requireAuth && (loading || !user || needsTeamSelection)) {
     return (
       <div className="flex-1 min-h-0 bg-background flex items-center justify-center">
-        <div className="text-center">
+        <div className="skeleton-group text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
           <p className="text-muted-foreground">{t('loading')}</p>
         </div>

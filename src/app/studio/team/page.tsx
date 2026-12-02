@@ -17,6 +17,7 @@ import { getActiveTeamId, setActiveTeamId } from '@/lib/team-store'
 import { maskPhoneDisplay } from '@/lib/phone-display'
 import { InitialsAvatar } from '@/components/InitialsAvatar'
 import { useActionFeedback, ActionFeedback } from '@/components/ActionFeedback'
+import { useSmoothLoading } from '@/hooks/useSmoothLoading'
 
 type TeamRole = 'OWNER' | 'ADMIN' | 'MEMBER'
 type TeamCenterItem = {
@@ -195,6 +196,7 @@ export default function TeamPage() {
   const [team, setTeam] = useState<TeamData | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const showSkeleton = useSmoothLoading(loading)
 
   useEffect(() => {
     let cancelled = false
@@ -208,7 +210,14 @@ export default function TeamPage() {
         setTeams(nextTeams)
         const nextId = nextTeams.some((item: TeamCenterItem) => item.team.id === activeTeamId) ? activeTeamId : data.activeTeamId || nextTeams[0]?.team.id || null
         setActiveTeamIdState(nextId)
-        if (nextId) setActiveTeamId(nextId)
+        if (nextId) {
+          setActiveTeamId(nextId)
+          const teamResponse = await apiFetch(`/api/teams/${nextId}`, { cache: 'no-store' })
+          if (teamResponse.ok && !cancelled) {
+            const teamData = await teamResponse.json()
+            setTeam(teamData.team)
+          }
+        }
       } catch (reason) {
         if (!cancelled) setError(reason instanceof Error ? reason.message : '无法加载团队')
       } finally { if (!cancelled) setLoading(false) }
@@ -225,8 +234,6 @@ export default function TeamPage() {
     }).catch((reason) => setError(reason instanceof Error ? reason.message : '无法加载团队信息'))
   }, [activeTeamId])
 
-  useEffect(() => { reloadTeam() }, [reloadTeam])
-
   const activeRole = useMemo(() => teams.find((item) => item.team.id === activeTeamId)?.role || user?.teamRole || null, [activeTeamId, teams, user?.teamRole])
 
   const createTeam = async () => {
@@ -240,7 +247,7 @@ export default function TeamPage() {
     } catch (reason) { setError(reason instanceof Error ? reason.message : '创建团队失败') }
   }
 
-  if (loading) return <StudioPageSkeleton label="正在加载团队管理..." variant={tab === 'overview' ? 'overview' : 'form'} />
+  if (showSkeleton) return <StudioPageSkeleton label="正在加载团队管理..." variant={tab === 'overview' ? 'overview' : 'form'} />
 
   return <div className="space-y-6">
     <div className="flex items-center justify-between gap-3">{tab === 'overview' ? <div><h1 className="text-2xl font-semibold tracking-normal">团队概览</h1></div> : <span aria-hidden="true" />}<Button variant="outline" onClick={createTeam}><Plus className="h-4 w-4" />新建团队</Button></div>

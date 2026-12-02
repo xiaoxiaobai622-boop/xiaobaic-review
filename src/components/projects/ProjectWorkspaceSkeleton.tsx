@@ -133,7 +133,7 @@ export function ProjectWorkspaceSkeleton({
               <div className="skeleton h-8 w-8 rounded-md" />
             </div>
             <div
-              className="grid content-start items-start gap-3"
+              className="skeleton-group grid content-start items-start gap-3"
               style={{ gridTemplateColumns: VIDEO_GRID_TEMPLATE[size] }}
             >
               {[0, 1, 2, 3, 4, 5, 6, 7].map((key) => (

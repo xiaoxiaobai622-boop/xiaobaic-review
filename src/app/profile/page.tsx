@@ -22,6 +22,7 @@ import { useActionFeedback, ActionFeedback, FeedbackSlot } from '@/components/Ac
 import { useTranslations } from 'next-intl'
 import { validateAccountPassword } from '@/lib/password-policy'
 import Link from 'next/link'
+import { useSmoothLoading } from '@/hooks/useSmoothLoading'
 
 function safeReviewReturnUrl(): string | null {
   const requested = new URLSearchParams(window.location.search).get('returnUrl')
@@ -46,6 +47,7 @@ function ProfileContent() {
   const [phoneReturnUrl, setPhoneReturnUrl] = useState<string | null>(null)
   const [requirePhone, setRequirePhone] = useState(false)
   const [loading, setLoading] = useState(true)
+  const showSkeleton = useSmoothLoading(loading)
   const [saving, setSaving] = useState(false)
   const [passwordSaving, setPasswordSaving] = useState(false)
   const [message, setMessage] = useState('')
@@ -535,7 +537,7 @@ function ProfileContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading])
 
-  if (loading) {
+  if (showSkeleton) {
     return (
       <div className="flex min-h-dvh bg-background" aria-busy="true">
         <span className="sr-only" role="status">{t('loadingProfile')}</span>
@@ -564,7 +566,7 @@ function ProfileContent() {
                   <div className="skeleton h-5 w-32 rounded" />
                   <div className="skeleton h-4 w-64 rounded" />
                 </div>
-                <div className="flex items-center gap-5 rounded-xl bg-muted/70 p-6">
+                <div className="skeleton-group flex items-center gap-5 rounded-xl bg-muted/70 p-6">
                   <div className="skeleton h-16 w-16 shrink-0 rounded-full" />
                   <div className="space-y-2">
                     <div className="skeleton h-6 w-36 rounded" />

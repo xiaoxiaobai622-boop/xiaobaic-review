@@ -8,6 +8,7 @@ import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import { logError } from '@/lib/logging'
 import { isSourceQualityPlaybackEnabled } from '@/lib/settings'
 import { trackSourceQualityEvent } from '@/lib/source-quality-analytics'
+import { canPlaySourceQuality } from '@/lib/video-playback'
 
 
 export const runtime = 'nodejs'
@@ -73,15 +74,9 @@ export async function GET(request: NextRequest) {
 
     if (quality === 'source') {
       const enabled = await isSourceQualityPlaybackEnabled()
-      if (!enabled || !video.sourceQualityPath) {
+      if (!enabled || !canPlaySourceQuality(video)) {
         return NextResponse.json(
           { error: 'Source quality unavailable', code: 'SOURCE_QUALITY_UNAVAILABLE' },
-          { status: 403 }
-        )
-      }
-      if (video.project.watermarkEnabled || video.project.applyPreviewLut) {
-        return NextResponse.json(
-          { error: 'Source quality disabled by project policy', code: 'SOURCE_QUALITY_POLICY' },
           { status: 403 }
         )
       }

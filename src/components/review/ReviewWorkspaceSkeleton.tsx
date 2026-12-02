@@ -36,7 +36,7 @@ export function ReviewWorkspaceSkeleton({
 
         <div className="flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
           <div className="mx-auto mb-6 skeleton h-9 w-56 rounded-lg" />
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="skeleton-group grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {Array.from({ length: 6 }).map((_, index) => (
               <div
                 key={index}
@@ -79,7 +79,7 @@ export function ReviewWorkspaceSkeleton({
       {/* Main split workspace: left player gutter + right comments panel */}
       <div className="flex min-h-0 flex-1 flex-col gap-2 p-2 sm:flex-row sm:gap-4 sm:py-0 sm:pr-0 sm:pl-4">
         <div className="flex min-w-0 flex-1 flex-col rounded-[8px] bg-[hsl(var(--review-gutter))] p-3 sm:h-full sm:min-h-0 sm:flex-[2] 2xl:flex-[2.5]">
-          <div className="skeleton min-h-[200px] flex-1 rounded-[6px] bg-[hsl(var(--review-player-bg))]" />
+          <div className="skeleton min-h-[200px] flex-1 rounded-[6px]" />
           <div className="mt-3 flex items-center gap-3">
             <div className="skeleton h-8 w-8 rounded-full" />
             <div className="skeleton h-1.5 flex-1 rounded-full" />

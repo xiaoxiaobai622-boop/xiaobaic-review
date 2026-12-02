@@ -15,6 +15,7 @@ import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import { logError } from '@/lib/logging'
 import { isSourceQualityPlaybackEnabled } from '@/lib/settings'
 import { trackSourceQualityEvent } from '@/lib/source-quality-analytics'
+import { resolveSourceQualityPath } from '@/lib/video-playback'
 import {
   STREAM_CHUNK_SIZE_BYTES,
   STREAM_HIGH_WATER_MARK_BYTES,
@@ -44,10 +45,13 @@ type VideoMetadata = {
   id: string
   projectId: string
   originalFileName: string
+  originalFileSize: bigint
   originalStoragePath: string
+  codec: string | null
   hlsPath: string | null
   sourceQualityPath: string | null
   sourceQualityBytes: bigint | null
+  sourceQualityError: string | null
   cleanPreview2160Path: string | null
   cleanPreview1080Path: string | null
   cleanPreview720Path: string | null
@@ -107,10 +111,13 @@ async function getVideoMetadata(videoId: string, projectId: string): Promise<Vid
       id: true,
       projectId: true,
       originalFileName: true,
+      originalFileSize: true,
       originalStoragePath: true,
+      codec: true,
       hlsPath: true,
       sourceQualityPath: true,
       sourceQualityBytes: true,
+      sourceQualityError: true,
       cleanPreview2160Path: true,
       cleanPreview1080Path: true,
       cleanPreview720Path: true,
@@ -608,13 +615,12 @@ export async function GET(
         return contentRefusal(403, 'Source quality unavailable', undefined, 'SOURCE_QUALITY_UNAVAILABLE')
       }
       // The metadata cache is deliberately short but project policy and approval
-      // can change while a source token is alive. Read those two fields fresh so
-      // watermark/LUT or an approval rollback takes effect on the next request.
+      // can change while a source token is alive. Read approval fresh so
+      // an approval rollback takes effect on the next request.
       const liveSourcePolicy = await prisma.video.findUnique({
         where: { id: video.id },
         select: {
           approved: true,
-          project: { select: { watermarkEnabled: true, applyPreviewLut: true } },
         },
       })
       if (!liveSourcePolicy) {
@@ -625,16 +631,13 @@ export async function GET(
         trackSourceFailure()
         return contentRefusal(403, 'Source quality unavailable', undefined, 'SOURCE_QUALITY_APPROVAL_REQUIRED')
       }
-      if (liveSourcePolicy.project.watermarkEnabled || liveSourcePolicy.project.applyPreviewLut) {
-        trackSourceFailure()
-        return contentRefusal(403, 'Source quality disabled by project policy', undefined, 'SOURCE_QUALITY_POLICY')
-      }
-      if (!video.sourceQualityPath) {
+      const sourcePath = resolveSourceQualityPath(video)
+      if (!sourcePath) {
         trackSourceFailure()
         return contentRefusal(409, 'Source quality not ready', undefined, 'SOURCE_QUALITY_NOT_READY')
       }
-      filePath = video.sourceQualityPath
-      contentType = 'video/mp4'
+      filePath = sourcePath
+      contentType = video.sourceQualityPath ? 'video/mp4' : getVideoContentType(video.originalFileName || '')
 
       // Count one play per access token. Range requests are the normal way a
       // progressive source is delivered, so the generic trackVideoAccess path
@@ -646,7 +649,7 @@ export async function GET(
           eventType: 'SOURCE_QUALITY_PLAY',
           videoId: video.id,
           projectId: video.projectId,
-          bytes: Number(video.sourceQualityBytes || 0),
+          bytes: Number(video.sourceQualityBytes || video.originalFileSize || 0),
         }).catch(() => {})
       }
     } else if (assetId && (isDownload || isInline)) {
@@ -821,7 +824,7 @@ export async function GET(
         })
       } else {
         // Streaming (video player): long-lived presigned URL so range requests hit S3 directly
-        const ct = requestedQuality === 'source'
+        const ct = requestedQuality === 'source' && video.sourceQualityPath
           ? 'video/mp4'
           : getVideoContentType(video.originalFileName || '')
         const ttlSeconds = requestedQuality === 'source' ? 900 : 14400
