@@ -11,11 +11,18 @@ Python 3.12 standard library only; ffmpeg/ffprobe are external binaries.
 Endpoints
   GET  /healthcheck   no auth, returns {"ok": true, "busy": ..., "queued": ...}
   POST /jobs          Authorization: Bearer $LOCAL_1080_WORKER_SECRET
+  POST /images        Authorization: Bearer $LOCAL_1080_WORKER_SECRET
+                      ?profile=announcement|avatar, raw image bytes in the body
 
 Job JSON
   {videoId, sourceUrl, uploadUrl, outputKey, contentType, callbackUrl}
   Local verification only: leave uploadUrl empty and send outputPath, and the
   finished MP4 is written there instead of being uploaded.
+
+Image response
+  200 image/webp. X-Image-Width / X-Image-Height / X-Output-Bytes are set.
+  Image jobs run beside the video queue under their own semaphore; they never
+  enter the video FIFO, so a 2-minute transcode cannot hold up an avatar save.
 
 Environment
   LOCAL_1080_WORKER_SECRET  required; same value as the main site
@@ -62,6 +69,8 @@ BIND_HOST = os.environ.get("BIND_HOST", "127.0.0.1").strip() or "127.0.0.1"
 FFMPEG_BIN = os.environ.get("FFMPEG_BIN", "ffmpeg")
 FFPROBE_BIN = os.environ.get("FFPROBE_BIN", "ffprobe")
 QUEUE_MAX = max(1, int(os.environ.get("LOCAL_1080_QUEUE_MAX", "20")))
+IMAGE_CONCURRENCY = max(1, min(2, int(os.environ.get("LOCAL_1080_IMAGE_CONCURRENCY", "1"))))
+IMAGE_SEMAPHORE = threading.Semaphore(IMAGE_CONCURRENCY)
 
 CONTENT_TYPE = "video/mp4"
 OUTPUT_FILENAME = "preview-1080.mp4"
@@ -71,6 +80,26 @@ FFMPEG_TIMEOUT_SECONDS = 2 * 60 * 60
 MAX_SOURCE_BYTES = 20 * 1024 * 1024 * 1024
 CHUNK_SIZE = 1024 * 1024
 ERROR_MAX_LENGTH = 500
+IMAGE_MAX_BODY_BYTES = 12 * 1024 * 1024
+IMAGE_TIMEOUT_SECONDS = 60
+IMAGE_MAX_PIXELS = 40_000_000
+
+# Mirrors the app-side Sharp fallbacks. Announcement images keep their aspect
+# ratio and are never upscaled; avatars are centre-cropped to a square.
+IMAGE_PROFILES = {
+    "announcement": {
+        "filter": "scale=w='min(iw,1600)':h='min(ih,1600)':force_original_aspect_ratio=decrease:flags=lanczos",
+        "quality": 82,
+        "preset": "picture",
+        "max_bytes": 6 * 1024 * 1024,
+    },
+    "avatar": {
+        "filter": "scale=512:512:force_original_aspect_ratio=increase:flags=lanczos,crop=512:512",
+        "quality": 80,
+        "preset": "photo",
+        "max_bytes": 2 * 1024 * 1024,
+    },
+}
 
 _URL_RE = re.compile(r"https?://[^\s\"'<>]+")
 _SAFE_TOKEN_RE = re.compile(r"[\x00-\x1f\x7f]+")
@@ -103,6 +132,61 @@ def describe_error(exc: BaseException) -> str:
 
 class JobError(Exception):
     pass
+
+
+def probe_pixel_format(path: str) -> str:
+    result = subprocess.run(
+        [
+            FFPROBE_BIN, "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "stream=pix_fmt", "-of", "default=nw=1:nk=1", path,
+        ],
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+    if result.returncode != 0:
+        return ""
+    return result.stdout.decode("utf-8", "replace").strip()
+
+
+def compress_image(input_path: str, output_path: str, profile: dict[str, Any]) -> None:
+    """Convert one still image to WebP; animated inputs keep their first frame."""
+    width, height = probe_dimensions(input_path)
+    if width * height > IMAGE_MAX_PIXELS:
+        raise JobError(f"image is too large to decode safely ({width}x{height})")
+
+    command = [
+        FFMPEG_BIN, "-hide_banner", "-nostdin", "-y",
+        "-i", input_path,
+        "-map", "0:v:0", "-frames:v", "1",
+        "-vf", str(profile["filter"]),
+        "-c:v", "libwebp",
+        "-quality", str(profile["quality"]),
+        "-compression_level", "6",
+        "-preset", str(profile["preset"]),
+        "-threads", "1",
+        "-an", "-map_metadata", "-1",
+    ]
+    # Preserve transparency for PNG/WebP sources without paying for an unused
+    # alpha channel on ordinary photos.
+    if "a" in probe_pixel_format(input_path).lower():
+        command.extend(["-pix_fmt", "yuva420p"])
+    else:
+        command.extend(["-pix_fmt", "yuv420p"])
+    command.extend(["-f", "webp", output_path])
+
+    result = subprocess.run(
+        command,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        timeout=IMAGE_TIMEOUT_SECONDS,
+        check=False,
+    )
+    if result.returncode != 0:
+        tail = result.stderr.decode("utf-8", "replace").strip().splitlines()
+        raise JobError(f"ffmpeg exited {result.returncode}: {sanitize_error(tail[-1] if tail else 'no stderr')}")
+    if not os.path.exists(output_path) or os.path.getsize(output_path) == 0:
+        raise JobError("ffmpeg produced no image output")
 
 
 def even(value: float) -> int:
@@ -372,8 +456,69 @@ class Handler(BaseHTTPRequestHandler):
         busy, queued = JOBS.snapshot()
         self._json(200, {"ok": True, "busy": busy, "queued": queued})
 
+    def _handle_image(self) -> None:
+        if not self._authorized():
+            self._json(401, {"error": "unauthorized"})
+            return
+
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        profile_name = (query.get("profile") or ["announcement"])[0]
+        profile = IMAGE_PROFILES.get(profile_name)
+        if profile is None:
+            self._json(400, {"error": "unknown image profile"})
+            return
+
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if length <= 0 or length > min(IMAGE_MAX_BODY_BYTES, int(profile["max_bytes"])):
+            self._json(413, {"error": "invalid image body size"})
+            return
+
+        body = self.rfile.read(length)
+        if len(body) != length:
+            self._json(400, {"error": "incomplete image body"})
+            return
+
+        work_dir = tempfile.mkdtemp(prefix="local1080-image-")
+        input_path = os.path.join(work_dir, "input")
+        output_path = os.path.join(work_dir, "output.webp")
+        try:
+            with IMAGE_SEMAPHORE:
+                with open(input_path, "wb") as handle:
+                    handle.write(body)
+                compress_image(input_path, output_path, profile)
+                try:
+                    width, height = probe_dimensions(output_path)
+                except JobError:
+                    width, height = 0, 0
+                with open(output_path, "rb") as handle:
+                    output = handle.read()
+                output_bytes = len(output)
+        except Exception as exc:
+            self._json(422, {"error": describe_error(exc)})
+            return
+        finally:
+            shutil.rmtree(work_dir, ignore_errors=True)
+
+        self.send_response(200)
+        self.send_header("Content-Type", "image/webp")
+        self.send_header("Content-Length", str(output_bytes))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Image-Width", str(width))
+        self.send_header("X-Image-Height", str(height))
+        self.send_header("X-Original-Bytes", str(len(body)))
+        self.send_header("X-Output-Bytes", str(output_bytes))
+        self.end_headers()
+        self.wfile.write(output)
+
     def do_POST(self) -> None:  # noqa: N802 (http.server API)
-        if urllib.parse.urlsplit(self.path).path != "/jobs":
+        path = urllib.parse.urlsplit(self.path).path
+        if path == "/images":
+            self._handle_image()
+            return
+        if path != "/jobs":
             self._json(404, {"error": "not found"})
             return
         if not self._authorized():

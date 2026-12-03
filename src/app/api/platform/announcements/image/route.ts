@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
+import sharp from 'sharp'
 import { requirePlatformAuth } from '@/lib/auth'
 import { rateLimit } from '@/lib/rate-limit'
 import { initStorage, uploadFile } from '@/lib/storage'
 import { logError } from '@/lib/logging'
+import { compressImageOnLocal1080 } from '@/lib/local-1080-image'
+import { publicCdnObjectUrl } from '@/lib/public-cdn'
 import {
   ANNOUNCEMENT_IMAGE_MAX_BYTES,
   ANNOUNCEMENT_IMAGE_MAX_LABEL,
@@ -71,22 +74,40 @@ export async function POST(request: NextRequest) {
 
     const { fileTypeFromBuffer } = await import('file-type')
     const detected = await fileTypeFromBuffer(buffer)
-    const extension = detected ? announcementImageExtensionForMime(detected.mime) : null
-    if (!detected || !extension) {
+    const sourceExtension = detected ? announcementImageExtensionForMime(detected.mime) : null
+    if (!detected || !sourceExtension) {
       return NextResponse.json(
         { error: '只支持 JPG、PNG、WebP 或 AVIF 图片' },
         { status: 400 },
       )
     }
 
-    const publicKey = buildAnnouncementImagePublicKey(extension)
+    // Release images live on public pages, so the docs/1080 worker gets first
+    // try. Sharp stays as the availability fallback if that worker is down.
+    let compressed: Buffer
+    try {
+      compressed = await compressImageOnLocal1080({
+        buffer,
+        contentType: detected.mime,
+        profile: 'announcement',
+      }) ?? await sharp(buffer)
+        .rotate()
+        .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 82 })
+        .toBuffer()
+    } catch {
+      return NextResponse.json({ error: '图片无法解析，请换一张试试' }, { status: 400 })
+    }
+
+    const publicKey = buildAnnouncementImagePublicKey('webp')
+    const storageKey = announcementImageStorageKey(publicKey)
     await initStorage()
-    await uploadFile(announcementImageStorageKey(publicKey), buffer, buffer.byteLength, detected.mime)
+    await uploadFile(storageKey, compressed, compressed.byteLength, 'image/webp')
 
     return NextResponse.json({
-      url: announcementImageUrl(publicKey),
-      contentType: detected.mime,
-      size: buffer.byteLength,
+      url: publicCdnObjectUrl(storageKey) ?? announcementImageUrl(publicKey),
+      contentType: 'image/webp',
+      size: compressed.byteLength,
     })
   } catch (error) {
     logError('[ANNOUNCEMENT IMAGE] upload failed:', error)

@@ -181,12 +181,20 @@ function formatS3Error(operation: string, key: string, err: unknown): Error {
 const MULTIPART_THRESHOLD = 100 * 1024 * 1024
 const PART_SIZE = 25 * 1024 * 1024
 const THUMBNAIL_CACHE_CONTROL = 'public, max-age=86400, immutable'
+const PUBLIC_IMAGE_CACHE_CONTROL = 'public, max-age=31536000, immutable'
+const AVATAR_CACHE_CONTROL = 'public, max-age=300'
 const VIDEO_CACHE_CONTROL = 'public, max-age=3600'
 // COS rejects batch DeleteObjects (it demands a Content-MD5 the SDK never sends), so a purge deletes one object at a time.
 const DELETE_DIRECTORY_CONCURRENCY = 8
 
 function getMediaCacheControl(key: string): string | undefined {
-  if (key.includes('/thumbnail.') || key.includes('/thumbs/')) {
+  if (key.startsWith('announcements/') || key.startsWith('project-covers/')) {
+    return PUBLIC_IMAGE_CACHE_CONTROL
+  }
+  if (key.startsWith('avatars/')) {
+    return AVATAR_CACHE_CONTROL
+  }
+  if (key.includes('/thumbnail.') || key.includes('/thumbs/') || key.includes('/previews/')) {
     return THUMBNAIL_CACHE_CONTROL
   }
   if (key.includes('/preview-') && key.endsWith('.mp4')) {

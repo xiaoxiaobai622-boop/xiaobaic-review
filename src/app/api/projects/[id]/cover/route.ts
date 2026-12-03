@@ -6,13 +6,16 @@ import { requireProjectAction } from '@/lib/project-authorization'
 import { rateLimit } from '@/lib/rate-limit'
 import { initStorage, uploadFile, deleteFile } from '@/lib/storage'
 import { logError } from '@/lib/logging'
+import { publicCdnObjectUrl } from '@/lib/public-cdn'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const MAX_BYTES = 8 * 1024 * 1024
 const ALLOWED_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
-const COVER_URL = /^\/api\/project-covers\/([a-f0-9]{32}\.webp)$/
+// Accept both the app route and the CDN path so replacing a cover still purges
+// the previous object after new uploads switch to media.vidx.cn.
+const COVER_URL = /(?:\/api\/project-covers\/|\/project-covers\/)([a-f0-9]{32}\.webp)(?:\?.*)?$/
 
 export async function POST(
   request: NextRequest,
@@ -55,7 +58,7 @@ export async function POST(
 
   const fileName = `${randomBytes(16).toString('hex')}.webp`
   const storageKey = `project-covers/${fileName}`
-  const coverImageUrl = `/api/project-covers/${fileName}`
+  const coverImageUrl = publicCdnObjectUrl(storageKey) ?? `/api/project-covers/${fileName}`
 
   try {
     await initStorage()

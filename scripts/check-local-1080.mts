@@ -17,6 +17,7 @@ import {
   LOCAL_1080_ERROR_MAX_LENGTH,
   buildLocal1080JobPayload,
   local1080CallbackUrl,
+  local1080ImagesUrl,
   local1080JobsUrl,
   local1080OutputKey,
   parseLocal1080CallbackBody,
@@ -52,6 +53,8 @@ equal(readLocal1080Config({ ...enabledEnv, LOCAL_1080_WORKER_URL: 'ftp://transco
 equal(local1080JobsUrl('https://transcode.example.com'), 'https://transcode.example.com/jobs', 'jobs URL from base')
 equal(local1080JobsUrl('https://transcode.example.com/'), 'https://transcode.example.com/jobs', 'jobs URL from base with slash')
 equal(local1080JobsUrl('https://transcode.example.com/jobs'), 'https://transcode.example.com/jobs', 'jobs URL is not doubled')
+equal(local1080ImagesUrl('https://transcode.example.com'), 'https://transcode.example.com/images', 'images URL from base')
+equal(local1080ImagesUrl('https://transcode.example.com/jobs'), 'https://transcode.example.com/images', 'images URL replaces /jobs')
 
 // --- Keys / URLs / payload ---------------------------------------------------
 const key = local1080OutputKey('team 1', 'project/2', 'video3')

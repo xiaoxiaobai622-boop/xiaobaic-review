@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { Readable } from 'stream'
+import sharp from 'sharp'
 import { prisma } from '@/lib/db'
 import { getCurrentUserFromRequest } from '@/lib/auth'
 import { deleteFile, downloadFile, initStorage, uploadFile } from '@/lib/storage'
 import { rateLimit } from '@/lib/rate-limit'
 import { logError } from '@/lib/logging'
 import { getAppDomain } from '@/lib/url'
+import { compressImageOnLocal1080 } from '@/lib/local-1080-image'
+import { publicCdnObjectUrl } from '@/lib/public-cdn'
 import {
   checkWechatImage,
   CONTENT_VIOLATION_MESSAGE,
@@ -81,11 +84,31 @@ export async function POST(
     )
   }
 
-  const key = `avatars/${id}.${ext}`
+  // The docs/1080 worker owns CPU-heavy conversion; keep Sharp as a fallback
+  // so an unavailable worker cannot block profile edits.
+  let compressed: Buffer
+  try {
+    compressed = await compressImageOnLocal1080({
+      buffer,
+      contentType,
+      profile: 'avatar',
+    }) ?? await sharp(buffer)
+      .rotate()
+      .resize(512, 512, { fit: 'cover' })
+      .webp({ quality: 80 })
+      .toBuffer()
+  } catch {
+    return NextResponse.json({ error: '图片无法解析，请换一张试试' }, { status: 400 })
+  }
+
+  const key = `avatars/${id}.webp`
   try {
     await initStorage()
-    await uploadFile(key, buffer, buffer.byteLength, contentType)
-    const avatarUrl = `/api/users/${id}/avatar?ext=${ext}&v=${Date.now()}`
+    await uploadFile(key, compressed, compressed.byteLength, 'image/webp')
+    const version = Date.now()
+    const appAvatarUrl = `/api/users/${id}/avatar?ext=webp&v=${version}`
+    const cdnAvatarUrl = publicCdnObjectUrl(key)
+    const avatarUrl = cdnAvatarUrl ? `${cdnAvatarUrl}?v=${version}` : appAvatarUrl
     await prisma.user.update({ where: { id }, data: { avatarUrl } })
     const appDomain = await getAppDomain()
     if (appDomain) {

@@ -34,9 +34,9 @@ const MIME_BY_EXTENSION: Record<AnnouncementImageExtension, AnnouncementImageMim
 export const ANNOUNCEMENT_IMAGE_STORAGE_PREFIX = 'announcements'
 
 /**
- * Anonymous read URL for an uploaded release image. The app route streams the
- * bytes from the existing storage provider, so a private bucket does not need
- * to be made public and the URL never expires like a presigned link would.
+ * Fallback anonymous read URL for an uploaded release image. New uploads use
+ * the public media CDN when configured; this route keeps older announcements
+ * and non-CDN deployments working without a presigned link.
  */
 export function announcementImageUrl(publicKey: string): string {
   return `/api/announcements/images/${publicKey.split('/').map(encodeURIComponent).join('/')}`

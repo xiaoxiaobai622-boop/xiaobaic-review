@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils'
 const fieldClass = 'h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring'
 
 function isUploadedImage(value: string): boolean {
-  return value.startsWith('/api/announcements/images/')
+  return value.startsWith('/api/announcements/images/') || value.includes('/announcements/whats-new/')
 }
 
 export default function AnnouncementImageField({

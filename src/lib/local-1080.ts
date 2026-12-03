@@ -72,6 +72,11 @@ export function local1080JobsUrl(workerUrl: string): string {
   return base.endsWith('/jobs') ? base : `${base}/jobs`
 }
 
+/** Same worker host, separate image endpoint; never shares the video FIFO. */
+export function local1080ImagesUrl(workerUrl: string): string {
+  return local1080JobsUrl(workerUrl).replace(/\/jobs$/, '/images')
+}
+
 /** Null means "do not dispatch": disabled, or URL/secret missing or malformed. */
 export function readLocal1080Config(env: NodeJS.ProcessEnv = process.env): Local1080Config | null {
   if (env.LOCAL_1080_ENABLED !== 'true') return null
