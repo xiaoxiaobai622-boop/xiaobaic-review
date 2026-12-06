@@ -3,7 +3,7 @@
 import { memo, useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { Comment } from '@prisma/client'
-import { Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Repeat, Check, ChevronRight, Gauge, Settings, Frame, Smartphone, Keyboard } from 'lucide-react'
+import { Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Repeat, Check, ChevronRight, Gauge, Settings, Frame, Smartphone, Keyboard, Snowflake } from 'lucide-react'
 import { getUserColor } from '@/lib/utils'
 import { timecodeToSeconds, timecodeToSeekSeconds } from '@/lib/timecode'
 import { formatTimeDisplay } from '@/lib/time-format'
@@ -18,6 +18,7 @@ import { useMediaPosition } from '@/hooks/useMediaPosition'
 import { local1080MenuState } from '@/lib/playback-quality'
 import { GUIDE_ASPECT_OPTIONS, type GuideAspect } from '@/lib/player-guides'
 import { PLATFORM_PREVIEW_OPTIONS, platformLabel, type PreviewPlatform } from '@/lib/platform-preview'
+import { useWinterSnowEnabled } from './WinterFrostOverlay'
 
 type CommentWithReplies = Comment & {
   replies?: Comment[]
@@ -585,6 +586,7 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
   onToggleSourceQuality,
 }: PlayerSettingsMenuProps) {
   const t = useTranslations('controls')
+  const [snowEnabled, toggleSnow] = useWinterSnowEnabled()
   const [open, setOpen] = useState(false)
   const [activeSection, setActiveSection] = useState<'quality' | 'guides' | 'platform' | 'speed' | null>(null)
   const [flyoutSide, setFlyoutSide] = useState<'right' | 'left'>('right')
@@ -1101,6 +1103,32 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
           >
             <Keyboard className="h-4 w-4 shrink-0" />
             <span className="flex-1">{t('shortcuts')}</span>
+          </button>
+
+          <div className="mx-2 my-1 h-px bg-border" />
+
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={snowEnabled}
+            data-hover-item=""
+            onClick={toggleSnow}
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent"
+          >
+            <Snowflake className="h-4 w-4 shrink-0" />
+            <span className="flex-1">{t('snowEffect')}</span>
+            <span
+              aria-hidden="true"
+              className={`relative inline-flex h-[18px] w-[32px] shrink-0 items-center rounded-full transition-colors duration-150 ${
+                snowEnabled ? 'bg-primary' : 'bg-muted-foreground/30'
+              }`}
+            >
+              <span
+                className={`inline-block h-[14px] w-[14px] rounded-full bg-white shadow-sm transition-transform duration-150 ${
+                  snowEnabled ? 'translate-x-[16px]' : 'translate-x-[2px]'
+                }`}
+              />
+            </span>
           </button>
           </SharedHover>
         </div>

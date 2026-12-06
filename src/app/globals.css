@@ -31,6 +31,9 @@
        is sampled off his shot, the far stop is each theme's own background. */
     --rail-gradient: linear-gradient(to top, #f3c1f5 0, hsl(var(--background)) 130px);
 
+    /* 分享页窄栏可单独调色：默认跟随工作台窄栏，覆盖这个变量只影响分享页。 */
+    --share-rail-gradient: var(--rail-gradient);
+
     /* Card colors - elevated surfaces (their #f2f3f6) */
     --card: 225 18% 96%;
     --card-foreground: 227 23% 16%;
@@ -317,6 +320,38 @@
    * ⚠️ 唯一的例外：「设置审阅状态」那枚下拉走 `ui/select` 的 Radix Portal、挂在 <body> 上，
    *    不在这枚子树里，因此不吃这里的值；顶栏的语言/主题是原生 <select>（系统菜单），无影响。
    */
+  /*
+   * 公开分享「视频列表页」画布：调色面板导出 2026-12-06 · 1 处改动。
+   * 只挂在 ShareShell 的列表内容列上，审片页/密码门/错误态不在此列。
+   */
+  :root:not(.dark):not([data-theme]) [data-share-video-list] {
+    --background: 0 0% 100%; /* #ffffff */
+  }
+
+  /*
+   * 公开分享「视频列表页」深色调色：调色面板导出 2026-12-06。
+   * 只匹配列表内容列及其 [data-review-surface] 网格根，审片页没有这个祖先，不受影响。
+   */
+  .dark [data-share-video-list],
+  .dark [data-share-video-list] [data-review-surface] {
+    --background: 233 19.1% 9.2%; /* #13141c */
+    --foreground: 0 0% 100%; /* #ffffff */
+  }
+
+  /*
+   * 审片页窄栏：调色面板导出 2026-12-06。
+   * 只挂在审片页外壳上，视频列表页的灰窄栏不受影响。
+   */
+  :root:not(.dark):not([data-theme]) [data-share-review-surface] [data-share-rail] {
+    --share-rail-gradient: linear-gradient(to top, #f3c1f5 0, #ffffff 130px);
+  }
+
+  @media (min-width: 1024px) {
+    :root:not(.dark):not([data-theme]) [data-share-review-surface] [data-review-shell] > :first-child > :first-child {
+      border-radius: 0;
+    }
+  }
+
   [data-review-surface] {
     --review-tint-layer: 1; /* 没有消费者，只是让这层在 DOM 里量得到、在仓库里 grep 得到 */
     --review-canvas: var(--background);
@@ -573,6 +608,9 @@
 @media (min-width: 1024px) {
   [data-review-player-column] {
     transition: padding-left 320ms cubic-bezier(.4, 0, .2, 1);
+  }
+  [data-share-review-surface] [data-video-menu-panel] {
+    left: calc(56px + 0.5rem);
   }
 }
 

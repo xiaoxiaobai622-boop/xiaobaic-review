@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Check, GitCompareArrows, Share2 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import ThumbnailReel from '@/components/ThumbnailReel'
@@ -87,6 +87,8 @@ export interface ReviewWorkspaceProps {
   smtpConfigured?: boolean
   /** 后台页的下载入口仍在项目信息里，播放器这枚按钮保持隐藏。 */
   hidePlayerDownload?: boolean
+  /** 公开分享页审片壳：顶栏通栏铺满，lg 起下方内容区向右让出左侧 56px 分类栏。 */
+  railOffset?: boolean
   slots?: {
     leadingAction?: ReactNode
     /** 顶栏右侧身份前的补充信息（例如分享链接剩余次数）。 */
@@ -104,6 +106,11 @@ export interface ReviewWorkspaceProps {
   timestampDisplayMode?: 'TIMECODE' | 'AUTO'
   /** 流令牌仍在首次水合期间，先保留双栏骨架占位而不是闪出「暂无视频」。 */
   videosLoading?: boolean
+  /** 公开分享审片页由外层窄栏与顶栏共用左侧抽屉。 */
+  drawerOpen?: boolean
+  onDrawerOpenChange?: (open: boolean) => void
+  onTitleTriggerClick?: () => void
+  drawerContent?: ReactNode
 }
 
 function latestByName(videos: any[], name: string) {
@@ -124,9 +131,14 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
     clientName = '', clientEmail = null, adminUser = null, recipients = [], allowClientAssetUpload = false,
     isPasswordProtected = false, identity, actions, hideComments = false, commentPanelAvailable = true, slots,
     initialSeekTime, initialVideoIndex, followLatestVersion = true, focusCommentId = null, restrictCommentsToLatestVersion = false, smtpConfigured = false, hidePlayerDownload = false,
+    railOffset = false,
     usePreviewForApprovedPlayback = false, timestampDisplayMode,
     showSupportMenu = false,
     videosLoading = false,
+    drawerOpen,
+    onDrawerOpenChange,
+    onTitleTriggerClick,
+    drawerContent,
   } = props
   const tu = useTranslations('videoUi')
   const tv = useTranslations('videos')
@@ -139,6 +151,8 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
   const [knownVideos, setKnownVideos] = useState<Map<string, any>>(() => new Map())
   const [pinnedVideoId, setPinnedVideoId] = useState<string | null>(null)
   const [videoMenuOpen, setVideoMenuOpen] = useState(false)
+  const resolvedMenuOpen = drawerOpen !== undefined ? drawerOpen : videoMenuOpen
+  const playerColumnRef = useRef<HTMLDivElement>(null)
   const stableVideos = useMemo(() => {
     return videos.map((video: any) => {
       if (hasPlaybackUrl(video)) return video
@@ -205,6 +219,24 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
   const selectedVideo = pinnedVideo ?? latestByName(videos, activeVideoName) ?? fallbackRawVideo
   const showCommentPanel = commentPanelAvailable && !hideComments
   const commentPanelPresence = usePresence(showCommentPanel, 200)
+
+  // 首帧骨架阶段也提前按 16:9 舞台同步 --review-video-width，避免进入或切集时输入框先宽后窄跳变。
+  useLayoutEffect(() => {
+    const column = playerColumnRef.current
+    if (!column) return
+    const sync = () => {
+      const stage = column.querySelector('[data-review-video-stage]')
+      if (!stage) return
+      const width = stage.getBoundingClientRect().width
+      if (width > 0) column.style.setProperty('--review-video-width', `${width}px`)
+    }
+    sync()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(sync)
+    const stage = column.querySelector('[data-review-video-stage]')
+    if (stage) observer.observe(stage)
+    return () => observer.disconnect()
+  }, [videos.length, showCommentPanel, resolvedMenuOpen])
   const canCompare = capabilities.canCompareVersions && videos.length > 1
   const menuExtra = slots?.menuExtra ? (
     <>
@@ -214,7 +246,15 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
   ) : undefined
 
   return (
-    <div data-review-surface data-review-shell className="min-h-screen sm:fixed sm:inset-0 bg-background flex flex-col sm:overflow-hidden">
+    <div
+      data-review-surface
+      data-review-shell
+      className={`flex flex-col bg-background ${
+        railOffset
+          ? 'min-h-0 flex-1 overflow-y-auto lg:fixed lg:inset-0 lg:overflow-hidden'
+          : 'min-h-screen sm:fixed sm:inset-0 sm:overflow-hidden'
+      }`}
+    >
       <ThumbnailReel
         showSupport={showSupportMenu}
         videosByName={videosByName}
@@ -226,7 +266,10 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
         showComparisonAction={false}
         teamName={project.team?.name || ''}
         teamAvatarUrl={project.team?.avatarUrl || null}
-        onExpandedChange={setVideoMenuOpen}
+        expanded={drawerOpen}
+        onExpandedChange={onDrawerOpenChange ?? setVideoMenuOpen}
+        onTitleClick={onTitleTriggerClick}
+        drawerContent={drawerContent}
         showCommentToggle={commentPanelAvailable && Boolean(actions.onToggleComments)}
         isCommentPanelVisible={showCommentPanel}
         onToggleCommentPanel={actions.onToggleComments}
@@ -296,7 +339,7 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
         }
       />
 
-      <div className="flex min-h-0 flex-1 flex-col gap-2 p-2 sm:flex-row sm:gap-4 sm:py-0 sm:pr-0 sm:pl-4">
+      <div className={`flex min-h-0 flex-1 flex-col gap-2 p-2 sm:flex-row sm:gap-4 sm:py-0 sm:pr-0 sm:pl-4 ${railOffset ? 'lg:ml-[56px]' : ''}`}>
         {videos.length === 0 && !videosLoading ? (
           slots?.emptyState ?? (
             <div className="flex-1 flex items-center justify-center p-4">
@@ -309,16 +352,14 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
           )
         ) : (
           <>
-            <div data-review-player-column data-tutorial="video-player" data-video-menu-open={videoMenuOpen ? 'true' : undefined} className={`flex min-w-0 flex-col rounded-[8px] bg-[hsl(var(--review-gutter))] sm:h-full sm:min-h-0 sm:flex-1 sm:px-[2px] sm:pt-[10px] sm:pb-[10px] ${videoMenuOpen ? 'lg:pl-[275px]' : ''} ${showCommentPanel ? 'sm:flex-[2] 2xl:flex-[2.5]' : ''}`}>
+            <div ref={playerColumnRef} data-review-player-column data-tutorial="video-player" data-video-menu-open={resolvedMenuOpen ? 'true' : undefined} className={`flex min-w-0 flex-col rounded-[8px] bg-[hsl(var(--review-gutter))] sm:h-full sm:min-h-0 sm:flex-1 sm:px-[2px] sm:pt-[10px] sm:pb-[10px] ${resolvedMenuOpen ? 'lg:pl-[275px]' : ''} ${showCommentPanel ? 'sm:flex-[2] 2xl:flex-[2.5]' : ''}`}>
               {videos.length === 0 ? (
-                <div className="skeleton-group flex min-h-0 flex-1 flex-col p-2" role="status" aria-live="polite" aria-busy="true">
+                <div className="skeleton-group flex min-h-0 flex-1 flex-col" role="status" aria-live="polite" aria-busy="true">
                   <span className="sr-only">{tv('loadingVideo')}</span>
-                  <div className="skeleton min-h-[200px] flex-1 rounded-[6px]" />
-                  <div className="mt-3 flex items-center gap-3">
-                    <div className="skeleton h-8 w-8 rounded-full" />
-                    <div className="skeleton h-1.5 flex-1 rounded-full" />
-                    <div className="skeleton h-4 w-16 rounded" />
-                  </div>
+                  <div
+                    data-review-video-stage
+                    className="skeleton mb-[76px] aspect-video w-full max-h-[56vh] rounded-[8px] lg:mb-[67px] lg:max-h-none lg:min-h-0 lg:flex-1 lg:w-auto lg:max-w-full lg:self-center"
+                  />
                 </div>
               ) : (
                 <VideoPlayer
@@ -364,7 +405,7 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
                   projectInfoClassName="mt-2 lg:order-3 xl:mt-0"
                 />
               )}
-              <div id="review-comment-composer" className="pt-[2px] lg:mx-auto lg:mt-auto lg:w-[var(--review-video-width,100%)]" />
+              <div id="review-comment-composer" className={`pt-[2px] lg:mx-auto lg:mt-auto lg:w-[var(--review-video-width,100%)] ${showCommentPanel ? 'min-h-[84px]' : ''}`} />
             </div>
 
             {commentPanelAvailable && (

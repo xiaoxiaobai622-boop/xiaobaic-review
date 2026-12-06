@@ -5,9 +5,12 @@ import { useTranslations } from 'next-intl'
 export function ReviewWorkspaceSkeleton({
   mode = 'player',
   label,
+  embedded = false,
 }: {
   mode?: 'player' | 'grid'
   label?: string
+  /** 分享页已经有 ShareShell：骨架只填内容列，不再自己 fixed 到视口。 */
+  embedded?: boolean
 }) {
   const tc = useTranslations('common')
   const statusLabel = label || tc('loading')
@@ -16,7 +19,7 @@ export function ReviewWorkspaceSkeleton({
     return (
       <div
         data-review-surface
-        className="fixed inset-0 flex flex-col overflow-hidden bg-background"
+        className={`${embedded ? 'flex min-h-0 flex-1' : 'fixed inset-0'} flex flex-col overflow-hidden bg-background`}
         aria-busy="true"
       >
         <span className="sr-only" role="status" aria-live="polite">
@@ -58,7 +61,7 @@ export function ReviewWorkspaceSkeleton({
   return (
     <div
       data-review-surface
-      className="flex h-dvh flex-col overflow-hidden bg-[hsl(var(--review-shell))] text-foreground select-none"
+      className={`${embedded ? 'flex min-h-0 flex-1 lg:fixed lg:inset-0' : 'flex h-dvh'} flex-col overflow-hidden bg-[hsl(var(--review-shell))] text-foreground select-none`}
       aria-busy="true"
     >
       <span className="sr-only" role="status" aria-live="polite">
@@ -66,7 +69,7 @@ export function ReviewWorkspaceSkeleton({
       </span>
 
       {/* Top ThumbnailReel bar */}
-      <div className="flex h-[52px] shrink-0 items-center justify-between gap-3 px-3 sm:px-4">
+      <div className={`flex ${embedded ? 'h-[50px]' : 'h-[52px]'} shrink-0 items-center justify-between gap-3 px-3 sm:px-4`}>
         <div className="skeleton h-8 w-36 rounded-[8px]" />
         <div className="skeleton hidden h-8 w-44 rounded-[8px] md:block" />
         <div className="flex items-center gap-2">
@@ -77,7 +80,7 @@ export function ReviewWorkspaceSkeleton({
       </div>
 
       {/* Main split workspace: left player gutter + right comments panel */}
-      <div className="flex min-h-0 flex-1 flex-col gap-2 p-2 sm:flex-row sm:gap-4 sm:py-0 sm:pr-0 sm:pl-4">
+      <div className={`flex min-h-0 flex-1 flex-col gap-2 p-2 sm:flex-row sm:gap-4 sm:py-0 sm:pr-0 sm:pl-4 ${embedded ? 'lg:ml-[56px]' : ''}`}>
         <div className="flex min-w-0 flex-1 flex-col rounded-[8px] bg-[hsl(var(--review-gutter))] p-3 sm:h-full sm:min-h-0 sm:flex-[2] 2xl:flex-[2.5]">
           <div className="skeleton min-h-[200px] flex-1 rounded-[6px]" />
           <div className="mt-3 flex items-center gap-3">

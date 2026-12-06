@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef, useEffect, useMemo, useCallback } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { Video, ProjectStatus, Comment } from '@prisma/client'
 import { ChevronLeft, ChevronRight, LoaderCircle, Play, Pause, SkipBack, SkipForward } from 'lucide-react'
@@ -387,7 +387,7 @@ export default function VideoPlayer({
 
   // 播放器下面那段留给控制条的空白：只减当前空白的一半，不按固定值扣，
   // 否则控制条更高的窗口里会把缝直接吃掉。
-  useEffect(() => {
+  useLayoutEffect(() => {
     let observer: ResizeObserver | undefined
     let frame = 0
     let tries = 0
@@ -1015,7 +1015,7 @@ export default function VideoPlayer({
   }, [activeVideoUrl, activeHlsUrl])
 
   // 播控条和评论输入框跟着 16:9 画面走，而不是铺满更宽的播放器栏。
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!fillContainer) return
     const stage = videoWrapperRef.current
     const column = stage?.closest('[data-review-player-column]')
@@ -1032,7 +1032,6 @@ export default function VideoPlayer({
     }
     return () => {
       observer?.disconnect()
-      column.style.removeProperty('--review-video-width')
     }
   }, [fillContainer, activeVideoUrl, activeHlsUrl])
 
@@ -2213,7 +2212,7 @@ export default function VideoPlayer({
               ref={videoWrapperRef}
               data-review-video-stage
               data-review-player-surface
-              className={`group relative mb-[76px] w-full max-h-[56vh] lg:mb-[var(--review-surface-mb,76px)] overflow-visible rounded-[8px] aspect-video ${playerSurfaceClassName} ${playerFrameClassName} ${
+              className={`group relative mb-[76px] w-full max-h-[56vh] lg:mb-[var(--review-surface-mb,67px)] overflow-visible rounded-[8px] aspect-video ${playerSurfaceClassName} ${playerFrameClassName} ${
                 fillContainer ? 'lg:max-h-none lg:min-h-0 lg:flex-1 lg:w-auto lg:max-w-full lg:self-center' : ''
               }`}
               style={{

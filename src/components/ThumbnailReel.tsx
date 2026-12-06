@@ -1,10 +1,11 @@
 'use client'
 
 import Image from 'next/image'
-import { useId, useRef, useEffect, useState, useMemo } from 'react'
+import { useId, useRef, useEffect, useState, useMemo, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { Check, CheckCircle2, ChevronLeft, ChevronRight, FileDown, Film, ArrowLeft, GitCompareArrows, MessageSquare, Sparkles } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useRetainedValue } from '@/hooks/usePresence'
 import { InitialsAvatar } from '@/components/InitialsAvatar'
 import ReviewMoreMenu from '@/components/ReviewMoreMenu'
 import { SharedHover } from '@/components/ui/SharedHover'
@@ -45,6 +46,11 @@ interface ThumbnailReelProps {
   comments?: Array<{ videoId?: string | null }>
   /** Backstage review pages expose 客服 in the More menu; public share pages don't. */
   showSupport?: boolean
+  /** 受控展开态（公开分享审片页左侧窄栏与顶栏标题共用抽屉）。 */
+  expanded?: boolean
+  onTitleClick?: () => void
+  /** 抽屉自定义内容（如图片/文档面板）；未传时渲染原有视频列表。 */
+  drawerContent?: React.ReactNode
 }
 
 export default function ThumbnailReel({
@@ -69,6 +75,9 @@ export default function ThumbnailReel({
   leadingAction,
   comments = [],
   showSupport = false,
+  expanded,
+  onTitleClick,
+  drawerContent,
 }: ThumbnailReelProps) {
   const tShare = useTranslations('share')
   const tVideos = useTranslations('videos')
@@ -76,19 +85,43 @@ export default function ThumbnailReel({
   const tc = useTranslations('common')
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   // Start collapsed on first load
-  const [isExpanded, setIsExpanded] = useState(false)
+  const [uncontrolledExpanded, setUncontrolledExpanded] = useState(false)
+  const isExpanded = expanded !== undefined ? expanded : uncontrolledExpanded
   const [selectedVersionId, setSelectedVersionId] = useState<string>('')
   const hasScrolledRef = useRef(false)
   const nameTriggerRef = useRef<HTMLButtonElement>(null)
   const menuId = useId()
+  const retainedDrawerContent = useRetainedValue(drawerContent ?? null, 320)
+  const activeDrawerContent = isExpanded ? (drawerContent ?? null) : retainedDrawerContent.value
+
+  const setExpandedState = useCallback(
+    (next: boolean) => {
+      if (expanded === undefined) setUncontrolledExpanded(next)
+      onExpandedChange?.(next)
+    },
+    [expanded, onExpandedChange],
+  )
 
   const handleToggleExpanded = () => {
-    setIsExpanded((current) => !current)
+    if (onTitleClick) {
+      onTitleClick()
+      return
+    }
+    setExpandedState(!isExpanded)
   }
 
   useEffect(() => {
-    onExpandedChange?.(isExpanded)
-  }, [isExpanded, onExpandedChange])
+    if (expanded === undefined) onExpandedChange?.(uncontrolledExpanded)
+  }, [expanded, uncontrolledExpanded, onExpandedChange])
+
+  useEffect(() => {
+    if (!isExpanded) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setExpandedState(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isExpanded, setExpandedState])
 
   // Keep the project order stable; approval is a state, not a sort priority.
   const videoNames = useMemo(() => {
@@ -116,7 +149,7 @@ export default function ThumbnailReel({
 
   // The popup list mounts a frame after opening; center the active video once it exists.
   useEffect(() => {
-    if (!isExpanded || !activeVideoName || hasScrolledRef.current) return
+    if (!isExpanded || activeDrawerContent || !activeVideoName || hasScrolledRef.current) return
     let frame = 0
     let tries = 0
     const centerActive = () => {
@@ -134,7 +167,7 @@ export default function ThumbnailReel({
     }
     centerActive()
     return () => cancelAnimationFrame(frame)
-  }, [activeVideoName, videoNames, isExpanded])
+  }, [activeVideoName, activeDrawerContent, videoNames, isExpanded])
 
   // Reset scroll flag when collapsing
   useEffect(() => {
@@ -341,7 +374,7 @@ export default function ThumbnailReel({
       {isExpanded && (
         <div
           className="fixed inset-0 z-30"
-          onClick={() => setIsExpanded(false)}
+          onClick={() => setExpandedState(false)}
           aria-hidden="true"
         />
       )}
@@ -356,30 +389,31 @@ export default function ThumbnailReel({
         data-open={isExpanded ? 'true' : 'false'}
         className="scrollbar-hidden absolute left-2 top-full z-40 mt-1 max-h-[calc(100dvh-84px)] w-[270px] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-md border border-border/70 bg-background/95 p-1.5 shadow-lg backdrop-blur-md sm:max-h-[calc(100dvh-58px)]"
       >
-        <SharedHover radius={4} graceMs={80}>
-          {videoNames.map((name) => {
-            const videos = videosByName[name]
-            const hasApprovedVideo = videos.some((v: any) => v.approved === true)
-            const latestVideo = getLatestVideo(videos)
-            const latestVersionLabel = latestVideo?.versionLabel || `v${latestVideo?.version || 1}`
-            const feedbackCount = commentCountByName.get(name) || 0
-            const thumbnailUrl = thumbnailsByName.get(name)
-            const isActive = activeVideoName === name
+        {activeDrawerContent ?? (
+          <SharedHover radius={4} graceMs={80}>
+            {videoNames.map((name) => {
+              const videos = videosByName[name]
+              const hasApprovedVideo = videos.some((v: any) => v.approved === true)
+              const latestVideo = getLatestVideo(videos)
+              const latestVersionLabel = latestVideo?.versionLabel || `v${latestVideo?.version || 1}`
+              const feedbackCount = commentCountByName.get(name) || 0
+              const thumbnailUrl = thumbnailsByName.get(name)
+              const isActive = activeVideoName === name
 
-            return (
-              <button
-                key={name}
-                type="button"
-                role="menuitemradio"
-                aria-checked={isActive}
-                data-video-option
-                data-hover-item=""
-                onClick={() => {
-                  onVideoSelect(name)
-                  setIsExpanded(false)
-                }}
-                className={popupStyles.item}
-              >
+              return (
+                <button
+                  key={name}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={isActive}
+                  data-video-option
+                  data-hover-item=""
+                  onClick={() => {
+                    onVideoSelect(name)
+                    setExpandedState(false)
+                  }}
+                  className={popupStyles.item}
+                >
                 <span className="relative block aspect-video w-[72px] shrink-0 overflow-hidden rounded-[4px] bg-black">
                   {thumbnailUrl ? (
                     <Image
@@ -421,10 +455,11 @@ export default function ThumbnailReel({
                 </span>
 
                 {isActive && <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />}
-              </button>
-            )
-          })}
-        </SharedHover>
+                </button>
+              )
+            })}
+          </SharedHover>
+        )}
       </div>
     </div>
   )

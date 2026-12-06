@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
     // where two concurrent reads both miss and both try to create.
     const settings = await prisma.settings.upsert({
       where: { id: 'default' },
-      create: { id: 'default' },
+      create: { id: 'default', defaultTheme: 'dark' },
       update: {},
     })
 
@@ -478,7 +478,7 @@ export async function PATCH(request: NextRequest) {
       create: {
         id: 'default',
         enableSourceQualityPlayback: enableSourceQualityPlayback ?? false,
-        defaultTheme: defaultTheme || 'auto',
+        defaultTheme: defaultTheme || 'dark',
         accentColor: accentColor || 'blue',
         companyName,
         brandingLogoPath: brandingLogoPath || null,

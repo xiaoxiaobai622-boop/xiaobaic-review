@@ -49,15 +49,25 @@ function timeOf(item: WhatsNewItem) {
 }
 
 /** 侧栏底部：原来「帮助」的位置，现在放平台的新增功能。 */
-export default function RailWhatsNew({ className }: { className?: string }) {
+export default function RailWhatsNew({
+  className,
+  enabled = true,
+  disabledMessage = '登录后可查看新增功能。',
+}: {
+  className?: string
+  /** 分享页匿名访客没有账号会话：保留入口，但不发一条注定 401 的请求。 */
+  enabled?: boolean
+  disabledMessage?: string
+}) {
   const pathname = usePathname()
   const lastPathRef = useRef<string | null>(null)
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState<WhatsNewItem[] | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(enabled)
   const [error, setError] = useState(false)
 
   const load = useCallback(async (showLoading: boolean) => {
+    if (!enabled) return
     if (showLoading) setLoading(true)
     setError(false)
     try {
@@ -72,22 +82,29 @@ export default function RailWhatsNew({ className }: { className?: string }) {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [enabled])
 
   useEffect(() => {
+    if (!enabled) {
+      setLoading(false)
+      setItems(null)
+      setError(false)
+      return
+    }
     void load(true)
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void load(false)
     }, 30_000)
     return () => window.clearInterval(timer)
-  }, [load])
+  }, [enabled, load])
 
   useEffect(() => {
-    if (!open) return
+    if (!enabled || !open) return
     void load(false)
-  }, [open, load])
+  }, [enabled, open, load])
 
   useEffect(() => {
+    if (!enabled) return
     if (lastPathRef.current === null) {
       lastPathRef.current = pathname
       return
@@ -96,7 +113,7 @@ export default function RailWhatsNew({ className }: { className?: string }) {
       lastPathRef.current = pathname
       void load(false)
     }
-  }, [load, pathname])
+  }, [enabled, load, pathname])
 
   useEffect(() => {
     const onRead = (event: Event) => {
@@ -167,10 +184,16 @@ export default function RailWhatsNew({ className }: { className?: string }) {
     >
       <div className="min-h-0 flex-1 overflow-y-auto bg-popover">
         <div className="flex flex-col gap-4 px-3 py-4">
-          {items === null && loading && (
+          {!enabled && (
+            <div className="flex min-h-[360px] flex-col items-center justify-center gap-2 px-6 text-center">
+              <WhatsNewIcon className="h-10 w-10 text-muted-foreground/25" />
+              <p className="text-sm text-muted-foreground">{disabledMessage}</p>
+            </div>
+          )}
+          {enabled && items === null && loading && (
             <p className="text-sm text-muted-foreground">正在载入新增功能…</p>
           )}
-          {items === null && !loading && error && (
+          {enabled && items === null && !loading && error && (
             <div className="text-sm text-muted-foreground">
               <p>新增功能读取失败，稍后会自动重试。</p>
               <button

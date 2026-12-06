@@ -29,7 +29,7 @@ interface WechatSession {
 }
 
 interface ReviewLoginActionsProps {
-  onIdentityChange?: (identity: { name: string | null; email: string | null } | null) => void
+  onIdentityChange?: (identity: { name: string | null; email: string | null; avatarUrl?: string | null } | null) => void
   compact?: boolean
   openSignal?: number
   onOpenChange?: (open: boolean) => void
@@ -51,10 +51,15 @@ function contactNameOf(
   return user.name || maskPhoneDisplay(user.phone) || email || (user.email ? wechatFallback : null)
 }
 
-function notifyReviewAuth(authenticated: boolean, name: string | null = null, email: string | null = null) {
+function notifyReviewAuth(
+  authenticated: boolean,
+  name: string | null = null,
+  email: string | null = null,
+  avatarUrl: string | null = null,
+) {
   if (typeof window === 'undefined') return
   window.dispatchEvent(new CustomEvent('review-auth-changed', {
-    detail: { authenticated, name, email },
+    detail: { authenticated, name, email, avatarUrl },
   }))
 }
 
@@ -145,12 +150,14 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
       }
       setPasswordUser(identity)
       const email = getContactEmail(authData.user.email) || null
-      identityChangeRef.current?.({ name: identity.name, email })
-      notifyReviewAuth(true, identity.name, email)
+      const avatarUrl = authData.user.avatarUrl ?? null
+      identityChangeRef.current?.({ name: identity.name, email, avatarUrl })
+      notifyReviewAuth(true, identity.name, email, avatarUrl)
     } else if (wechatData.authenticated && wechatData.user) {
       const name = wechatData.user.name || null
-      identityChangeRef.current?.({ name, email: null })
-      notifyReviewAuth(true, name)
+      const avatarUrl = wechatData.user.avatarUrl ?? null
+      identityChangeRef.current?.({ name, email: null, avatarUrl })
+      notifyReviewAuth(true, name, null, avatarUrl)
     } else {
       setPasswordUser(null)
     }
@@ -216,8 +223,9 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
       const identity = { id: data.user?.id || '', name: contactNameOf(data.user, wechatUserLabel), email: data.user?.email || '', phone: data.user?.phone, role: data.user?.role, avatarUrl: data.user?.avatarUrl }
       setPasswordUser(identity)
       const email = getContactEmail(identity.email) || null
-      onIdentityChange?.({ name: identity.name, email })
-      notifyReviewAuth(true, identity.name, email)
+      const avatarUrl = identity.avatarUrl ?? null
+      onIdentityChange?.({ name: identity.name, email, avatarUrl })
+      notifyReviewAuth(true, identity.name, email, avatarUrl)
       updateOpen(false)
       setPassword('')
     } catch (loginError) {
@@ -286,8 +294,9 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
       const identity = { id: data.user?.id || '', name: contactNameOf(data.user, wechatUserLabel), email: data.user?.email || '', phone: data.user?.phone, role: data.user?.role, avatarUrl: data.user?.avatarUrl }
       setPasswordUser(identity)
       const email = getContactEmail(identity.email) || null
-      onIdentityChange?.({ name: identity.name, email })
-      notifyReviewAuth(true, identity.name, email)
+      const avatarUrl = identity.avatarUrl ?? null
+      onIdentityChange?.({ name: identity.name, email, avatarUrl })
+      notifyReviewAuth(true, identity.name, email, avatarUrl)
       updateOpen(false)
       setCode('')
       setCodeSent(false)

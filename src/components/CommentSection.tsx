@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef, useMemo, useId, type ReactNode } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useId, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Comment, Video } from '@prisma/client'
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card'
@@ -146,7 +146,7 @@ export default function CommentSection({
     }
   }, [hasReviewTabs, panelTab, searchExpanded])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const resolveComposer = () => {
       const target = document.getElementById('review-comment-composer')
       if (target) setComposerTarget(target)

@@ -16,6 +16,7 @@ import motion from '@/components/ui/surface-motion.module.css'
 import type { DrawingTool } from '@/types/annotations'
 import ReviewPopup from './ReviewPopup'
 import { SharedHover } from './ui/SharedHover'
+import WinterFrostOverlay from './WinterFrostOverlay'
 import styles from './review-popup.module.css'
 
 interface CommentInputProps {
@@ -260,7 +261,7 @@ export default function CommentInput({
   useLayoutEffect(() => {
     const el = editorRef.current
     if (!el) return
-    const update = () => setIsWideComposer(el.clientWidth >= 1040)
+    const update = () => setIsWideComposer(el.clientWidth >= 760)
     update()
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(update)
@@ -631,6 +632,7 @@ export default function CommentInput({
       onDrop={handleAttachmentDrop}
       onPaste={handleAttachmentPaste}
     >
+      {!isInlineReply && !currentVideoRestricted && <WinterFrostOverlay />}
       {isDraggingAttachment && (
         <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-[8px] border-2 border-dashed border-primary bg-primary/5 text-xs font-medium text-primary">
           松开添加附件
@@ -675,7 +677,7 @@ export default function CommentInput({
             </div>
           )}
 
-          <div className="relative flex flex-col gap-1">
+          <div className="relative z-10 flex flex-col gap-1">
             <div className="relative" ref={editorRef}>
               <Textarea
                 ref={textareaRef}
@@ -824,38 +826,42 @@ export default function CommentInput({
                     )}
                   </div>
                   {visibilityPillVisible && onVisibilityChange && (
-                    <button
-                      ref={visBtnRef}
-                      type="button"
-                      data-review-mint-outline
-                      onClick={toggleVisibilityDropdown}
-                      disabled={visibilityLocked}
-                      aria-disabled={visibilityLocked}
-                      className={cn(styles.trigger, 'pointer-events-auto inline-flex h-[28px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-border/70 bg-background px-2 text-[11px] font-medium text-foreground/80 transition-colors enabled:hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50')}
-                      aria-label={`评论可见性：${visibility === 'INTERNAL' ? '内部' : '公共'}`}
-                      aria-expanded={visOpen}
-                      aria-haspopup="menu"
-                      aria-controls={visOpen ? visId : undefined}
-                      data-review-popup-trigger
-                      title={visibilityTitle}
-                    >
-                      {visibility === 'INTERNAL' ? <Users className="h-3.5 w-3.5" /> : <Globe className="h-3.5 w-3.5" />}
-                      <span>{visibility === 'INTERNAL' ? '内部' : '公共'}</span>
-                      <ChevronDown className="h-3 w-3 text-muted-foreground" />
-                    </button>
+                    <span className="pointer-events-auto inline-flex shrink-0 rounded-md bg-card">
+                      <button
+                        ref={visBtnRef}
+                        type="button"
+                        data-review-mint-outline
+                        onClick={toggleVisibilityDropdown}
+                        disabled={visibilityLocked}
+                        aria-disabled={visibilityLocked}
+                        className={cn(styles.trigger, 'pointer-events-auto inline-flex h-[28px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-border/70 bg-background px-2 text-[11px] font-medium text-foreground/80 transition-colors enabled:hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50')}
+                        aria-label={`评论可见性：${visibility === 'INTERNAL' ? '内部' : '公共'}`}
+                        aria-expanded={visOpen}
+                        aria-haspopup="menu"
+                        aria-controls={visOpen ? visId : undefined}
+                        data-review-popup-trigger
+                        title={visibilityTitle}
+                      >
+                        {visibility === 'INTERNAL' ? <Users className="h-3.5 w-3.5" /> : <Globe className="h-3.5 w-3.5" />}
+                        <span>{visibility === 'INTERNAL' ? '内部' : '公共'}</span>
+                        <ChevronDown className="h-3 w-3 text-muted-foreground" />
+                      </button>
+                    </span>
                   )}
-                  <Button
-                    data-review-mint-outline
-                    onClick={onSubmit}
-                    variant="default"
-                    disabled={!canSubmit}
-                    size="icon"
-                    className="pointer-events-auto h-[28px] w-[40px] shrink-0"
-                    aria-label={loading ? tCommon('sending') : tCommon('send')}
-                    aria-busy={loading}
-                  >
-                    {loading ? <Loader2 style={{ width: 24, height: 24 }} className="animate-spin" /> : <SendPlaneIcon style={{ width: 24, height: 24 }} />}
-                  </Button>
+                  <span className="pointer-events-auto inline-flex shrink-0 rounded-lg bg-card">
+                    <Button
+                      data-review-mint-outline
+                      onClick={onSubmit}
+                      variant="default"
+                      disabled={!canSubmit}
+                      size="icon"
+                      className="pointer-events-auto h-[28px] w-[40px] shrink-0"
+                      aria-label={loading ? tCommon('sending') : tCommon('send')}
+                      aria-busy={loading}
+                    >
+                      {loading ? <Loader2 style={{ width: 24, height: 24 }} className="animate-spin" /> : <SendPlaneIcon style={{ width: 24, height: 24 }} />}
+                    </Button>
+                  </span>
                 </div>
               )}
             </div>

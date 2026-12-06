@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useRef, useState, useCallback, type ReactNode } from 'react'
 import { useTranslations } from 'next-intl'
 import { useSearchParams, usePathname, useRouter } from 'next/navigation'
 import ThumbnailGrid from '@/components/ThumbnailGrid'
@@ -10,7 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/components/ui/password-input'
 import { Button } from '@/components/ui/button'
-import { Lock, Check, Mail, KeyRound } from 'lucide-react'
+import { Lock, Check, Mail, KeyRound, FileText, Images, Film } from 'lucide-react'
 import BrandLogo from '@/components/BrandLogo'
 import { InitialsAvatar } from '@/components/InitialsAvatar'
 import { loadShareToken, saveShareToken, shareFetch, subscribeShareToken, renewShareToken, notifyShareSessionExpired, readShareTokenRaw } from '@/lib/share-token-store'
@@ -22,9 +22,12 @@ import ReverseShareUploadPanel from '@/components/ReverseShareUploadPanel'
 import ShareExpiryNote from '@/components/ShareExpiryNote'
 import ReviewWorkspace from '@/components/review/ReviewWorkspace'
 import { ReviewWorkspaceSkeleton } from '@/components/review/ReviewWorkspaceSkeleton'
+import ShareShell from '@/components/share/ShareShell'
+import ShareReviewMediaDrawer from '@/components/share/ShareReviewMediaDrawer'
+import { parseShareCategory, type ShareCategory } from '@/components/share/ShareRail'
 import { getReviewCapabilities, type ReviewCapabilities } from '@/lib/review-capabilities'
 import { apiFetch, attemptRefresh } from '@/lib/api-client'
-import { getAccessToken } from '@/lib/token-store'
+import { getAccessToken, getRefreshToken } from '@/lib/token-store'
 import SharePhotoSection from '@/components/SharePhotoSection'
 import ShareViewToggle, { loadShareViewMode, type ShareViewMode } from '@/components/ShareViewToggle'
 import ReviewLoginActions from '@/components/ReviewLoginActions'
@@ -200,8 +203,10 @@ export default function SharePageClient({ token }: SharePageClientProps) {
   const storageProvider = useStorageProvider()
   const supportsHls = storageProvider === 's3'
 
+  const activeTab = parseShareCategory(searchParams?.get('tab'))
   const urlTimestamp = searchParams?.get('t') ? parseFloat(searchParams.get('t')!) : null
-  const urlVideoName = searchParams?.get('video') || null
+  // 图片/文档分类不进入播放器；URL 里残留的 video 参数不参与视图判断。
+  const urlVideoName = activeTab === 'video' ? (searchParams?.get('video') || null) : null
   const urlFolderId = searchParams?.get('folder') || null
   const urlVersion = searchParams?.get('version') ? parseInt(searchParams.get('version')!, 10) : null
   const urlFocusCommentId = searchParams?.get('comment') || null
@@ -241,11 +246,13 @@ export default function SharePageClient({ token }: SharePageClientProps) {
   const [thumbnailsByName, setThumbnailsByName] = useState<Map<string, string>>(new Map())
   const [thumbnailsLoading, setThumbnailsLoading] = useState(true)
   const [viewMode, setViewMode] = useState<ShareViewMode>('grid')
-  const [albumCount, setAlbumCount] = useState(0)
+  const [imageCount, setImageCount] = useState<number | null>(null)
+  const [reviewDrawerCategory, setReviewDrawerCategory] = useState<ShareCategory | null>(null)
   const [reviewAuthenticated, setReviewAuthenticated] = useState(false)
   // Account-login contact for uploads. Kept apart from authenticatedEmail, which
   // the OTP recipient lookup and comment notifications already own.
   const [accountEmail, setAccountEmail] = useState<string | null>(null)
+  const [authenticatedAvatarUrl, setAuthenticatedAvatarUrl] = useState<string | null>(null)
   const [loginOpenSignal, setLoginOpenSignal] = useState(0)
 
   const sharePermissions = Array.isArray(project?.sharePermissions)
@@ -263,18 +270,20 @@ export default function SharePageClient({ token }: SharePageClientProps) {
   // broadening the guest project metadata response.
   const commentProjectId = project?.id || comments.find((comment: any) => typeof comment?.projectId === 'string')?.projectId || ''
 
-  const handleWechatIdentity = useCallback((identity: { name: string | null; email: string | null } | null) => {
+  const handleWechatIdentity = useCallback((identity: { name: string | null; email: string | null; avatarUrl?: string | null } | null) => {
     setReviewAuthenticated(Boolean(identity))
     if (identity?.name) setAuthenticatedName(identity.name)
     setAccountEmail(identity?.email ?? null)
+    setAuthenticatedAvatarUrl(identity ? (identity.avatarUrl ?? null) : null)
   }, [])
 
   useEffect(() => {
     const handleReviewAuthChange = (event: Event) => {
-      const detail = (event as CustomEvent<{ authenticated?: boolean; name?: string | null; email?: string | null }>).detail
+      const detail = (event as CustomEvent<{ authenticated?: boolean; name?: string | null; email?: string | null; avatarUrl?: string | null }>).detail
       setReviewAuthenticated(detail?.authenticated === true)
       if (detail?.authenticated && detail.name) setAuthenticatedName(detail.name)
       setAccountEmail(detail?.authenticated ? detail.email ?? null : null)
+      setAuthenticatedAvatarUrl(detail?.authenticated ? detail.avatarUrl ?? null : null)
       // 登录态确定后重取项目：分享接口要靠账号 Bearer 才能算出 viewer 能力。
       if (detail?.authenticated) refetchForIdentityRef.current()
     }
@@ -316,6 +325,25 @@ export default function SharePageClient({ token }: SharePageClientProps) {
     params.set('view', mode)
     router.replace(`${pathname}?${params.toString()}`, { scroll: false })
   }, [pathname, router, searchParams])
+
+  const handleCategoryChange = useCallback((category: ShareCategory) => {
+    if (viewState === 'player') {
+      // 审片页点击左侧分类栏：像顶栏标题一样打开/切换侧边抽屉，不退出播放器。
+      setReviewDrawerCategory((current) => (current === category ? null : category))
+      return
+    }
+    const params = new URLSearchParams(searchParams?.toString() || '')
+    params.set('tab', category)
+    if (category !== 'video') {
+      // 离开审片页时清掉播放器参数；分享 token 在路径里，不受影响。
+      params.delete('video')
+      params.delete('version')
+      params.delete('t')
+      params.delete('comment')
+      setViewState('grid')
+    }
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false })
+  }, [pathname, router, searchParams, viewState])
 
   const storageKey = token || ''
   const tokenCacheRef = useRef<Map<string, { video: any; mintedAt: number }>>(new Map())
@@ -582,6 +610,46 @@ export default function SharePageClient({ token }: SharePageClientProps) {
     } catch {
     }
   }, [activeVideoName, fetchComments, getConsentHeader, shareToken, storageKey, supportsHls, token, urlFolderId])
+
+  // 首屏的项目数据是在账号令牌恢复前取的，服务端只能按访客算能力。浏览器里有账号
+  // 令牌时补一次带 Authorization 的重取，评论/下载等能力才会按当前账号计算；
+  // 匿名访客不发这轮请求，免得无谓的 401。
+  const accountRefetchedRef = useRef(false)
+  useEffect(() => {
+    if (accountRefetchedRef.current || !isAuthenticated || !shareToken) return
+    if (!getRefreshToken() && !getAccessToken()) return
+    accountRefetchedRef.current = true
+    void fetchProjectData()
+  }, [isAuthenticated, shareToken, fetchProjectData])
+
+  // 图片分类的数量来自相册接口；只更新 badge，不改变栏宽/内容列宽。
+  const projectReady = Boolean(project)
+  const photoProjectId = project?.id as string | undefined
+  const projectHasPhotos = Boolean(project?.hasPhotos)
+  useEffect(() => {
+    let cancelled = false
+    if (!projectReady) {
+      setImageCount(null)
+      return
+    }
+    if (!projectHasPhotos || !photoProjectId || !shareToken) {
+      setImageCount(0)
+      return
+    }
+    void (async () => {
+      try {
+        const response = await shareFetch(token, `/api/projects/${photoProjectId}/photo-albums`, { cache: 'no-store' })
+        if (!response.ok) throw new Error(String(response.status))
+        const data = await response.json().catch(() => null)
+        const albums = Array.isArray(data?.albums) ? data.albums : []
+        const total = albums.reduce((sum: number, album: any) => sum + (Number(album?.photoCount) || 0), 0)
+        if (!cancelled) setImageCount(total)
+      } catch {
+        if (!cancelled) setImageCount(null)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [projectReady, projectHasPhotos, photoProjectId, shareToken, token])
 
   useEffect(() => {
     let isMounted = true
@@ -1146,7 +1214,18 @@ export default function SharePageClient({ token }: SharePageClientProps) {
   }, [project?.videosByName, shareToken, token, fetchVideoToken, urlVideoName])
 
   useEffect(() => {
+    if (viewState !== 'player') {
+      setReviewDrawerCategory(null)
+    }
+  }, [viewState])
+
+  useEffect(() => {
     if (!project?.videosByName) return
+
+    if (activeTab !== 'video') {
+      setViewState('grid')
+      return
+    }
 
     if (urlVideoName && project.videosByName[urlVideoName]) {
       setViewState('player')
@@ -1154,7 +1233,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
     }
 
     setViewState('grid')
-  }, [project?.videosByName, urlVideoName])
+  }, [activeTab, project?.videosByName, urlVideoName])
 
   const handleVideoSelect = useCallback((videoName: string) => {
     const videos = project.videosByName[videoName]
@@ -1174,6 +1253,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
     setViewState('player')
 
     const params = new URLSearchParams(searchParams?.toString() || '')
+    params.set('tab', 'video')
     params.set('video', videoName)
     params.delete('version')
     params.delete('t')
@@ -1316,9 +1396,38 @@ export default function SharePageClient({ token }: SharePageClientProps) {
     }
   }
 
+  const videoCount = project?.videosByName ? Object.keys(project.videosByName).length : null
+  // 新增功能、头像/团队菜单都是团队账号的内部能力；匿名/外部访客只保留安全入口。
+  const viewerRole = project?.viewer?.role
+  const isTeamMember = viewerRole === 'MEMBER' || viewerRole === 'MANAGER'
+  const whatsNewEnabled = isTeamMember
+  const accountMenuEnabled = isTeamMember
+  const categoryCounts = {
+    videos: videoCount,
+    images: project ? imageCount : null,
+    docs: null,
+  }
+  // 所有状态共用同一副外壳：栏宽从首帧固定，异步数据只更新 badge。
+  const withShareShell = (content: ReactNode, options?: { videoList?: boolean; review?: boolean }) => (
+    <ShareShell
+      active={viewState === 'player' ? (reviewDrawerCategory ?? 'video') : activeTab}
+      counts={categoryCounts}
+      onSelect={handleCategoryChange}
+      whatsNewEnabled={whatsNewEnabled}
+      accountMenuEnabled={accountMenuEnabled}
+      onRequireLogin={project ? requireReviewLogin : undefined}
+      externalViewerName={!accountMenuEnabled && reviewAuthenticated ? (authenticatedName || t('guestAvatar')) : null}
+      externalViewerAvatarUrl={!accountMenuEnabled && reviewAuthenticated ? authenticatedAvatarUrl : null}
+      videoListSurface={options?.videoList}
+      reviewSurface={options?.review}
+    >
+      {content}
+    </ShareShell>
+  )
+
   if (accessFailure) {
-    return (
-      <div className="flex-1 min-h-0 bg-background flex items-center justify-center p-4">
+    return withShareShell(
+      <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto bg-background p-4">
         <div role="alert" className="w-full max-w-md rounded-lg border border-border bg-card p-6 text-center">
           <Lock className="mx-auto h-10 w-10 text-muted-foreground" aria-hidden />
           <p className="mt-3 text-sm text-foreground">
@@ -1337,13 +1446,17 @@ export default function SharePageClient({ token }: SharePageClientProps) {
   }
 
   if (showInitialSkeleton) {
-    return <ReviewWorkspaceSkeleton mode={urlVideoName ? 'player' : 'grid'} label={tc('loading')} />
+    const initialPlayer = Boolean(urlVideoName)
+    return withShareShell(
+      <ReviewWorkspaceSkeleton embedded mode={initialPlayer ? 'player' : 'grid'} label={tc('loading')} />,
+      initialPlayer ? { review: true } : undefined,
+    )
   }
 
   if (isPasswordProtected && !isAuthenticated) {
-    return (
-      <div className="flex-1 min-h-0 bg-background flex items-center justify-center p-4">
-        <div className="fixed top-3 right-3 z-20 flex items-center gap-2">
+    return withShareShell(
+      <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto bg-background p-4">
+        <div className="fixed right-3 top-[calc(var(--share-tabs-height,0px)+0.75rem)] z-20 flex items-center gap-2 lg:top-3">
           <LanguageToggle />
           <ThemeToggle />
         </div>
@@ -1509,8 +1622,8 @@ export default function SharePageClient({ token }: SharePageClientProps) {
   }
 
   if (!project) {
-    return (
-      <div className="flex-1 min-h-0 bg-background flex items-center justify-center p-4">
+    return withShareShell(
+      <div className="flex min-h-0 flex-1 items-center justify-center bg-background p-4">
         <Card className="bg-card border-border">
           <CardContent className="py-12 text-center">
             <p className="text-muted-foreground">{t('projectNotFound')}</p>
@@ -1569,8 +1682,9 @@ export default function SharePageClient({ token }: SharePageClientProps) {
   if (viewState === 'grid') {
     return (
       <>
-      <div data-review-surface className="fixed inset-0 bg-background flex flex-col overflow-hidden">
-        <ReviewBetaBanner />
+      {withShareShell(
+      <div data-review-surface className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+        <ReviewBetaBanner className="border-b border-border bg-white dark:bg-muted/60" />
         <div className="relative flex items-center justify-between gap-2 border-b border-border bg-background px-3 py-2 shadow-[0_1px_3px_rgba(0,0,0,0.08)] sm:px-4 z-20 flex-shrink-0 dark:shadow-[0_1px_3px_rgba(0,0,0,0.5)]">
           <div className="relative z-10 flex min-w-0 flex-1 items-center gap-2" data-tutorial="grid-actions">
             <InitialsAvatar name={teamDisplayName} src={teamAvatarUrl} size="sm" isInternal />
@@ -1606,11 +1720,11 @@ export default function SharePageClient({ token }: SharePageClientProps) {
               <LanguageToggle compact />
               <ThemeToggle compact />
             </SharedHover>
-            <ShareViewToggle viewMode={viewMode} onChange={handleViewModeChange} />
+            {activeTab !== 'docs' && <ShareViewToggle viewMode={viewMode} onChange={handleViewModeChange} />}
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto" data-hide-scrollbar>
+        <div className="min-h-0 flex-1 overflow-y-auto" data-hide-scrollbar>
             <div className="w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-8">
               <div className="relative mb-4 sm:mb-6">
                 <div
@@ -1623,29 +1737,64 @@ export default function SharePageClient({ token }: SharePageClientProps) {
                   {project.title}
                 </h1>
               </div>
-              <ThumbnailGrid
-                videosByName={project.videosByName}
-                thumbnailsByName={thumbnailsByName}
-                thumbnailsLoading={thumbnailsLoading}
-                onVideoSelect={handleVideoSelect}
-                projectDescription={isGuest ? undefined : project.description}
-                allowAssetDownload={canDownload}
-                viewMode={viewMode}
-                albumCount={albumCount}
-                comments={comments}
-              />
-              {project.hasPhotos && project.id && shareToken && (
-                <SharePhotoSection
-                  projectId={project.id}
-                  shareToken={shareToken}
-                  allowPhotoDownload={Boolean(project.allowPhotoDownload) && canDownload}
-                  viewMode={viewMode}
-                  onAlbumCount={setAlbumCount}
-                />
+              {activeTab === 'video' && (
+                videoCount === 0 ? (
+                  <div className="mx-auto flex max-w-xl flex-col items-center px-6 py-16 text-center">
+                    <Film className="h-10 w-10 text-muted-foreground" aria-hidden="true" />
+                    <p className="mt-3 text-sm text-muted-foreground">{t('noVideosReady')}</p>
+                  </div>
+                ) : (
+                  <ThumbnailGrid
+                    videosByName={project.videosByName}
+                    thumbnailsByName={thumbnailsByName}
+                    thumbnailsLoading={thumbnailsLoading}
+                    onVideoSelect={handleVideoSelect}
+                    projectDescription={isGuest ? undefined : project.description}
+                    allowAssetDownload={canDownload}
+                    viewMode={viewMode}
+                    albumCount={0}
+                    comments={comments}
+                  />
+                )
+              )}
+              {activeTab === 'images' && (
+                imageCount === 0 ? (
+                  <div className="mx-auto flex max-w-xl flex-col items-center px-6 py-16 text-center">
+                    <Images className="h-10 w-10 text-muted-foreground" aria-hidden="true" />
+                    <h2 className="mt-4 text-lg font-semibold text-foreground">{t('imagesEmptyTitle')}</h2>
+                    <p className="mt-2 text-sm text-muted-foreground">{t('imagesEmptyBody')}</p>
+                  </div>
+                ) : project.hasPhotos && project.id && shareToken ? (
+                  <SharePhotoSection
+                    projectId={project.id}
+                    shareToken={shareToken}
+                    allowPhotoDownload={Boolean(project.allowPhotoDownload) && canDownload}
+                    viewMode={viewMode}
+                  />
+                ) : (
+                  <div className="mx-auto flex max-w-xl flex-col items-center px-6 py-16 text-center">
+                    <Images className="h-10 w-10 text-muted-foreground" aria-hidden="true" />
+                    <h2 className="mt-4 text-lg font-semibold text-foreground">{t('imagesEmptyTitle')}</h2>
+                    <p className="mt-2 text-sm text-muted-foreground">{t('imagesEmptyBody')}</p>
+                  </div>
+                )
+              )}
+              {activeTab === 'docs' && (
+                <div className="mx-auto flex max-w-xl flex-col items-center px-6 py-16 text-center">
+                  <span className="rounded-full bg-muted px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+                    {t('notAvailableYet')}
+                  </span>
+                  <FileText className="mt-4 h-10 w-10 text-muted-foreground" aria-hidden="true" />
+                  <h2 className="mt-4 text-lg font-semibold text-foreground">{t('docsUnavailableTitle')}</h2>
+                  <p className="mt-2 text-sm text-muted-foreground">{t('docsUnavailableBody')}</p>
+                  <p className="mt-2 text-xs text-muted-foreground">{t('docsUnavailableHint')}</p>
+                </div>
               )}
             </div>
         </div>
-      </div>
+      </div>,
+      { videoList: true }
+      )}
 
       {/* Privacy Disclosure Banner */}
       {project.settings?.privacyDisclosureEnabled && (
@@ -1694,7 +1843,9 @@ export default function SharePageClient({ token }: SharePageClientProps) {
 
   return (
     <>
+      {withShareShell(
       <ReviewWorkspace
+        railOffset
         project={{
           id: commentProjectId || project.id,
           title: project.title,
@@ -1764,7 +1915,29 @@ export default function SharePageClient({ token }: SharePageClientProps) {
         smtpConfigured={project.smtpConfigured}
         timestampDisplayMode={timestampDisplayMode}
         usePreviewForApprovedPlayback={project.usePreviewForApprovedPlayback}
-      />
+        drawerOpen={reviewDrawerCategory !== null}
+        onDrawerOpenChange={(open) => {
+          if (!open) setReviewDrawerCategory(null)
+          else setReviewDrawerCategory((current) => current ?? 'video')
+        }}
+        onTitleTriggerClick={() =>
+          setReviewDrawerCategory((current) => (current === 'video' ? null : 'video'))
+        }
+        drawerContent={
+          reviewDrawerCategory && reviewDrawerCategory !== 'video' ? (
+            <ShareReviewMediaDrawer
+              category={reviewDrawerCategory}
+              projectId={project.id}
+              shareToken={shareToken}
+              hasPhotos={Boolean(project.hasPhotos)}
+              imageCount={imageCount}
+              canDownload={Boolean(project.allowPhotoDownload) && canDownload}
+            />
+          ) : undefined
+        }
+      />,
+      { review: true }
+      )}
       {project.settings?.privacyDisclosureEnabled && (
         <PrivacyBanner customText={project.settings.privacyDisclosureText} slug={token} shareToken={shareToken} />
       )}

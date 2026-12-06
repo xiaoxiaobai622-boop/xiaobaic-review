@@ -16,13 +16,13 @@ export async function GET() {
     })
 
     return NextResponse.json({
-      defaultTheme: settings?.defaultTheme || 'auto',
+      defaultTheme: settings?.defaultTheme || 'dark',
       accentColor: settings?.accentColor || 'blue',
       brandingLogoPath: settings?.brandingLogoPath || null,
       companyName: settings?.companyName || '工作室',
     })
   } catch {
     // Default values on error
-    return NextResponse.json({ defaultTheme: 'auto', accentColor: 'blue', brandingLogoPath: null, companyName: '工作室' })
+    return NextResponse.json({ defaultTheme: 'dark', accentColor: 'blue', brandingLogoPath: null, companyName: '工作室' })
   }
 }

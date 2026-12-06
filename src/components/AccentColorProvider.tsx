@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useCallback } from 'react'
+import { useEffect, useLayoutEffect, useCallback } from 'react'
 import { applyThemeChoice, readStoredTheme, readThemeFromDom, resolveDefaultTheme } from '@/lib/theme'
 
 /**
@@ -20,7 +20,7 @@ export function AccentColorProvider() {
       const response = await fetch('/api/settings/theme')
       if (response.ok) {
         const data = await response.json()
-        const defaultTheme = data.defaultTheme || 'auto'
+        const defaultTheme = data.defaultTheme || 'dark'
 
         localStorage.setItem('adminDefaultTheme', defaultTheme)
 
@@ -31,6 +31,11 @@ export function AccentColorProvider() {
     } catch {
       // Keep the pre-paint theme from THEME_BOOTSTRAP_SCRIPT.
     }
+  }, [])
+
+  useLayoutEffect(() => {
+    const stored = readStoredTheme()
+    if (stored) applyThemeChoice(stored)
   }, [])
 
   useEffect(() => {

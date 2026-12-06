@@ -8,7 +8,7 @@ import { StorageConfigProvider, type StorageProvider } from "@/components/Storag
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages } from "next-intl/server";
 import { getConfiguredFaviconPath } from "@/lib/favicon-cache";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { AppDialogProvider } from "@/components/AppDialogProvider";
 import { THEME_BOOTSTRAP_SCRIPT } from '@/lib/theme'
 import { BRAND } from '@/lib/marketing/brand'
@@ -94,17 +94,21 @@ export default async function RootLayout({
   // src/proxy.ts publishes this request's CSP nonce; without it the pre-paint
   // theme script is blocked, and a saved dark/mint choice never survives reload.
   const cspNonce = (await headers()).get('x-nonce') ?? undefined
+  const cookieTheme = (await cookies()).get('theme')?.value
+  const ssrTheme = cookieTheme === 'light' || cookieTheme === 'mint' || cookieTheme === 'frame' || cookieTheme === 'dark' ? cookieTheme : 'dark'
 
   return (
-    <html lang={locale} suppressHydrationWarning>
+    <html
+      lang={locale}
+      className={ssrTheme === 'dark' ? 'dark' : undefined}
+      data-theme={ssrTheme === 'mint' || ssrTheme === 'frame' ? ssrTheme : undefined}
+      suppressHydrationWarning
+    >
       <body className="min-h-dvh overflow-x-clip font-sans flex flex-col">
         {/* 禁止百度移动搜索把页面转码成它自己的版式（转码页会丢掉 canonical 与 JSON-LD）。
             百度只认 http-equiv 形态；React 19 会把 <meta> 提升进 <head>。 */}
         <meta httpEquiv="Cache-Control" content="no-transform" />
-        {/* Production keeps the parser-blocking bootstrap so a saved colour
-            theme is on <html> before content paints. React 19's dev renderer
-            warns for component-rendered script tags, so dev relies on the
-            client theme provider instead. */}
+        {/* 生产环境保留阻塞脚本；开发环境依赖 SSR theme Cookie + 客户端同步，避免 React 19 报 script 警告。 */}
         {process.env.NODE_ENV !== 'development' && (
           <script nonce={cspNonce} dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP_SCRIPT }} />
         )}

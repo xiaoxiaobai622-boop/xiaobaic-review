@@ -22,10 +22,13 @@ export function readThemeFromDom(): ThemeChoice {
   return root.classList.contains('dark') ? 'dark' : 'light'
 }
 
-/** Site-wide default chosen by the admin; 'auto' follows the OS. */
+/** Site-wide default chosen by the admin; 'auto' follows the OS, unset defaults to dark. */
 export function resolveDefaultTheme(defaultTheme: string | null | undefined): ThemeChoice {
   if (isThemeChoice(defaultTheme)) return defaultTheme
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  if (defaultTheme === 'auto') {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  }
+  return 'dark'
 }
 
 export function applyThemeChoice(theme: ThemeChoice): void {
@@ -38,6 +41,7 @@ export function applyThemeChoice(theme: ThemeChoice): void {
   } else {
     root.removeAttribute('data-theme')
   }
+  document.cookie = 'theme=' + theme + '; path=/; max-age=31536000; SameSite=Lax'
 }
 
 /**
@@ -45,4 +49,4 @@ export function applyThemeChoice(theme: ThemeChoice): void {
  * Deliberately mirrors resolveDefaultTheme + applyThemeChoice above: it cannot
  * import them, because it has to survive as a standalone inline script.
  */
-export const THEME_BOOTSTRAP_SCRIPT = `(function(){try{var t=localStorage.getItem('theme');if(t!=='light'&&t!=='mint'&&t!=='frame'&&t!=='dark'){var d=localStorage.getItem('adminDefaultTheme');t=(d==='light'||d==='dark')?d:(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}document.documentElement.classList.toggle('dark',t==='dark');if(t==='mint'||t==='frame')document.documentElement.setAttribute('data-theme',t);var m=document.querySelector('meta[name="color-scheme"]');if(m)m.setAttribute('content',t==='dark'?'dark':'light')}catch(e){}})();`
+export const THEME_BOOTSTRAP_SCRIPT = `(function(){try{var t=localStorage.getItem('theme');if(t!=='light'&&t!=='mint'&&t!=='frame'&&t!=='dark'){var d=localStorage.getItem('adminDefaultTheme');t=(d==='light'||d==='dark')?d:(d==='auto'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):'dark')}document.documentElement.classList.toggle('dark',t==='dark');if(t==='mint'||t==='frame')document.documentElement.setAttribute('data-theme',t);else document.documentElement.removeAttribute('data-theme');document.cookie='theme='+t+'; path=/; max-age=31536000; SameSite=Lax';var m=document.querySelector('meta[name="color-scheme"]');if(m)m.setAttribute('content',t==='dark'?'dark':'light')}catch(e){}})();`

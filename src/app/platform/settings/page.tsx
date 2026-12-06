@@ -128,7 +128,7 @@ export default function GlobalSettingsPage() {
 
   const [language, setLanguage] = useState('zh')
 
-  const [defaultTheme, setDefaultTheme] = useState('auto')
+  const [defaultTheme, setDefaultTheme] = useState('dark')
   const [accentColor, setAccentColor] = useState('blue')
   const [brandingLogoPath, setBrandingLogoPath] = useState<string | null>(null)
   const [brandingLogoPreview, setBrandingLogoPreview] = useState<string | null>(null)
@@ -215,7 +215,7 @@ export default function GlobalSettingsPage() {
 
   const applySettingsToForm = useCallback((data: Settings) => {
     setLanguage(data.language || 'zh')
-    setDefaultTheme(data.defaultTheme || 'auto')
+    setDefaultTheme(data.defaultTheme || 'dark')
     setAccentColor(data.accentColor || 'blue')
     setCompanyName(data.companyName || '')
     setBrandingLogoPath(data.brandingLogoPath || null)
@@ -624,7 +624,7 @@ export default function GlobalSettingsPage() {
 
       const updates = {
         language: language || 'zh',
-        defaultTheme: defaultTheme || 'auto',
+        defaultTheme: defaultTheme || 'dark',
         accentColor: accentColor || 'blue',
         companyName: companyName || null,
         brandingLogoPath: newLogoPath || null,
