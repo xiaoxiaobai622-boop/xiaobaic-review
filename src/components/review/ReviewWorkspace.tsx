@@ -220,11 +220,18 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
   const showCommentPanel = commentPanelAvailable && !hideComments
   const commentPanelPresence = usePresence(showCommentPanel, 200)
 
-  // 首帧骨架阶段也提前按 16:9 舞台同步 --review-video-width，避免进入或切集时输入框先宽后窄跳变。
+  // 首帧骨架阶段也提前按 16:9 舞台与左栏 82% 外框同步宽度变量，展开左侧抽屉时只向右方留白区平移、不缩小播放器。
   useLayoutEffect(() => {
     const column = playerColumnRef.current
     if (!column) return
     const sync = () => {
+      const colW = column.getBoundingClientRect().width
+      if (colW > 0) {
+        const targetMaxW = Math.round(colW * 0.82)
+        const drawerPl = Math.min(275, Math.max(0, Math.floor(colW - targetMaxW)))
+        column.style.setProperty('--review-stage-max-w', `${targetMaxW}px`)
+        column.style.setProperty('--review-drawer-pl', `${drawerPl}px`)
+      }
       const stage = column.querySelector('[data-review-video-stage]')
       if (!stage) return
       const width = stage.getBoundingClientRect().width
@@ -233,6 +240,7 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
     sync()
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(sync)
+    observer.observe(column)
     const stage = column.querySelector('[data-review-video-stage]')
     if (stage) observer.observe(stage)
     return () => observer.disconnect()
@@ -352,13 +360,13 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
           )
         ) : (
           <>
-            <div ref={playerColumnRef} data-review-player-column data-tutorial="video-player" data-video-menu-open={resolvedMenuOpen ? 'true' : undefined} className={`flex min-w-0 flex-col rounded-[8px] bg-[hsl(var(--review-gutter))] sm:h-full sm:min-h-0 sm:flex-1 sm:px-[2px] sm:pt-[10px] sm:pb-[10px] ${resolvedMenuOpen ? 'lg:pl-[275px]' : ''} ${showCommentPanel ? 'sm:flex-[2] 2xl:flex-[2.5]' : ''}`}>
+            <div ref={playerColumnRef} data-review-player-column data-tutorial="video-player" data-video-menu-open={resolvedMenuOpen ? 'true' : undefined} className={`flex min-w-0 flex-col rounded-[8px] bg-[hsl(var(--review-gutter))] sm:h-full sm:min-h-0 sm:flex-1 sm:pt-[10px] sm:pb-[10px] ${resolvedMenuOpen ? 'sm:px-[2px] lg:pl-[var(--review-drawer-pl,275px)] lg:pr-0' : 'sm:px-[2px] lg:px-0'} ${showCommentPanel ? 'sm:flex-[2] 2xl:flex-[2.5]' : ''}`}>
               {videos.length === 0 ? (
                 <div className="skeleton-group flex min-h-0 flex-1 flex-col" role="status" aria-live="polite" aria-busy="true">
                   <span className="sr-only">{tv('loadingVideo')}</span>
                   <div
                     data-review-video-stage
-                    className="skeleton mb-[76px] aspect-video w-full max-h-[56vh] rounded-[8px] lg:mb-[67px] lg:max-h-none lg:min-h-0 lg:flex-1 lg:w-auto lg:max-w-full lg:self-center"
+                    className="skeleton mb-[76px] aspect-video w-full max-h-[56vh] rounded-[8px] lg:mb-[67px] lg:max-h-none lg:min-h-0 lg:flex-1 lg:w-auto lg:max-w-[var(--review-stage-max-w,82%)] lg:self-center"
                   />
                 </div>
               ) : (
@@ -401,11 +409,12 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
                   fillContainer={true}
                   playerSurfaceClassName="bg-[hsl(var(--review-player-bg))]"
                   playerSurfaceColor="hsl(var(--review-player-bg))"
+                  playerFrameClassName="lg:!max-w-[var(--review-stage-max-w,82%)]"
                   controlsSurfaceClassName="bg-[hsl(var(--review-controls-bg))]"
                   projectInfoClassName="mt-2 lg:order-3 xl:mt-0"
                 />
               )}
-              <div id="review-comment-composer" className={`pt-[2px] lg:mx-auto lg:mt-auto lg:w-[var(--review-video-width,100%)] ${showCommentPanel ? 'min-h-[84px]' : ''}`} />
+              <div id="review-comment-composer" className={`pt-[2px] lg:mx-auto lg:mt-auto lg:w-[var(--review-video-width,var(--review-stage-max-w,82%))] ${showCommentPanel ? 'min-h-[90px]' : ''}`} />
             </div>
 
             {commentPanelAvailable && (

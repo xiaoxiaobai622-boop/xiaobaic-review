@@ -81,14 +81,16 @@ export function ReviewWorkspaceSkeleton({
 
       {/* Main split workspace: left player gutter + right comments panel */}
       <div className={`flex min-h-0 flex-1 flex-col gap-2 p-2 sm:flex-row sm:gap-4 sm:py-0 sm:pr-0 sm:pl-4 ${embedded ? 'lg:ml-[56px]' : ''}`}>
-        <div className="flex min-w-0 flex-1 flex-col rounded-[8px] bg-[hsl(var(--review-gutter))] p-3 sm:h-full sm:min-h-0 sm:flex-[2] 2xl:flex-[2.5]">
-          <div className="skeleton min-h-[200px] flex-1 rounded-[6px]" />
-          <div className="mt-3 flex items-center gap-3">
-            <div className="skeleton h-8 w-8 rounded-full" />
-            <div className="skeleton h-1.5 flex-1 rounded-full" />
-            <div className="skeleton h-4 w-16 rounded" />
+        <div className="flex min-w-0 flex-1 flex-col rounded-[8px] bg-[hsl(var(--review-gutter))] p-2 sm:h-full sm:min-h-0 sm:flex-[2] sm:px-[2px] sm:pt-[10px] sm:pb-[10px] lg:px-0 2xl:flex-[2.5]">
+          <div className="mx-auto flex min-h-0 w-full flex-1 flex-col lg:max-w-[82%]">
+            <div className="skeleton min-h-[200px] flex-1 rounded-[8px]" />
+            <div className="mt-3 flex items-center gap-3">
+              <div className="skeleton h-8 w-8 rounded-full" />
+              <div className="skeleton h-1.5 flex-1 rounded-full" />
+              <div className="skeleton h-4 w-16 rounded" />
+            </div>
+            <div className="mt-3 skeleton h-[88px] w-full rounded-[8px]" />
           </div>
-          <div className="mt-3 skeleton h-11 w-full rounded-[8px]" />
         </div>
 
         <div className="hidden sm:flex sm:h-full sm:w-[350px] sm:shrink-0 sm:flex-col rounded-[8px] bg-card p-3 lg:w-[390px]">

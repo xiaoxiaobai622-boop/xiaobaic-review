@@ -624,7 +624,7 @@ export default function CommentInput({
       'relative flex-shrink-0',
       isInlineReply
         ? 'bg-transparent'
-        : 'rounded-[8px] bg-card px-2 pb-1 pt-[6.5px] transition-shadow duration-150 hover:shadow-[inset_0_0_0_9999px_hsl(var(--foreground)/0.05)] focus-within:shadow-none focus-within:hover:shadow-none',
+        : 'rounded-[8px] bg-card px-2 pb-[5px] pt-[7px] transition-shadow duration-150 hover:shadow-[inset_0_0_0_9999px_hsl(var(--foreground)/0.05)] focus-within:shadow-none focus-within:hover:shadow-none',
       !sendInsideComposer && !isInlineReply && 'border-t border-border/70',
     )}
       onDragOver={handleAttachmentDragOver}
@@ -704,7 +704,7 @@ export default function CommentInput({
                   isInlineReply
                     ? 'h-[64px] min-h-[64px] pb-2'
                     : cn(
-                        'h-[75px] min-h-[75px] border-0 bg-transparent text-center shadow-none focus-visible:ring-0 focus-visible:ring-offset-0',
+                        'h-[76px] min-h-[76px] border-0 bg-transparent text-center shadow-none focus-visible:ring-0 focus-visible:ring-offset-0',
                         isLongDraft && 'max-h-[40vh] overflow-y-auto',
                         sendInsideComposer || onStartDrawing ? (isLongDraft ? 'pb-2' : 'pb-9') : 'pb-2',
                       ),

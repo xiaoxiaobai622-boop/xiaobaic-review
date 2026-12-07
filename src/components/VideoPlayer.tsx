@@ -2465,7 +2465,15 @@ export default function VideoPlayer({
             </div>
           </>
         ) : (
-          <div className="w-full h-full flex items-center justify-center text-card-foreground">
+          <div
+            data-review-video-stage={fillContainer ? '' : undefined}
+            className={
+              fillContainer
+                ? `mb-[76px] flex aspect-video max-h-[56vh] w-full items-center justify-center rounded-[8px] text-card-foreground ${playerSurfaceClassName} ${playerFrameClassName} lg:mb-[var(--review-surface-mb,67px)] lg:max-h-none lg:min-h-0 lg:w-auto lg:max-w-full lg:flex-1 lg:self-center`
+                : 'w-full h-full flex items-center justify-center text-card-foreground'
+            }
+            style={fillContainer && playerSurfaceColor ? { backgroundColor: playerSurfaceColor } : undefined}
+          >
             Loading video...
           </div>
         )}
