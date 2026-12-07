@@ -251,76 +251,6 @@
   }
 
   /*
-   * Violet — the fourth choice in the theme toggle (`<html data-theme='frame'>`).
-   * A light theme, so no `.dark` class.
-   *
-   * Every value here was read off next.frame.io on 2026-09-27 with
-   * getComputedStyle, not eyeballed: blue-shifted greys for the canvas and the
-   * chrome (grey-95 #ecedf4 behind, grey-97 #f2f3f6 for cards, #e7e8f2 for
-   * chips), near-black-with-blue for type (#1f2332 — their body text is never
-   * pure black), hairlines at 5% black over the canvas, and the electric violet
-   * #5b53ff kept for the primary and the ring only. The alert four are their
-   * literals too (#21c17b / #f0cd33 / #f43350 / #3f74ff).
-   *
-   * Like mint, this theme owns --primary/--ring/--accent-foreground/--primary-visible,
-   * so AccentColorProvider stops writing them while data-theme is 'frame'.
-   *
-   * Measured pairs (white on primary 5.09, body on canvas 13.38, muted text on
-   * card 5.02, secondary label 12.81, warning label 10.98, primary on its wash
-   * 13.64). Two stay under AA and are left as the reference has them rather than
-   * quietly retuned: white on --success 2.34 and white on --info 4.07 — the
-   * default light theme is worse at both (2.10 and 2.56).
-   */
-  :root[data-theme='frame'] {
-    color-scheme: light;
-
-    --background: 233 27% 94%; /* #ecedf4 */
-    --foreground: 227 23% 16%; /* #1f2332 */
-
-    --card: 225 18% 96%; /* #f2f3f6 */
-    --card-foreground: 227 23% 16%;
-
-    --popover: 0 0% 100%;
-    --popover-foreground: 227 23% 16%;
-
-    --primary: 243 100% 66%; /* #5b53ff */
-    --primary-foreground: 0 0% 100%;
-    --primary-visible: 244 100% 97%; /* #efeeff — brand at 10% over white */
-
-    --secondary: 235 30% 93%; /* #e7e8f2 */
-    --secondary-foreground: 227 23% 16%;
-
-    --muted: 235 30% 93%;
-    --muted-foreground: 231 12% 44%; /* #63677d */
-
-    --accent: 220 5% 88%; /* #dfe0e2 — 8% black over the card, their hover recipe */
-    --accent-foreground: 243 100% 66%;
-
-    --success: 154 71% 44%; /* #21c17b */
-    --success-visible: 154 57% 95%; /* #e9f9f2 */
-    --warning: 49 86% 57%; /* #f0cd33 */
-    --warning-foreground: 229 26% 13%; /* #181b29 — their timestamp chip pairing */
-    --warning-visible: 49 87% 94%; /* #fdf8e2 */
-    --destructive: 351 90% 58%; /* #f43350 */
-    --destructive-visible: 351 90% 96%; /* #feebee */
-    --info: 223 100% 62%; /* #3f74ff */
-    --info-visible: 224 100% 96%; /* #ecf1ff */
-
-    --border: 233 15% 89%; /* #e0e1e8 — 5% black over the canvas */
-    --input: 233 15% 89%;
-    --ring: 243 100% 66%;
-  }
-
-  /*
-   * 审片页专用调色层。锚在内部审片页那四块整屏表面（loading／无项目／网格／播放器）的
-   * `[data-review-surface]` 上：自定义属性只往这枚元素的子树里继承，所以这里写的任何一档
-   * 只改这一页，别的页面拿不到；反过来 :root / .dark / [data-theme] 那几块也覆盖不到这里
-   * 已经声明过的键（子树里就近的那一份赢）。现在整份等于全站同色，要单独调这页就从下面加行，
-   * 例：`--background: 0 0% 4%`。
-   * ⚠️ 唯一的例外：「设置审阅状态」那枚下拉走 `ui/select` 的 Radix Portal、挂在 <body> 上，
-   *    不在这枚子树里，因此不吃这里的值；顶栏的语言/主题是原生 <select>（系统菜单），无影响。
-   */
-  /*
    * 公开分享「视频列表页」画布：调色面板导出 2026-12-06 · 1 处改动。
    * 只挂在 ShareShell 的列表内容列上，审片页/密码门/错误态不在此列。
    */
@@ -346,12 +276,26 @@
     --share-rail-gradient: linear-gradient(to top, #f3c1f5 0, #ffffff 130px);
   }
 
+  /* 深色审片页窄栏：调色面板导出 2026-12-06 · 只此一处。 */
+  .dark [data-share-review-surface] [data-share-rail] {
+    --share-rail-gradient: linear-gradient(to top, #471946 0, #12141e 130px);
+  }
+
   @media (min-width: 1024px) {
     :root:not(.dark):not([data-theme]) [data-share-review-surface] [data-review-shell] > :first-child > :first-child {
       border-radius: 0;
     }
   }
 
+  /*
+   * 审片页专用调色层。锚在内部审片页那四块整屏表面（loading／无项目／网格／播放器）的
+   * `[data-review-surface]` 上：自定义属性只往这枚元素的子树里继承，所以这里写的任何一档
+   * 只改这一页，别的页面拿不到；反过来 :root / .dark / [data-theme] 那几块也覆盖不到这里
+   * 已经声明过的键（子树里就近的那一份赢）。现在整份等于全站同色，要单独调这页就从下面加行，
+   * 例：`--background: 0 0% 4%`。
+   * ⚠️ 唯一的例外：「设置审阅状态」那枚下拉走 `ui/select` 的 Radix Portal、挂在 <body> 上，
+   *    不在这枚子树里，因此不吃这里的值；顶栏的语言/主题是原生 <select>（系统菜单），无影响。
+   */
   [data-review-surface] {
     --review-tint-layer: 1; /* 没有消费者，只是让这层在 DOM 里量得到、在仓库里 grep 得到 */
     --review-canvas: var(--background);

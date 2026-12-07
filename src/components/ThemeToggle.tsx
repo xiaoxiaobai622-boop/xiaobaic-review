@@ -1,6 +1,6 @@
 'use client'
 
-import { Aperture, Check, ChevronDown, Leaf, Moon, Sun } from 'lucide-react'
+import { Check, ChevronDown, Leaf, Moon, Sun } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { cn } from '@/lib/utils'
@@ -33,11 +33,10 @@ export default function ThemeToggle({ className, compact = false, row = false }:
     return () => observer.disconnect()
   }, [])
 
-  const Icon = theme === 'mint' ? Leaf : theme === 'frame' ? Aperture : theme === 'dark' ? Moon : Sun
+  const Icon = theme === 'mint' ? Leaf : theme === 'dark' ? Moon : Sun
   const labels: Record<ThemeChoice, string> = {
     light: t('themeLight'),
     mint: t('themeMint'),
-    frame: t('themeFrame'),
     dark: t('themeDark'),
   }
 
@@ -66,7 +65,7 @@ export default function ThemeToggle({ className, compact = false, row = false }:
           className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
           aria-label={t('toggleTheme')}
         >
-          {(['light', 'mint', 'frame', 'dark'] as ThemeChoice[]).map((choice) => (
+          {(['light', 'mint', 'dark'] as ThemeChoice[]).map((choice) => (
             <option key={choice} value={choice}>{labels[choice]}</option>
           ))}
         </select>
@@ -127,8 +126,8 @@ export default function ThemeToggle({ className, compact = false, row = false }:
         >
           <p className={popupStyles.heading}>{t('toggleTheme')}</p>
           <SharedHover radius={4} graceMs={80}>
-            {(['light', 'mint', 'frame', 'dark'] as ThemeChoice[]).map((choice) => {
-              const ChoiceIcon = choice === 'mint' ? Leaf : choice === 'frame' ? Aperture : choice === 'dark' ? Moon : Sun
+            {(['light', 'mint', 'dark'] as ThemeChoice[]).map((choice) => {
+              const ChoiceIcon = choice === 'mint' ? Leaf : choice === 'dark' ? Moon : Sun
               return (
                 <button
                   key={choice}
@@ -168,7 +167,7 @@ export default function ThemeToggle({ className, compact = false, row = false }:
         className="max-w-28 cursor-pointer bg-transparent text-xs font-medium text-foreground outline-none"
         aria-label={t('toggleTheme')}
       >
-        {(['light', 'mint', 'frame', 'dark'] as ThemeChoice[]).map((choice) => (
+        {(['light', 'mint', 'dark'] as ThemeChoice[]).map((choice) => (
           <option key={choice} value={choice}>
             {labels[choice]}
           </option>

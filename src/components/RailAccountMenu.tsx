@@ -122,13 +122,11 @@ export default function RailAccountMenu({ showTheme = true }: { showTheme?: bool
   const themeLabels: Record<ThemeChoice, string> = {
     light: tc('themeLight'),
     mint: tc('themeMint'),
-    frame: tc('themeFrame'),
     dark: tc('themeDark'),
   }
   const themeSwatches: Record<ThemeChoice, string> = {
     light: '#ffffff',
     mint: '#c9f2df',
-    frame: '#a5a7c2',
     dark: '#1a1c25',
   }
 

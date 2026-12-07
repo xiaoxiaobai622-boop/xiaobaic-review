@@ -95,13 +95,13 @@ export default async function RootLayout({
   // theme script is blocked, and a saved dark/mint choice never survives reload.
   const cspNonce = (await headers()).get('x-nonce') ?? undefined
   const cookieTheme = (await cookies()).get('theme')?.value
-  const ssrTheme = cookieTheme === 'light' || cookieTheme === 'mint' || cookieTheme === 'frame' || cookieTheme === 'dark' ? cookieTheme : 'dark'
+  const ssrTheme = cookieTheme === 'light' || cookieTheme === 'mint' || cookieTheme === 'dark' ? cookieTheme : 'dark'
 
   return (
     <html
       lang={locale}
       className={ssrTheme === 'dark' ? 'dark' : undefined}
-      data-theme={ssrTheme === 'mint' || ssrTheme === 'frame' ? ssrTheme : undefined}
+      data-theme={ssrTheme === 'mint' ? ssrTheme : undefined}
       suppressHydrationWarning
     >
       <body className="min-h-dvh overflow-x-clip font-sans flex flex-col">

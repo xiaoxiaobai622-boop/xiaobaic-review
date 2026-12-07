@@ -1,9 +1,9 @@
-export type ThemeChoice = 'light' | 'mint' | 'frame' | 'dark'
+export type ThemeChoice = 'light' | 'mint' | 'dark'
 
-export const THEME_CHOICES: ThemeChoice[] = ['light', 'mint', 'frame', 'dark']
+export const THEME_CHOICES: ThemeChoice[] = ['light', 'mint', 'dark']
 
 /** Light themes that paint themselves from a `data-theme` block in globals.css. */
-const THEMES_WITH_ATTRIBUTE: ThemeChoice[] = ['mint', 'frame']
+const THEMES_WITH_ATTRIBUTE: ThemeChoice[] = ['mint']
 
 function isThemeChoice(value: unknown): value is ThemeChoice {
   return typeof value === 'string' && (THEME_CHOICES as string[]).includes(value)
@@ -18,7 +18,7 @@ export function readStoredTheme(): ThemeChoice | null {
 export function readThemeFromDom(): ThemeChoice {
   const root = document.documentElement
   const attribute = root.getAttribute('data-theme')
-  if (attribute === 'mint' || attribute === 'frame') return attribute
+  if (attribute === 'mint') return attribute
   return root.classList.contains('dark') ? 'dark' : 'light'
 }
 
@@ -49,4 +49,4 @@ export function applyThemeChoice(theme: ThemeChoice): void {
  * Deliberately mirrors resolveDefaultTheme + applyThemeChoice above: it cannot
  * import them, because it has to survive as a standalone inline script.
  */
-export const THEME_BOOTSTRAP_SCRIPT = `(function(){try{var t=localStorage.getItem('theme');if(t!=='light'&&t!=='mint'&&t!=='frame'&&t!=='dark'){var d=localStorage.getItem('adminDefaultTheme');t=(d==='light'||d==='dark')?d:(d==='auto'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):'dark')}document.documentElement.classList.toggle('dark',t==='dark');if(t==='mint'||t==='frame')document.documentElement.setAttribute('data-theme',t);else document.documentElement.removeAttribute('data-theme');document.cookie='theme='+t+'; path=/; max-age=31536000; SameSite=Lax';var m=document.querySelector('meta[name="color-scheme"]');if(m)m.setAttribute('content',t==='dark'?'dark':'light')}catch(e){}})();`
+export const THEME_BOOTSTRAP_SCRIPT = `(function(){try{var t=localStorage.getItem('theme');if(t!=='light'&&t!=='mint'&&t!=='dark'){var d=localStorage.getItem('adminDefaultTheme');t=(d==='light'||d==='dark')?d:(d==='auto'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):'dark')}document.documentElement.classList.toggle('dark',t==='dark');if(t==='mint')document.documentElement.setAttribute('data-theme',t);else document.documentElement.removeAttribute('data-theme');document.cookie='theme='+t+'; path=/; max-age=31536000; SameSite=Lax';var m=document.querySelector('meta[name="color-scheme"]');if(m)m.setAttribute('content',t==='dark'?'dark':'light')}catch(e){}})();`
