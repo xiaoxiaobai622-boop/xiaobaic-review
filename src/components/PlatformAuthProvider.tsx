@@ -40,6 +40,7 @@ async function fetchSession() {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     signal: AbortSignal.timeout(8_000),
   })
+  if (response.status >= 500) throw new Error('Platform session check failed')
   if (!response.ok) return null
   const data = await response.json()
   return data.authenticated ? data.user : null
@@ -54,6 +55,7 @@ async function refreshPlatform() {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${refreshToken}`,
     },
+    signal: AbortSignal.timeout(8_000),
   })
   if (!response.ok) return false
   const data = await response.json()
@@ -95,25 +97,30 @@ export function PlatformAuthProvider({
   useEffect(() => {
     let cancelled = false
     ;(async () => {
-      const pwa = isPlatformPwaMode()
-      let sessionUser = await fetchSession()
-      if (!sessionUser) {
-        const refreshed = pwa ? await refreshPlatformPwa() : (getPlatformRefreshToken() ? await refreshPlatform() : false)
-        if (refreshed) sessionUser = await fetchSession()
-      }
-      if (!cancelled) {
-        setUser(sessionUser)
-        setLoading(false)
+      if (!requireAuth) return
+      try {
+        const pwa = isPlatformPwaMode()
+        let sessionUser = await fetchSession()
+        if (!sessionUser && !cancelled) {
+          const refreshed = await (pwa ? refreshPlatformPwa() : refreshPlatform())
+          if (refreshed && !cancelled) sessionUser = await fetchSession()
+        }
+        if (!cancelled) setUser(sessionUser)
+      } catch {
+        // Retain an established identity when background validation fails.
+      } finally {
+        if (!cancelled) setLoading(false)
       }
     })()
     return () => {
       cancelled = true
     }
-  }, [pathname])
+  }, [pathname, requireAuth])
 
   useEffect(() => {
     if (requireAuth && !loading && !user) {
-      router.replace(`/platform/login?returnUrl=${encodeURIComponent(pathname || '/platform')}`)
+      const destination = `${pathname || '/platform'}${window.location.search}`
+      router.replace(`/platform/login?returnUrl=${encodeURIComponent(destination)}`)
     }
   }, [requireAuth, loading, user, pathname, router])
 
@@ -134,14 +141,6 @@ export function PlatformAuthProvider({
     clearPlatformTokens()
     setUser(null)
     window.location.href = '/platform/login'
-  }
-
-  if (requireAuth && (loading || !user)) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">
-        正在加载平台控制台...
-      </div>
-    )
   }
 
   return (

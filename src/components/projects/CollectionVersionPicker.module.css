@@ -1,0 +1,39 @@
+.inline {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 150ms cubic-bezier(.2, .4, .1, 1), opacity 125ms cubic-bezier(.2, .4, .1, 1);
+}
+
+.inline[data-state='open'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition-duration: 200ms;
+}
+
+.inline[data-state='closed'] {
+  pointer-events: none;
+}
+
+@starting-style {
+  .inline[data-state='open'] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+.drawer[data-state] {
+  --surface-x: 12px;
+  --surface-y: 0px;
+  scale: none;
+}
+
+@media (min-width: 768px) {
+  .folderToolbar {
+    box-shadow: inset 0 -1px hsl(var(--border));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inline[data-state] { transition-duration: 0ms; }
+}

@@ -1,6 +1,7 @@
 'use client'
 
-import { PlatformAuthProvider } from '@/components/PlatformAuthProvider'
+import { PlatformAuthProvider, usePlatformAuth } from '@/components/PlatformAuthProvider'
+import { InitialPending } from '@/components/InitialPending'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Headphones, LayoutDashboard, Megaphone, MessageSquarePlus, Settings2, ShieldCheck, Sparkles, UserCog, Users, type LucideIcon } from 'lucide-react'
@@ -32,36 +33,44 @@ export default function PlatformShell({ children }: { children: React.ReactNode 
           <main className="mx-auto max-w-7xl px-4 py-6">{children}</main>
         </div>
       ) : (
-        <div className="scrollbar-hidden flex min-h-0 flex-1 overflow-y-auto bg-background lg:h-[calc(100dvh-var(--admin-header-height))] lg:overflow-hidden">
-          <div className="flex w-full min-w-0 flex-1 flex-col lg:flex lg:min-h-0 lg:flex-row lg:pr-[2px] lg:pb-[2px]">
-            <aside className="shrink-0 border-b border-border bg-card lg:mr-[2px] lg:min-h-0 lg:w-56 lg:overflow-y-auto lg:rounded-[8px] lg:border-b-0 lg:bg-popover">
-              <div className="px-4 py-4 lg:px-5 lg:py-6">
-                <p className="text-base font-semibold">平台控制台</p>
-              </div>
-              <nav aria-label="平台控制台菜单" className="grid min-w-0 grid-cols-2 gap-1 px-3 pb-3 lg:block lg:space-y-1 lg:px-3 lg:pb-0">
-                {sections.map(({ label, href, icon: Icon }) => {
-                  const active = isActive(pathname, href)
-                  return (
-                    <Link
-                      key={href}
-                      href={href}
-                      aria-current={active ? 'page' : undefined}
-                      className={`flex min-w-0 items-center gap-2 rounded-md px-3 py-2.5 text-sm transition-colors lg:w-full ${active ? 'bg-primary-visible font-medium text-primary' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}
-                    >
-                      <Icon className="h-4 w-4" />
-                      {label}
-                    </Link>
-                  )
-                })}
-              </nav>
-            </aside>
-
-            <main className="scrollbar-hidden min-w-0 flex-1 px-4 py-5 sm:px-6 lg:min-h-0 lg:overflow-y-auto lg:rounded-[8px] lg:bg-popover lg:px-8 lg:py-7">
-              {children}
-            </main>
-          </div>
-        </div>
+        <PlatformConsole pathname={pathname}>{children}</PlatformConsole>
       )}
     </PlatformAuthProvider>
+  )
+}
+
+function PlatformConsole({ children, pathname }: { children: React.ReactNode; pathname: string }) {
+  const { user } = usePlatformAuth()
+
+  return (
+    <div className="scrollbar-hidden flex min-h-0 flex-1 overflow-y-auto bg-background lg:h-[calc(100dvh-var(--admin-header-height))] lg:overflow-hidden">
+      <div className="flex w-full min-w-0 flex-1 flex-col lg:flex lg:min-h-0 lg:flex-row lg:pr-[2px] lg:pb-[2px]">
+        <aside className="shrink-0 border-b border-border bg-card lg:mr-[2px] lg:min-h-0 lg:w-56 lg:overflow-y-auto lg:rounded-[8px] lg:border-b-0 lg:bg-popover">
+          <div className="px-4 py-4 lg:px-5 lg:py-6">
+            <p className="text-base font-semibold">平台控制台</p>
+          </div>
+          <nav aria-label="平台控制台菜单" inert={!user} className="grid min-w-0 grid-cols-2 gap-1 px-3 pb-3 lg:block lg:space-y-1 lg:px-3 lg:pb-0">
+            {sections.map(({ label, href, icon: Icon }) => {
+              const active = isActive(pathname, href)
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex min-w-0 items-center gap-2 rounded-md px-3 py-2.5 text-sm transition-colors lg:w-full ${active ? 'bg-primary-visible font-medium text-primary' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}
+                >
+                  <Icon className="h-4 w-4" />
+                  {label}
+                </Link>
+              )
+            })}
+          </nav>
+        </aside>
+
+        <main className="scrollbar-hidden min-w-0 flex-1 px-4 py-5 sm:px-6 lg:min-h-0 lg:overflow-y-auto lg:rounded-[8px] lg:bg-popover lg:px-8 lg:py-7">
+          {user ? children : <InitialPending />}
+        </main>
+      </div>
+    </div>
   )
 }

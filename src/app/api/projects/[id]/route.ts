@@ -211,6 +211,7 @@ export async function GET(
           ? 'source_quality_unsupported'
           : null,
         originalFileSize: video.originalFileSize.toString(),
+        sourceQualityBytes: video.sourceQualityBytes?.toString() ?? null,
         createdAt: video.createdAt instanceof Date ? video.createdAt.toISOString() : video.createdAt ?? null,
         updatedAt: video.updatedAt instanceof Date ? video.updatedAt.toISOString() : video.updatedAt ?? null,
       })),

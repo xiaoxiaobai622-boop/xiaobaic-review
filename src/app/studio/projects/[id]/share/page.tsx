@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, useCallback } from 'react'
 import { useParams, useSearchParams, useRouter, usePathname } from 'next/navigation'
 import Link from 'next/link'
 import VideoPlayer from '@/components/VideoPlayer'
@@ -20,7 +20,8 @@ import ReviewLoginActions from '@/components/ReviewLoginActions'
 import ReviewMoreMenu from '@/components/ReviewMoreMenu'
 import { SharedHover } from '@/components/ui/SharedHover'
 import { useRetainedValue } from '@/hooks/usePresence'
-import { useSmoothLoading } from '@/hooks/useSmoothLoading'
+import { InitialPending } from '@/components/InitialPending'
+import { useAuth } from '@/components/AuthProvider'
 import { InitialsAvatar } from '@/components/InitialsAvatar'
 import ReviewWorkspace from '@/components/review/ReviewWorkspace'
 import { ReviewWorkspaceSkeleton } from '@/components/review/ReviewWorkspaceSkeleton'
@@ -129,14 +130,18 @@ async function mapWithConcurrency<T>(
 }
 
 export default function AdminSharePage() {
+  const id = useParams<{ id: string }>()?.id
+  return id ? <AdminReviewPage key={id} id={id} /> : null
+}
+
+function AdminReviewPage({ id }: { id: string }) {
   const t = useTranslations('projects')
   const tc = useTranslations('common')
   const tu = useTranslations('videoUi')
-  const params = useParams()
+  const { user: adminUser, canAccessProtectedContent } = useAuth()
   const searchParams = useSearchParams()
   const router = useRouter()
   const pathname = usePathname()
-  const id = params?.id as string
   const storageProvider = useStorageProvider()
   const supportsHls = storageProvider === 's3'
   // Keep the query used for an authorization redirect from making the
@@ -156,12 +161,12 @@ export default function AdminSharePage() {
 
   const [focusCommentId, setFocusCommentId] = useState<string | null>(urlFocusCommentId)
   const [project, setProject] = useState<any>(null)
-  useStudioTitle(project?.title)
+  useStudioTitle(canAccessProtectedContent ? project?.title : undefined)
   const [comments, setComments] = useState<any[]>([])
   const [_commentsLoading, setCommentsLoading] = useState(false)
   const commentsRequestRef = useRef<Promise<void> | null>(null)
   const [loading, setLoading] = useState(true)
-  const showSkeleton = useSmoothLoading(loading)
+  const showSkeleton = !canAccessProtectedContent || loading
   const [loadError, setLoadError] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<ShareViewMode>('grid')
   const [albumCount, setAlbumCount] = useState(0)
@@ -178,7 +183,6 @@ export default function AdminSharePage() {
   const [tokensLoading, setTokensLoading] = useState(() => Boolean(urlVideoName))
   const [initialSeekTime, setInitialSeekTime] = useState<number | null>(null)
   const [initialVideoIndex, setInitialVideoIndex] = useState<number>(0)
-  const [adminUser, setAdminUser] = useState<any>(null)
   const [hideComments, setHideComments] = useState(false)
   const [viewState, setViewState] = useState<'grid' | 'player'>('grid')
   const [shareDialogOpen, setShareDialogOpen] = useState(false)
@@ -601,8 +605,10 @@ export default function AdminSharePage() {
     }
   }, [defaultQuality, recoverStreamAuth])
 
-  // Load project data, settings, and admin user
+  const canManageReview = useEffectEvent((data: unknown) => canUserManageApproval(adminUser, data))
+
   useEffect(() => {
+    if (!canAccessProtectedContent) return
     let isMounted = true
 
     async function loadProject() {
@@ -612,26 +618,18 @@ export default function AdminSharePage() {
         return
       }
       try {
-        // Fetch only data needed to authorize and render the review page.
-        const [projectResponse, userResponse] = await Promise.all([
-          apiFetch(`/api/projects/${id}?includeComments=false`, { cache: 'no-store' }),
-          apiFetch('/api/auth/session', { cache: 'no-store' }),
-        ])
+        const projectResponse = await apiFetch(`/api/projects/${id}?includeComments=false`, { cache: 'no-store' })
 
         if (!isMounted) return
 
         if (projectResponse.ok) {
           const projectData = await projectResponse.json()
-
-          if (userResponse.ok) {
-            const userData = await userResponse.json()
-            if (!canUserManageApproval(userData.user, projectData) && projectData.slug) {
-              redirectingMember = true
-              const query = initialQueryRef.current
-              router.replace(`/share/${projectData.slug}${query ? `?${query}` : ''}`)
-              return
-            }
-            setAdminUser(userData.user)
+          if (!isMounted) return
+          if (!canManageReview(projectData) && projectData.slug) {
+            redirectingMember = true
+            const query = initialQueryRef.current
+            router.replace(`/share/${projectData.slug}${query ? `?${query}` : ''}`)
+            return
           }
 
           if (isMounted) {
@@ -672,7 +670,7 @@ export default function AdminSharePage() {
     return () => {
       isMounted = false
     }
-  }, [fetchComments, id, router])
+  }, [canAccessProtectedContent, fetchComments, id, router])
 
   // Set active video when project loads, handling URL parameters
   useEffect(() => {
@@ -943,7 +941,11 @@ export default function AdminSharePage() {
 
   // Show loading state
   if (showSkeleton) {
-    return <ReviewWorkspaceSkeleton mode="player" label={tc('loading')} />
+    return (
+      <InitialPending>
+        <ReviewWorkspaceSkeleton mode={urlVideoName ? 'player' : 'grid'} label={tc('loading')} />
+      </InitialPending>
+    )
   }
 
   // Show project not found or load error

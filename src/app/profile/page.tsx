@@ -22,7 +22,7 @@ import { useActionFeedback, ActionFeedback, FeedbackSlot } from '@/components/Ac
 import { useTranslations } from 'next-intl'
 import { validateAccountPassword } from '@/lib/password-policy'
 import Link from 'next/link'
-import { useSmoothLoading } from '@/hooks/useSmoothLoading'
+import { InitialPending } from '@/components/InitialPending'
 
 function safeReviewReturnUrl(): string | null {
   const requested = new URLSearchParams(window.location.search).get('returnUrl')
@@ -42,12 +42,12 @@ function ProfileContent() {
   const t = useTranslations('profile')
   const ta = useTranslations('auth')
   const tc = useTranslations('common')
-  const { user, logout } = useAuth()
+  const { user, logout, canAccessProtectedContent } = useAuth()
   const [returnUrl, setReturnUrl] = useState<string | null>(null)
   const [phoneReturnUrl, setPhoneReturnUrl] = useState<string | null>(null)
   const [requirePhone, setRequirePhone] = useState(false)
   const [loading, setLoading] = useState(true)
-  const showSkeleton = useSmoothLoading(loading)
+  const showSkeleton = !canAccessProtectedContent || loading
   const [saving, setSaving] = useState(false)
   const [passwordSaving, setPasswordSaving] = useState(false)
   const [message, setMessage] = useState('')
@@ -299,6 +299,7 @@ function ProfileContent() {
   }, [feishuBinding?.avatarUrl, user?.id])
 
   useEffect(() => {
+    if (!canAccessProtectedContent) return
     setReturnUrl(safeReviewReturnUrl())
     setPhoneReturnUrl(safeStudioReturnUrl())
     const params = new URLSearchParams(window.location.search)
@@ -336,10 +337,10 @@ function ProfileContent() {
       .catch(() => setFeishuBinding({ bound: false }))
     // t 每次渲染都换身份，塞进依赖数组会让这段一次性的拉取反复重跑
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [canAccessProtectedContent])
 
   useEffect(() => {
-    if (!user?.id) return
+    if (!canAccessProtectedContent || !user?.id) return
     let active = true
     apiFetch(`/api/users/${user.id}`, { cache: 'no-store' })
       .then(async response => {
@@ -360,7 +361,7 @@ function ProfileContent() {
     return () => { active = false }
     // t 每次渲染都换身份，塞进依赖数组会让这段一次性的拉取反复重跑
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id])
+  }, [canAccessProtectedContent, user?.id])
 
   const displayName = form.name || maskPhoneDisplay(form.phone) || t('roleMember')
   // 密码登录要有可输入的标识：真实手机号或真实邮箱（占位邮箱 phone.local/wechat.local 不算）。
@@ -541,47 +542,49 @@ function ProfileContent() {
     return (
       <div className="flex min-h-dvh bg-background" aria-busy="true">
         <span className="sr-only" role="status">{t('loadingProfile')}</span>
-        <StudioRail />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <header className="relative flex items-center justify-between gap-4 border-b border-border pb-3 lg:mb-[2px] lg:shrink-0 lg:rounded-[8px] lg:border-b-0 lg:bg-popover lg:px-4 lg:py-3">
-            <div className="skeleton h-8 w-20 rounded-md" />
-            <div className="pointer-events-none absolute left-1/2 top-1/2 hidden -translate-x-1/2 -translate-y-1/2 text-sm font-medium sm:block">{t('sectionProfile')}</div>
-            <div className="flex items-center gap-2">
-              <div className="skeleton h-8 w-8 rounded-md" />
+        {canAccessProtectedContent ? <StudioRail /> : <div aria-hidden="true" className="w-14 shrink-0 lg:w-[56px]" />}
+        <InitialPending>
+          <div className="flex min-w-0 flex-1 flex-col">
+            <header className="relative flex items-center justify-between gap-4 border-b border-border pb-3 lg:mb-[2px] lg:shrink-0 lg:rounded-[8px] lg:border-b-0 lg:bg-popover lg:px-4 lg:py-3">
               <div className="skeleton h-8 w-20 rounded-md" />
-            </div>
-          </header>
-          <div className="flex flex-1 items-stretch gap-[2px]">
-            <aside className="hidden w-60 shrink-0 lg:block lg:rounded-[8px] lg:bg-popover px-4 py-6 space-y-3">
-              <div className="skeleton h-4 w-16 rounded" />
-              <div className="skeleton h-9 w-full rounded-md" />
-              <div className="skeleton mt-4 h-4 w-16 rounded" />
-              <div className="skeleton h-9 w-full rounded-md" />
-              <div className="skeleton mt-4 h-4 w-16 rounded" />
-              <div className="skeleton h-9 w-full rounded-md" />
-            </aside>
-            <div className="min-w-0 flex-1 lg:rounded-[8px] lg:bg-popover">
-              <div className="mx-auto max-w-[915px] space-y-8 px-6 py-8 sm:px-10">
-                <div className="space-y-2">
-                  <div className="skeleton h-5 w-32 rounded" />
-                  <div className="skeleton h-4 w-64 rounded" />
-                </div>
-                <div className="skeleton-group flex items-center gap-5 rounded-xl bg-muted/70 p-6">
-                  <div className="skeleton h-16 w-16 shrink-0 rounded-full" />
+              <div className="pointer-events-none absolute left-1/2 top-1/2 hidden -translate-x-1/2 -translate-y-1/2 text-sm font-medium sm:block">{t('sectionProfile')}</div>
+              <div className="flex items-center gap-2">
+                <div className="skeleton h-8 w-8 rounded-md" />
+                <div className="skeleton h-8 w-20 rounded-md" />
+              </div>
+            </header>
+            <div className="flex flex-1 items-stretch gap-[2px]">
+              <aside className="hidden w-60 shrink-0 lg:block lg:rounded-[8px] lg:bg-popover px-4 py-6 space-y-3">
+                <div className="skeleton h-4 w-16 rounded" />
+                <div className="skeleton h-9 w-full rounded-md" />
+                <div className="skeleton mt-4 h-4 w-16 rounded" />
+                <div className="skeleton h-9 w-full rounded-md" />
+                <div className="skeleton mt-4 h-4 w-16 rounded" />
+                <div className="skeleton h-9 w-full rounded-md" />
+              </aside>
+              <div className="min-w-0 flex-1 lg:rounded-[8px] lg:bg-popover">
+                <div className="mx-auto max-w-[915px] space-y-8 px-6 py-8 sm:px-10">
                   <div className="space-y-2">
-                    <div className="skeleton h-6 w-36 rounded" />
-                    <div className="skeleton h-4 w-48 rounded" />
+                    <div className="skeleton h-5 w-32 rounded" />
+                    <div className="skeleton h-4 w-64 rounded" />
                   </div>
-                </div>
-                <div className="space-y-4">
-                  <div className="skeleton h-10 w-full rounded-md" />
-                  <div className="skeleton h-10 w-full rounded-md" />
-                  <div className="skeleton h-10 w-32 rounded-md" />
+                  <div className="skeleton-group flex items-center gap-5 rounded-xl bg-muted/70 p-6">
+                    <div className="skeleton h-16 w-16 shrink-0 rounded-full" />
+                    <div className="space-y-2">
+                      <div className="skeleton h-6 w-36 rounded" />
+                      <div className="skeleton h-4 w-48 rounded" />
+                    </div>
+                  </div>
+                  <div className="space-y-4">
+                    <div className="skeleton h-10 w-full rounded-md" />
+                    <div className="skeleton h-10 w-full rounded-md" />
+                    <div className="skeleton h-10 w-32 rounded-md" />
+                  </div>
                 </div>
               </div>
             </div>
           </div>
-        </div>
+        </InitialPending>
       </div>
     )
   }
@@ -914,5 +917,5 @@ function ProfileContent() {
 }
 
 export default function ProfilePage() {
-  return <AuthProvider requireAuth={true}><ProfileContent /></AuthProvider>
+  return <AuthProvider requireAuth keepShell><ProfileContent /></AuthProvider>
 }

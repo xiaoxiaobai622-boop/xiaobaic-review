@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
@@ -24,7 +24,7 @@ import TeamAvatarStack from '@/components/projects/TeamAvatarStack'
 import TeamInviteButton from '@/components/projects/TeamInviteButton'
 import { SharedHover } from '@/components/ui/SharedHover'
 import { usePresence } from '@/hooks/usePresence'
-import { useSmoothLoading } from '@/hooks/useSmoothLoading'
+import { InitialPending } from '@/components/InitialPending'
 import { apiFetch, apiPatch, apiPost, apiDelete } from '@/lib/api-client'
 import { logError } from '@/lib/logging'
 import { useTranslations } from 'next-intl'
@@ -95,7 +95,7 @@ export default function AdminPage() {
   const tc = useTranslations('common')
   useStudioTitle(t('dashboard'))
   const router = useRouter()
-  const { user, loading: authLoading } = useAuth()
+  const { user, canAccessProtectedContent } = useAuth()
   const pathname = usePathname()
   const activeTeamId = getActiveTeamId()
   const activeTeam = user?.teams?.find((item) => item.team.id === activeTeamId) || user?.teams?.[0]
@@ -106,7 +106,7 @@ export default function AdminPage() {
 
   const [projects, setProjects] = useState<ProjectListItem[] | null>(null)
   const [loading, setLoading] = useState(true)
-  const showSkeleton = useSmoothLoading(loading)
+  const showSkeleton = !canAccessProtectedContent || (loading && projects === null)
   const [loadError, setLoadError] = useState('')
   const [filters, setFilters] = useState<ProjectsFilterState>(() =>
     loadInitialFilters(new URLSearchParams(typeof window !== 'undefined' ? window.location.search : ''))
@@ -143,7 +143,7 @@ export default function AdminPage() {
   // Load saved views from API
   useEffect(() => {
     // 没有团队时这页会跳去建团队，不必先发一轮注定 403 的请求。
-    if (!hasTeam) return
+    if (!canAccessProtectedContent || !hasTeam) return
     let cancelled = false
     ;(async () => {
       try {
@@ -156,7 +156,7 @@ export default function AdminPage() {
       }
     })()
     return () => { cancelled = true }
-  }, [hasTeam])
+  }, [canAccessProtectedContent, hasTeam])
 
   // Load project folders from API
   const loadFolders = async () => {
@@ -172,9 +172,9 @@ export default function AdminPage() {
   }
 
   useEffect(() => {
-    if (!hasTeam) return
+    if (!canAccessProtectedContent || !hasTeam) return
     void loadFolders()
-  }, [hasTeam])
+  }, [canAccessProtectedContent, hasTeam])
 
   // A folder id can outlive its folder (a link opened after it was deleted), and an
   // unknown folder would read as "this folder is empty" with no way back out.
@@ -186,13 +186,16 @@ export default function AdminPage() {
   // Persist filters to localStorage and sync to URL
   useEffect(() => {
     localStorage.setItem(FILTERS_STORAGE_KEY, JSON.stringify(serializeFilterState(filters)))
-    if (!pathname) return
+    if (!canAccessProtectedContent || pathname !== window.location.pathname) return
     const params = filterStateToParams(filters)
     // Which folder is open is navigation, not a filter, so it never lands in a saved view.
     if (openFolderId) params.set('folder', openFolderId)
-    const qs = params.toString()
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
-  }, [filters, openFolderId, pathname, router])
+    const query = params.toString()
+    const nextSearch = query ? `?${query}` : ''
+    if (nextSearch !== window.location.search) {
+      window.history.replaceState(null, '', `${pathname}${nextSearch}${window.location.hash}`)
+    }
+  }, [canAccessProtectedContent, filters, openFolderId, pathname])
 
   useEffect(() => {
     localStorage.setItem(VIEW_MODE_STORAGE_KEY, viewMode)
@@ -218,7 +221,7 @@ export default function AdminPage() {
     return () => window.removeEventListener('railSearchQuery', handleRailSearch as EventListener)
   }, [])
 
-  const loadProjects = async () => {
+  const loadProjects = useCallback(async () => {
     try {
       const projectsRes = await apiFetch('/api/projects')
 
@@ -247,16 +250,16 @@ export default function AdminPage() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [router])
 
   useEffect(() => {
-    if (authLoading) return
+    if (!canAccessProtectedContent) return
     if (!hasTeam) {
       setLoading(false)
       return
     }
     loadProjects()
-  }, [authLoading, hasTeam])
+  }, [activeTeamId, canAccessProtectedContent, hasTeam, loadProjects])
 
   // Options and badges are derived from everything the caller can see under the
   // current filters, then the grid keeps only the open folder's direct contents — so
@@ -637,77 +640,79 @@ export default function AdminPage() {
       : 'grid gap-x-[20px] gap-y-[24px] [grid-template-columns:repeat(auto-fill,minmax(300px,1fr))]'
 
     return (
-      <div className="flex-1 min-h-0 bg-background lg:flex-none lg:h-[calc(100dvh-var(--admin-header-height))] lg:overflow-hidden">
-        <div className="w-full px-3 py-3 sm:px-4 lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:pl-0 lg:pr-[2px] lg:pt-0 lg:pb-[2px]" aria-busy="true">
-          <p className="sr-only" role="status">{t('loadingProjects')}</p>
-          <div className={`flex items-center justify-between gap-4 border-b border-border pb-3 mb-3 ${STUDIO_HEADER_SHELL_CLASS}`}>
-            <div className="skeleton h-7 w-32 rounded-md" />
-            <div className="flex items-center gap-2">
-              <div className="skeleton h-7 w-20 rounded-full" />
-              <div className="skeleton h-8 w-20 rounded-[8px]" />
+      <InitialPending>
+        <div className="flex-1 min-h-0 bg-background lg:flex-none lg:h-[calc(100dvh-var(--admin-header-height))] lg:overflow-hidden">
+          <div className="w-full px-3 py-3 sm:px-4 lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:pl-0 lg:pr-[2px] lg:pt-0 lg:pb-[2px]" aria-busy="true">
+            <p className="sr-only" role="status">{t('loadingProjects')}</p>
+            <div className={`flex items-center justify-between gap-4 border-b border-border pb-3 mb-3 ${STUDIO_HEADER_SHELL_CLASS}`}>
+              <div className="skeleton h-7 w-32 rounded-md" />
+              <div className="flex items-center gap-2">
+                <div className="skeleton h-7 w-20 rounded-full" />
+                <div className="skeleton h-8 w-20 rounded-[8px]" />
+              </div>
             </div>
-          </div>
 
-          <div className="flex items-start gap-4 lg:min-h-0 lg:flex-1 lg:items-stretch lg:gap-[var(--studio-shell-gap)]">
-            <aside className={`scrollbar-hidden hidden h-full min-h-0 flex-shrink-0 flex-col gap-1.5 overflow-y-auto px-2 pb-4 lg:flex lg:rounded-[8px] lg:bg-popover ${folderRailCollapsed ? 'w-14 items-center' : 'lg:w-[var(--studio-sidebar-width)]'}`}>
-              {[0, 1, 2, 3, 4].map((key) => (
-                <div key={key} className={`skeleton h-8 rounded-[8px] ${folderRailCollapsed ? 'w-9' : 'w-full'}`} />
-              ))}
-            </aside>
-
-            <div className="scrollbar-hidden min-w-0 flex-1 lg:min-h-0 lg:overflow-y-auto lg:rounded-[8px] lg:bg-popover lg:px-4 lg:py-4">
-              <div className="mb-3 flex flex-wrap items-center gap-2">
-                <div className="skeleton h-8 w-24 rounded-[8px]" />
-                <div className="skeleton h-8 w-20 rounded-[8px]" />
-                <div className="skeleton h-8 w-20 rounded-[8px]" />
-                <div className="skeleton h-8 w-16 rounded-[8px]" />
-                <div className="skeleton ml-auto h-8 w-56 rounded-[8px]" />
-              </div>
-
-              <div className="skeleton-group mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-                {[0, 1, 2, 3].map((key) => (
-                  <div key={key} className="flex items-center gap-3 rounded-lg border border-border/50 bg-card p-4 shadow-elevation-md">
-                    <div className="skeleton h-9 w-9 flex-shrink-0 rounded-[10px]" />
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="skeleton h-6 w-10 rounded" />
-                      <div className="skeleton h-3.5 w-16 rounded" />
-                    </div>
-                  </div>
+            <div className="flex items-start gap-4 lg:min-h-0 lg:flex-1 lg:items-stretch lg:gap-[var(--studio-shell-gap)]">
+              <aside className={`scrollbar-hidden hidden h-full min-h-0 flex-shrink-0 flex-col gap-1.5 overflow-y-auto px-2 pb-4 lg:flex lg:rounded-[8px] lg:bg-popover ${folderRailCollapsed ? 'w-14 items-center' : 'lg:w-[var(--studio-sidebar-width)]'}`}>
+                {[0, 1, 2, 3, 4].map((key) => (
+                  <div key={key} className={`skeleton h-8 rounded-[8px] ${folderRailCollapsed ? 'w-9' : 'w-full'}`} />
                 ))}
-              </div>
+              </aside>
 
-              {viewMode === 'grid' ? (
-                <>
-                  <div className="mb-3 flex items-center justify-between gap-2">
-                    <div className="skeleton h-5 w-24 rounded-md" />
-                    <div className="flex items-center gap-2">
-                      <div className="skeleton h-8 w-36 rounded-[8px]" />
-                      <div className="skeleton h-8 w-20 rounded-[8px]" />
-                    </div>
-                  </div>
-                  <div className={skeletonGridClass} data-project-grid={cardSize}>
-                    {[0, 1, 2, 3, 4, 5].map((key) => (
-                      <div key={key} className="flex flex-col gap-[8px]">
-                        <div className="skeleton aspect-video w-full rounded-[14px]" />
-                        <div className="flex h-[30px] items-center gap-2 px-0.5">
-                          <div className="skeleton h-3.5 w-3/5 rounded" />
-                          <div className="skeleton ml-auto h-3 w-12 rounded" />
-                        </div>
+              <div className="scrollbar-hidden min-w-0 flex-1 lg:min-h-0 lg:overflow-y-auto lg:rounded-[8px] lg:bg-popover lg:px-4 lg:py-4">
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <div className="skeleton h-8 w-24 rounded-[8px]" />
+                  <div className="skeleton h-8 w-20 rounded-[8px]" />
+                  <div className="skeleton h-8 w-20 rounded-[8px]" />
+                  <div className="skeleton h-8 w-16 rounded-[8px]" />
+                  <div className="skeleton ml-auto h-8 w-56 rounded-[8px]" />
+                </div>
+
+                <div className="skeleton-group mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  {[0, 1, 2, 3].map((key) => (
+                    <div key={key} className="flex items-center gap-3 rounded-lg border border-border/50 bg-card p-4 shadow-elevation-md">
+                      <div className="skeleton h-9 w-9 flex-shrink-0 rounded-[10px]" />
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="skeleton h-6 w-10 rounded" />
+                        <div className="skeleton h-3.5 w-16 rounded" />
                       </div>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <div className="skeleton-group space-y-2.5 rounded-xl border border-border bg-card p-3">
-                  {[0, 1, 2, 3, 4, 5].map((key) => (
-                    <div key={key} className="skeleton h-10 w-full rounded-md" />
+                    </div>
                   ))}
                 </div>
-              )}
+
+                {viewMode === 'grid' ? (
+                  <>
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <div className="skeleton h-5 w-24 rounded-md" />
+                      <div className="flex items-center gap-2">
+                        <div className="skeleton h-8 w-36 rounded-[8px]" />
+                        <div className="skeleton h-8 w-20 rounded-[8px]" />
+                      </div>
+                    </div>
+                    <div className={skeletonGridClass} data-project-grid={cardSize}>
+                      {[0, 1, 2, 3, 4, 5].map((key) => (
+                        <div key={key} className="flex flex-col gap-[8px]">
+                          <div className="skeleton aspect-video w-full rounded-[14px]" />
+                          <div className="flex h-[30px] items-center gap-2 px-0.5">
+                            <div className="skeleton h-3.5 w-3/5 rounded" />
+                            <div className="skeleton ml-auto h-3 w-12 rounded" />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <div className="skeleton-group space-y-2.5 rounded-xl border border-border bg-card p-3">
+                    {[0, 1, 2, 3, 4, 5].map((key) => (
+                      <div key={key} className="skeleton h-10 w-full rounded-md" />
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </InitialPending>
     )
   }
 
@@ -762,6 +767,7 @@ export default function AdminPage() {
                 variant="outline"
                 className="mt-4"
                 onClick={() => {
+                  setProjects(null)
                   setLoading(true)
                   void loadProjects()
                 }}

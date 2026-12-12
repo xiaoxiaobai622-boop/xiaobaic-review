@@ -1,28 +1,19 @@
+import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 import { prisma } from '../src/lib/db'
 import { hashPassword } from '../src/lib/encryption'
 import { allocateTeamId } from '../src/lib/team-id'
+import { buildOverwritePlan, findMatchingVideoTargets, getOverwriteTargets, type OverwriteTarget } from '../src/lib/overwrite-plan'
 
-/**
- * 需求②「收录文件那里也需要一个多文件覆盖，就把选择相同名字的视频一键覆盖上去。覆盖的视频需要确定一下。」
- * 做法是把现成的单条 promote 端点在批量条上顺序跑一遍，服务端一字不改，所以判据分四组：
- *  A 现成能力（回归闸，动手前就该绿）—— 列表接口发的是显示名（中文名才配得上同名），
- *    同名组 promote 真的排到下一版而不是新建素材；
- *  B 计划函数（真调用，不是正则）—— 什么算「同名」、没同名的为什么被跳过、
- *    转码中与非视频为什么不进批次；
- *  C 界面接线（结构）—— 批量入口、逐行列出「文件 → 素材」的确认弹窗、进度与失败单独说、
- *    走的还是那条单条路由（不新造端点、不动 50 次/小时的限流）；
- *  D 文案 —— 四种语言的新 key 一个不缺。
- * 键全部由 stamp 派生，finally 删行、删一次性文件并读回残留。
- */
+// Run against the local dev service and disposable local database/storage fixtures.
 const BASE = process.env.SHARE_CHECK_BASE || 'http://localhost:3000'
 const stamp = Date.now()
 const failures: string[] = []
 const teamSlug = `bov-${stamp}`
 const ownerEmail = `bov-owner-${stamp}@example.invalid`
-const ownerPw = `bov-${stamp}`
+const ownerPw = randomBytes(24).toString('hex')
 const UPLOAD_KEYS = [
   'bulkOverwrite',
   'overwriteConfirmTitle',
@@ -33,18 +24,16 @@ const UPLOAD_KEYS = [
   'overwriteProgress',
   'overwritePartial',
   'overwriteFailed',
+  'overwriteRoot',
+  'overwriteChooseTarget',
+  'overwriteTargetMoved',
+  'overwriteTargetDeleted',
 ]
 const LOCALES = ['zh', 'en', 'de', 'nl']
 const HERE = dirname(fileURLToPath(import.meta.url))
 const STORAGE_ROOT = join(HERE, '..', process.env.STORAGE_ROOT?.replace(/^\.\//, '') || 'uploads')
 
 type PlanItem = { id: string; fileName: string; fileType: string | null; transcodeStatus: string }
-type OverwritePlan = { matches: Array<{ uploadId: string; fileName: string; videoName: string }>; skipped: Array<{ uploadId: string; fileName: string }> }
-type PlanModule = {
-  buildOverwritePlan: (items: PlanItem[], videoNames: string[]) => OverwritePlan
-  findTargetVideoName: (fileName: string, videoNames: string[]) => string | null
-}
-
 function report(ok: boolean, label: string, kind: '行为' | '结构' | '文案', detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'} [${kind}] ${label}${detail ? ` → ${detail}` : ''}`)
   if (!ok) failures.push(`${label}${detail ? ` — ${detail}` : ''}`)
@@ -92,7 +81,7 @@ const ready = (id: string, fileName: string): PlanItem => ({ id, fileName, fileT
 
 try {
   const owner = await prisma.user.create({
-    data: { email: ownerEmail, name: 'bov-owner', password: await hashPassword(ownerPw), phone: `139${String(stamp).slice(-8)}` },
+    data: { email: ownerEmail, name: 'bov-owner', password: await hashPassword(ownerPw), passwordSetAt: new Date(), phone: `139${String(stamp).slice(-8)}` },
   })
   const team = await prisma.team.create({
     data: {
@@ -113,89 +102,104 @@ try {
   const token = login.json?.tokens?.accessToken as string | undefined
   if (!token) throw new Error(`登录失败 → ${login.status}`)
 
-  // 同名组：库里先有一条 v1，收录进来一份同名的原片。
-  const groupName = `城市夜景-${stamp}`
-  await prisma.video.create({
+  const makeVideo = (name: string, folderId: string | null, version = 1) => prisma.video.create({
     data: {
-      projectId: project.id, name: groupName, version: 1, versionLabel: 'v1',
-      originalFileName: `${groupName}.mp4`, originalFileSize: BigInt(1024),
-      originalStoragePath: `tests/${stamp}/existing.mp4`,
+      projectId: project.id, folderId, name, version, versionLabel: `v${version}`,
+      originalFileName: `${name}.mp4`, originalFileSize: BigInt(2048),
+      originalStoragePath: `tests/${stamp}/existing-${name}-${version}.mp4`,
+      preview720Path: `tests/${stamp}/preview-${name}-${version}.mp4`,
+      sourceQualityBytes: BigInt(4096),
       duration: 12, width: 1920, height: 1080, status: 'READY',
     },
   })
-  const matched = await collectFile(project.id, `${groupName}.mp4`, `ascii-${stamp}.mp4`)
+  const promote = (uploadId: string, request: unknown) =>
+    call('POST', `/api/projects/${project.id}/project-uploads/${uploadId}/promote`, token, request)
+  const folder = await prisma.projectFolder.create({ data: { projectId: project.id, name: '正片' } })
+  const extraFolder = await prisma.projectFolder.create({ data: { projectId: project.id, name: '备选' } })
+  const rootVideo = await makeVideo('宣传片', null)
+  const episode = await makeVideo('第 02 集', folder.id)
+  const target: OverwriteTarget = { videoId: episode.id, name: episode.name, folderId: folder.id, folderName: folder.name }
+  const annotation = await prisma.comment.create({
+    data: { projectId: project.id, videoId: episode.id, videoVersion: 1, timecode: '00:00:01:00', content: 'v1 批注', userId: owner.id },
+  })
+  const differentlyNamed = await collectFile(project.id, '第 02 集终版.mp4', 'final.mp4')
+  const listed = (await call('GET', `/api/projects/${project.id}/project-uploads`, token)).json?.uploads
+  report(listed?.some((item: { id: string; fileName: string }) => item.id === differentlyNamed.id && item.fileName === '第 02 集终版.mp4'), 'A1 收录列表显示原始文件名', '行为')
 
-  // ── A 现成能力（动手前就该绿，改坏了会在这里响）──────────────────────
-  const list = await call('GET', `/api/projects/${project.id}/project-uploads`, token)
-  const listed = (list.json?.uploads || []).find((u: { id: string }) => u.id === matched.id)
-  report(list.status === 200 && !!listed, 'A1 收录列表读得到刚收进来的文件', '行为', `→ ${list.status}`)
-  report(listed?.fileName === `${groupName}.mp4`, 'A2 列表发的是显示名（中文名才配得上同名）', '行为', `→ fileName=${listed?.fileName}`)
+  const staleVersion = await promote(differentlyNamed.id, { target, expectedVersion: 1 })
+  report(staleVersion.status === 409 && staleVersion.json?.code === 'VERSION_CHANGED' && staleVersion.json?.version === 2
+    && await prisma.projectUpload.count({ where: { id: differentlyNamed.id } }) === 1,
+    'A1b 已显示的版本号变化时先拒绝，收录文件保留', '行为')
+  const ordinary = await promote(differentlyNamed.id, { target, expectedVersion: 2 })
+  report(ordinary.status === 200 && ordinary.json?.version === 2 && ordinary.json?.folderId === folder.id, 'A2 不同名普通素材写入指定文件夹与版本组', '行为', `HTTP ${ordinary.status}`)
+  const folderVersions = await prisma.video.findMany({ where: { projectId: project.id, name: episode.name } })
+  report(folderVersions.length === 2 && folderVersions.every(video => video.folderId === folder.id), 'A3 同组两版留在正片，根目录无副本', '行为')
+  const workspace = await call('GET', `/api/projects/${project.id}?includeComments=false`, token)
+  report(workspace.status === 200 && workspace.json.videos.find((video: { id: string }) => video.id === episode.id)?.sourceQualityBytes === '4096',
+    'A3b 带原始画质转码大小的视频可在工作区读取', '行为', `HTTP ${workspace.status}`)
+  const comments = await call('GET', `/api/comments?projectId=${project.id}`, token)
+  report(comments.status === 200 && comments.json.some((comment: { id: string; videoId: string }) => comment.id === annotation.id && comment.videoId === episode.id), 'A4 重新拉取后 v1 批注仍指向旧版', '行为')
+  report(await prisma.projectUpload.count({ where: { id: differentlyNamed.id } }) === 0, 'A5 成功后该文件离开收录区', '行为')
 
-  const promoted = await call('POST', `/api/projects/${project.id}/project-uploads/${matched.id}/promote`, token, { videoName: groupName })
-  report(promoted.status === 200, 'A3 同名 promote 成功', '行为', `→ ${promoted.status} ${JSON.stringify(promoted.json ?? '').slice(0, 140)}`)
-  report(promoted.json?.version === 2 && promoted.json?.videoName === groupName, 'A3b 排到了该组的第 2 版，不是另起素材', '行为', `→ v=${promoted.json?.version} name=${promoted.json?.videoName}`)
-  report(await prisma.projectUpload.count({ where: { id: matched.id } }) === 0, 'A3c 覆盖完这条收录记录就没了（不会重复覆盖）', '行为')
-  const versions = await prisma.video.findMany({ where: { projectId: project.id, name: groupName }, select: { version: true } })
-  report(versions.length === 2, 'A3d 组里现在是两版', '行为', `→ ${versions.map((v) => v.version).join(',')}`)
+  const rolledVideo = await makeVideo(rootVideo.name, null, 2)
+  const rollback = await call('POST', `/api/videos/${rolledVideo.id}`, token, { action: 'rollback-to-collection' })
+  const retained = rollback.status === 200 ? await promote(rollback.json.uploadId, { target }) : rollback
+  const dbRetained = await prisma.video.findUnique({ where: { id: rolledVideo.id } })
+  report(rollback.status === 200 && retained.status === 200 && retained.json?.reusedTranscode && dbRetained?.status === 'READY'
+    && dbRetained.folderId === folder.id && dbRetained.name === episode.name && dbRetained.version === 3
+    && dbRetained.preview720Path === rolledVideo.preview720Path, 'A6 实际回退后复用同一视频及转码文件，覆盖到其他目录/版本组', '行为', `回退 ${rollback.status}，覆盖 ${retained.status}`)
 
-  // ── B 计划函数（真调用；动手前该红，因为函数还不存在）─────────────────
-  let plan: PlanModule | null = null
-  try {
-    plan = (await import('../src/lib/overwrite-plan')) as unknown as PlanModule
-  } catch {
-    plan = null
-  }
-  report(!!plan, 'B0 存在可单独测的覆盖计划函数', '行为')
+  const rootUpload = await collectFile(project.id, '宣传片.mp4', 'root.mp4')
+  const root = await promote(rootUpload.id, { videoName: rootVideo.name })
+  report(root.status === 200 && root.json?.folderId === null && root.json?.version === 2, 'A7 旧调用仍能覆盖根目录', '行为', `HTTP ${root.status}`)
 
-  if (plan) {
-    const assets = ['城市夜景', 'Sunset BEACH', '预告片']
-    const single = plan.buildOverwritePlan([ready('u1', '城市夜景.mp4')], assets)
-    report(
-      single.matches.length === 1 && single.matches[0].videoName === '城市夜景' && single.skipped.length === 0,
-      'B1 中文名去扩展名后命中素材', '行为', JSON.stringify(single)
-    )
+  const staleUpload = await collectFile(project.id, '第 02 集.mp4', 'stale.mp4')
+  const move = await call('PATCH', `/api/videos/${episode.id}`, token, { folderId: extraFolder.id, moveGroup: true })
+  report(move.status === 200, 'A8a 通过正式接口移动整个版本组', '行为', `HTTP ${move.status}`)
+  const moved = await promote(staleUpload.id, { target })
+  report(moved.status === 409 && moved.json?.code === 'TARGET_MOVED' && moved.json?.target?.folderName === extraFolder.name
+    && await prisma.projectUpload.count({ where: { id: staleUpload.id } }) === 1, 'A8 移动冲突返回最新位置并保留收录', '行为', `HTTP ${moved.status}`)
+  const reconfirm = await promote(staleUpload.id, { target: moved.json?.target, matchFileName: true })
+  report(reconfirm.status === 200 && reconfirm.json?.folderId === extraFolder.id && reconfirm.json?.version === 4, 'A9 用户重新确认后唯一同名覆盖到最新位置', '行为')
 
-    const cased = plan.buildOverwritePlan([ready('u2', 'sunset beach.MOV')], assets)
-    report(
-      cased.matches.length === 1 && cased.matches[0].videoName === 'Sunset BEACH',
-      'B2 忽略大小写，且用的是素材自己那个名字（大小写不被改写）', '行为', JSON.stringify(cased)
-    )
+  const failedUpload = await collectFile(project.id, '收录失败保留.mp4', 'failed.mp4')
+  await prisma.video.update({ where: { id: episode.id }, data: { deletedAt: new Date() } })
+  const deleted = await promote(failedUpload.id, { target: moved.json?.target })
+  report(deleted.status === 409 && deleted.json?.code === 'TARGET_DELETED'
+    && await prisma.projectUpload.count({ where: { id: failedUpload.id } }) === 1
+    && await prisma.video.count({ where: { projectId: project.id, name: episode.name } }) === 3, 'A10 已删除的目标不会产生版本或新视频', '行为', `HTTP ${deleted.status}`)
 
-    const unmatched = plan.buildOverwritePlan([ready('u3', '新片子.mp4')], assets)
-    report(
-      unmatched.matches.length === 0 && unmatched.skipped.length === 1 && unmatched.skipped[0].uploadId === 'u3',
-      'B3 库里没同名的不算覆盖，进 skipped（批量路径不许顺手新建素材）', '行为', JSON.stringify(unmatched)
-    )
+  const upper = await makeVideo('Trailer', folder.id)
+  await makeVideo('trailer', extraFolder.id)
+  const ambiguousUpload = await collectFile(project.id, 'TRAILER.mp4', 'ambiguous.mp4')
+  const ambiguous = await promote(ambiguousUpload.id, {
+    target: { videoId: upper.id, name: upper.name, folderId: folder.id, folderName: folder.name }, matchFileName: true,
+  })
+  report(ambiguous.status === 409 && ambiguous.json?.code === 'TARGET_NOT_UNIQUE'
+    && await prisma.projectUpload.count({ where: { id: ambiguousUpload.id } }) === 1, 'A11 服务端复核同名歧义并保留文件', '行为')
+  await prisma.project.update({ where: { id: project.id }, data: { enableRevisions: true, maxRevisions: 1 } })
+  const capped = await promote(failedUpload.id, { target: { videoId: rootVideo.id, name: rootVideo.name, folderId: null, folderName: null } })
+  report(capped.status === 400 && capped.json?.code === 'MAX_REVISIONS' && await prisma.projectUpload.count({ where: { id: failedUpload.id } }) === 1, 'A12 版本上限继续阻止覆盖', '行为')
+  const denied = await call('POST', `/api/projects/${project.id}/project-uploads/${failedUpload.id}/promote`, '', { target })
+  report(denied.status === 401 || denied.status === 403, 'A13 未登录无法覆盖', '行为')
 
-    const mixed = plan.buildOverwritePlan([ready('u4', '预告片.mp4'), ready('u5', '花絮.mp4'), ready('u6', '废片.mp4')], assets)
-    report(
-      mixed.matches.length === 1 && mixed.skipped.length === 2,
-      'B4 选中 3 份：1 份覆盖、2 份跳过，各报各的', '行为', JSON.stringify(mixed)
-    )
-
-    const processing = plan.buildOverwritePlan(
-      [{ id: 'u7', fileName: '城市夜景.mp4', fileType: 'video/mp4', transcodeStatus: 'PROCESSING' }], assets
-    )
-    report(
-      processing.matches.length === 0 && processing.skipped.length === 1,
-      'B5 还在转码的文件不进批次（服务端本来就拒绝，界面不许白跑一趟）', '行为', JSON.stringify(processing)
-    )
-
-    const image = plan.buildOverwritePlan(
-      [{ id: 'u8', fileName: '城市夜景.png', fileType: 'image/png', transcodeStatus: 'READY' }, ready('u9', '城市夜景.mp4')],
-      assets
-    )
-    report(
-      image.matches.length === 1 && image.matches[0].uploadId === 'u9' && image.skipped.length === 1,
-      'B6 非视频文件不进批次，同名的视频那份照常覆盖', '行为', JSON.stringify(image)
-    )
-
-    const none = plan.buildOverwritePlan([], assets)
-    report(none.matches.length === 0 && none.skipped.length === 0, 'B7 一份都没选时计划是空的', '行为', JSON.stringify(none))
-
-    report(plan.findTargetVideoName('城市夜景.mp4', assets) === '城市夜景', 'B8 单条对话框与批量共用同一枚匹配函数', '行为', `→ ${plan.findTargetVideoName('城市夜景.mp4', assets)}`)
-    report(plan.findTargetVideoName('没有这个名字.mp4', assets) === null, 'B8b 匹配不到时返回 null，对话框才落回「新建素材」', '行为')
-  }
+  const targets = getOverwriteTargets([
+    rootVideo, episode, { ...episode, id: 'episode-v2', version: 2 }, upper,
+    { ...upper, id: 'lower', name: 'trailer', folderId: extraFolder.id },
+  ], [folder, extraFolder], [{ name: episode.name, deletedVersions: [5], rolledBackVersions: [6] }])
+  report(targets.find(item => item.name === episode.name)?.nextVersion === 7, 'B0 候选下一版考虑回收站及回退占用的历史编号', '行为')
+  report(targets.length === 4 && targets.find(item => item.name === episode.name)?.videoId === 'episode-v2', 'B1 每组只列一次，候选含根目录和全部文件夹', '行为')
+  const plan = buildOverwritePlan([
+    ready('same', '第 02 集.mp4'),
+    ready('root', '宣传片.MOV'),
+    ready('ambiguous', 'TRAILER.mp4'),
+    ready('no-match', '未匹配.mp4'),
+    { ...ready('processing', '第 02 集.mp4'), transcodeStatus: 'PROCESSING' },
+    { ...ready('image', '宣传片.jpg'), fileType: 'image/jpeg' },
+  ], targets)
+  report(plan.matches.length === 2 && plan.matches[0].target.folderName === '正片' && plan.matches[1].target.folderId === null, 'B2 唯一同名显示准确目录，去扩展名', '行为')
+  report(plan.skipped.map(file => file.reason).join() === 'ambiguous,noMatch,processing,notVideo', 'B3 每条跳过项都有原因', '行为')
+  report(findMatchingVideoTargets('trailer.MOV', targets).length === 2, 'B4 匹配大小写不敏感，同名时由用户手动选择', '行为')
 
   // ── C 界面接线（结构；动手前该红）────────────────────────────────────
   const ui = readSource('components/ProjectUploadsBlock.tsx') || ''
@@ -207,7 +211,7 @@ try {
   report(/overwriteNothingMatched/.test(ui), 'C6 一份都没匹配上时要有话，不许静默成功', '结构')
   report(/overwriteProgress/.test(ui), 'C7 逐条进度（第 N / 共 M）', '结构')
   report(/overwritePartial|overwriteFailed/.test(ui), 'C8 失败单独说，不许吞', '结构')
-  report(/findTargetVideoName/.test(ui), 'C9 单条对话框改成共用那枚匹配函数', '结构')
+  report(/matchesCollectionSearch/.test(ui) && /setPromotionTarget\(null\)/.test(ui), 'C9 行内选择独立搜索，切换收录文件后重选目标', '结构')
   report(/project-uploads\/\$\{[^}]*\}\/promote/.test(ui), 'C10 走的是现成的单条 promote 路由', '结构')
   const batchRoute = existsSync(join(HERE, '..', 'src/app/api/projects/[id]/project-uploads/batch-promote'))
   report(!batchRoute, 'C11 没有另造批量端点（限流口径原样保留）', '结构')

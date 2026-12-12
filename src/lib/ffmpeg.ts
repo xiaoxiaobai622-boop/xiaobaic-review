@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'child_process'
+import { execFile, spawn, type ChildProcess } from 'child_process'
 import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
@@ -12,6 +12,25 @@ const DEBUG = process.env.DEBUG_WORKER === 'true'
 // Use system-installed ffmpeg (installed via apk in Dockerfile)
 const ffmpegPath = 'ffmpeg'
 const ffprobePath = 'ffprobe'
+
+/** Extract one small frame for a collection row without transcoding or storing the original. */
+export function extractVideoPreviewFrame(source: string, fromObjectStorage: boolean): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    execFile(ffmpegPath, [
+      '-loglevel', 'error', '-nostdin', '-max_alloc', '67108864',
+      '-protocol_whitelist', fromObjectStorage ? 'http,https,tcp,tls' : 'file',
+      '-format_whitelist', 'mov,matroska,webm,avi,mpeg,mpegts,flv,asf,m4v,mxf,ogg',
+      '-threads', '1', '-filter_threads', '1', '-i', source,
+      '-map', '0:V:0', '-frames:v', '1',
+      '-vf', 'scale=w=min(512\\,iw):h=min(288\\,ih):force_original_aspect_ratio=decrease',
+      '-c:v', 'mjpeg', '-q:v', '5', '-f', 'image2pipe', 'pipe:1',
+    ], { encoding: 'buffer', timeout: 5000, killSignal: 'SIGKILL', maxBuffer: 512 * 1024 }, (error, frame) => {
+      // FFmpeg errors can contain the presigned origin URL.
+      if (error || !frame.length) reject(new Error('Unable to extract a frame from the collected file'))
+      else resolve(frame)
+    })
+  })
+}
 
 // Idle bounds measured locally: ffprobe of a 15 MB clip stays silent for 0.01-0.03 s
 // total, a transcode's stderr gap peaks at 500 ms, and a 10-minute waveform render is

@@ -6,7 +6,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card'
 import { Button } from './ui/button'
-import { ChevronRight, ChevronUp, Video, Check, CheckCircle2, Loader2, Pencil, Trash2, Upload, GitCompareArrows, MessageSquare, Play, ExternalLink, Layers3, FolderInput, Clock3, Share2, ListChecks, CircleOff } from 'lucide-react'
+import { ChevronRight, ChevronUp, Video, Check, CheckCircle2, Loader2, Pencil, Trash2, Upload, GitCompareArrows, MessageSquare, Play, ExternalLink, Layers3, FolderInput, Share2, ListChecks, CircleOff } from 'lucide-react'
 import VideoUpload from './VideoUpload'
 import VideoList from './VideoList'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog'
@@ -26,6 +26,8 @@ import { useAnchoredPosition } from '@/hooks/useAnchoredPosition'
 import { usePresence, useRetainedValue } from '@/hooks/usePresence'
 import { useSubmenuClamp } from '@/hooks/useSubmenuClamp'
 import OverlayMenu from '@/components/OverlayMenu'
+import { CollectionVersionDrawer } from '@/components/projects/CollectionVersionDrawer'
+import type { OverwriteTargetOption } from '@/lib/overwrite-plan'
 import { SharedHover } from '@/components/ui/SharedHover'
 import { isEditableContextTarget, contextMenuPoint as contextMenuPointFromEvent, elementContextPoint, type ContextMenuPoint } from '@/lib/context-menu'
 import { pickQuickPreviewSource, type QuickPreviewSource } from '@/lib/video-playback'
@@ -122,6 +124,9 @@ function QuickPreviewPlayer({
 
 interface AdminVideoManagerProps {
   projectId: string
+  projectTitle: string
+  collectionTargets?: OverwriteTargetOption[]
+  onCollectionPromoted?: () => void
   videos: any[]
   projectStatus: string
   canUpload?: boolean
@@ -164,17 +169,6 @@ interface AdminVideoManagerProps {
   }
 }
 
-interface CollectedUpload {
-  id: string
-  fileName: string
-  fileSize: string
-  fileType: string
-  uploadedByName: string | null
-  uploadedByEmail: string | null
-  createdAt: string
-}
-
-
 function formatVideoTimecode(duration?: number): string {
   const total = Math.max(0, Math.round(Number(duration) || 0))
   const hours = Math.floor(total / 3600)
@@ -187,6 +181,9 @@ function formatVideoTimecode(duration?: number): string {
 
 export default function AdminVideoManager({
   projectId,
+  projectTitle,
+  collectionTargets,
+  onCollectionPromoted,
   videos,
   projectStatus,
   restrictToLatestVersion: _restrictToLatestVersion = false,
@@ -218,6 +215,7 @@ export default function AdminVideoManager({
   canDelete = true,
 }: AdminVideoManagerProps) {
   const t = useTranslations('videos')
+  const tp = useTranslations('projects')
   const tc = useTranslations('common')
   const tu = useTranslations('videoUi')
   const router = useRouter()
@@ -310,11 +308,9 @@ export default function AdminVideoManager({
   const [shareTypeMenuGroup, setShareTypeMenuGroup] = useState<string | null>(null)
   const [versionSourceMenuGroup, setVersionSourceMenuGroup] = useState<string | null>(null)
   const [reviewStatusMenuGroup, setReviewStatusMenuGroup] = useState<string | null>(null)
-  const [collectionTargetGroup, setCollectionTargetGroup] = useState<string | null>(null)
-  const [collectionUploads, setCollectionUploads] = useState<CollectedUpload[]>([])
-  const [collectionLoading, setCollectionLoading] = useState(false)
-  const [selectedCollectionUploadId, setSelectedCollectionUploadId] = useState<string | null>(null)
-  const [promotingCollectionUploadId, setPromotingCollectionUploadId] = useState<string | null>(null)
+  const [collectionPicker, setCollectionPicker] = useState<{ target: OverwriteTargetOption; sequence: number } | null>(null)
+  const collectionSequence = useRef(0)
+  const collectionOpener = useRef<HTMLElement | null>(null)
   const [thumbnails, setThumbnails] = useState<Record<string, string>>({})
   const [selectedGroups, setSelectedGroups] = useState<Set<string>>(() => new Set())
   const [bulkStatusLoading, setBulkStatusLoading] = useState(false)
@@ -965,75 +961,13 @@ export default function AdminVideoManager({
     setLocalVersionFile(null)
   }
 
-  const isCollectedVideo = (upload: CollectedUpload) => {
-    const lowerName = upload.fileName.toLowerCase()
-    const extension = lowerName.includes('.') ? lowerName.slice(lowerName.lastIndexOf('.')) : ''
-    return upload.fileType?.toLowerCase().startsWith('video/') || FILE_LIMITS.ALLOWED_EXTENSIONS.includes(extension)
+  const openCollectionVersionPicker = (target: OverwriteTargetOption, event: React.MouseEvent) => {
+    event.stopPropagation()
+    collectionOpener.current = actionMenuReturnRef.current ?? actionMenuTriggerRef.current
+    closeActionMenus(false)
+    setCollectionPicker({ target, sequence: ++collectionSequence.current })
   }
 
-  const formatCollectedUploadTime = (createdAt: string) => new Intl.DateTimeFormat('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).format(new Date(createdAt))
-
-  const openCollectionVersionPicker = async (groupName: string, e: React.MouseEvent) => {
-    e.stopPropagation()
-    setActionMenuGroup(null)
-    setVersionSourceMenuGroup(null)
-    setReviewStatusMenuGroup(null)
-    setCollectionTargetGroup(groupName)
-    setCollectionUploads([])
-    setSelectedCollectionUploadId(null)
-    setCollectionLoading(true)
-
-    try {
-      const response = await apiFetch(`/api/projects/${projectId}/project-uploads`, { cache: 'no-store' })
-      if (!response.ok) throw new Error(t('collectionLoadFailed'))
-      const data = await response.json()
-      setCollectionUploads((data.uploads || []).filter(isCollectedVideo))
-    } catch (error) {
-      appAlert(error instanceof Error ? error.message : t('collectionLoadFailed'))
-      setCollectionTargetGroup(null)
-    } finally {
-      setCollectionLoading(false)
-    }
-  }
-
-  const promoteCollectedUpload = async () => {
-    if (!collectionTargetGroup || !selectedCollectionUploadId) return
-    setPromotingCollectionUploadId(selectedCollectionUploadId)
-
-    try {
-      const response = await apiFetch(
-        `/api/projects/${projectId}/project-uploads/${selectedCollectionUploadId}/promote`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ videoName: collectionTargetGroup }),
-        }
-      )
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}))
-        throw new Error(data.error || t('collectionReplaceFailed'))
-      }
-
-      setCollectionTargetGroup(null)
-      setSelectedCollectionUploadId(null)
-      await onRefresh?.()
-      router.refresh()
-    } catch (error) {
-      appAlert(error instanceof Error ? error.message : t('collectionReplaceFailed'))
-    } finally {
-      setPromotingCollectionUploadId(null)
-    }
-  }
-
-  // Delete a video group: removes every version of the video
   const handleDeleteGroup = async (groupName: string, e: React.MouseEvent) => {
     e.stopPropagation()
     if (deletingGroup) return
@@ -1607,6 +1541,7 @@ export default function AdminVideoManager({
             ? cn(videoGridStyles.name, titleLines === 2 && videoGridStyles.nameClamp2)
             : 'text-lg'
         )
+        const collectionTarget = collectionTargets?.find(target => target.name === groupName)
         const renderActionMenuItems = (submenuSide: 'left' | 'right') => (
           <SharedHover radius={4} graceMs={80}>
             <div className="relative" onMouseEnter={() => { cancelActionSubmenuClose(); setVersionSourceMenuGroup(null); setReviewStatusMenuGroup(null); setShareTypeMenuGroup(groupName) }} onMouseLeave={scheduleActionSubmenuClose}>
@@ -1790,13 +1725,15 @@ export default function AdminVideoManager({
                       <button type="button" data-hover-item="" onClick={(e) => openLocalVersionPicker(groupName, e)} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent">
                         <Upload className="h-4 w-4" />{t('localUpload')}
                       </button>
-                      <button type="button" data-hover-item="" onClick={(e) => openCollectionVersionPicker(groupName, e)} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent">
-                        <FolderInput className="h-4 w-4" />{t('collectionReplace')}
-                      </button>
                     </SharedHover>
                   </div>
                 )}
               </div>
+            )}
+            {projectStatus !== 'APPROVED' && collectionTarget && (
+              <button type="button" role="menuitem" data-hover-item="" onClick={event => openCollectionVersionPicker(collectionTarget, event)} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent">
+                <FolderInput className="h-4 w-4" />{tp('collectionVersion.fromCollection')}
+              </button>
             )}
             <button
               type="button"
@@ -2295,81 +2232,15 @@ export default function AdminVideoManager({
         </DialogContent>
       </Dialog>
 
-      <Dialog
-        open={!!collectionTargetGroup}
-        onOpenChange={(open) => {
-          if (!open && !promotingCollectionUploadId) {
-            setCollectionTargetGroup(null)
-            setSelectedCollectionUploadId(null)
-          }
-        }}
-      >
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>{t('collectionReplaceTitle')}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">
-              {t('collectionReplaceDescription', { name: collectionTargetGroup || '' })}
-            </p>
-            {collectionLoading ? (
-              <div className="flex min-h-36 items-center justify-center">
-                <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-              </div>
-            ) : collectionUploads.length === 0 ? (
-              <div className="rounded-md border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
-                {t('noCollectedVideos')}
-              </div>
-            ) : (
-              <div className="max-h-80 space-y-2 overflow-y-auto pr-1">
-                {collectionUploads.map((upload) => {
-                  const selected = selectedCollectionUploadId === upload.id
-                  return (
-                    <button
-                      key={upload.id}
-                      type="button"
-                      onClick={() => setSelectedCollectionUploadId(upload.id)}
-                      className={cn(
-                        'flex w-full items-start gap-3 rounded-md border p-3 text-left transition-colors',
-                        selected ? 'border-primary bg-primary/5 ring-1 ring-primary/20' : 'border-border hover:bg-accent'
-                      )}
-                    >
-                      <span className={cn('mt-0.5 rounded-md p-2', selected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground')}>
-                        <Video className="h-4 w-4" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium" title={upload.fileName}>{upload.fileName}</span>
-                        <span className="mt-1 block text-xs text-muted-foreground">{formatFileSize(Number(upload.fileSize))}</span>
-                        <span className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                          <Clock3 className="h-3.5 w-3.5" />{formatCollectedUploadTime(upload.createdAt)}
-                        </span>
-                      </span>
-                      {selected && <CheckCircle2 className="mt-1 h-4 w-4 text-primary" />}
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setCollectionTargetGroup(null)
-                  setSelectedCollectionUploadId(null)
-                }}
-                disabled={!!promotingCollectionUploadId}
-              >
-                {tc('cancel')}
-              </Button>
-              <Button type="button" onClick={promoteCollectedUpload} disabled={!selectedCollectionUploadId || !!promotingCollectionUploadId}>
-                {promotingCollectionUploadId ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FolderInput className="mr-2 h-4 w-4" />}
-                {t('confirmCollectionReplace')}
-              </Button>
-            </DialogFooter>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <CollectionVersionDrawer
+        projectId={projectId}
+        projectTitle={projectTitle}
+        picker={collectionTargets && projectStatus !== 'APPROVED' ? collectionPicker : null}
+        onClose={() => setCollectionPicker(null)}
+        onRestoreFocus={() => collectionOpener.current?.focus({ preventScroll: true })}
+        onPromoted={() => { void onRefresh?.(); onCollectionPromoted?.() }}
+        onTargetUnavailable={() => { void onRefresh?.() }}
+      />
 
       <Dialog open={retainedPreview.open} onOpenChange={(open) => !open && setPreview(null)}>
         <DialogContent

@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl'
 import { Video, Images, FolderUp, Trash2, FileText } from 'lucide-react'
 import { STUDIO_HEADER_SHELL_CLASS } from '@/app/studio/shell'
 import {
+  DEFAULT_VIDEO_DISPLAY,
   VIDEO_CARD_MAX_WIDTH,
   VIDEO_GRID_TEMPLATE,
   VIDEO_THUMB_ASPECT_RATIO,
@@ -53,9 +54,10 @@ export function ProjectWorkspaceSkeleton({
       setInfoCollapsed(localStorage.getItem(INFO_AREA_COLLAPSED_KEY) === '1')
     } catch {}
   }, [])
-  const size = prefs?.size ?? 'lg'
-  const aspect = VIDEO_THUMB_ASPECT_RATIO[prefs?.aspect ?? '16:9']
-  const showStatusField = prefs?.showStatusField !== false
+  const display = prefs ?? DEFAULT_VIDEO_DISPLAY
+  const size = display.size
+  const aspect = VIDEO_THUMB_ASPECT_RATIO[display.aspect]
+  const showStatusField = display.showStatusField
 
   // 五枚工作区入口只吃路由和页内状态，不吃项目详情，所以加载期就该能点。
   const nav = [

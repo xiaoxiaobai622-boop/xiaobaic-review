@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { Building2, CheckCircle2, FolderKanban, HardDrive, Users } from 'lucide-react'
 import { usePlatformAuth } from '@/components/PlatformAuthProvider'
 import PlatformTeamIdentity from '@/components/PlatformTeamIdentity'
-import { getPlatformAccessToken } from '@/lib/platform-token-store'
+import { apiFetch } from '@/lib/api-client'
 import { formatFileSize } from '@/lib/utils'
 import type { DailyUsage, PlatformUsage } from '@/lib/platform-usage'
 
@@ -108,42 +108,46 @@ export default function PlatformDashboardPage() {
   const [refreshing, setRefreshing] = useState(true)
   const [failed, setFailed] = useState(false)
   const [teamsFailed, setTeamsFailed] = useState(false)
+  const [teamsLoading, setTeamsLoading] = useState(true)
 
   useEffect(() => {
     let cancelled = false
-    ;(async () => {
-      const token = getPlatformAccessToken()
-      const headers: Record<string, string> = {}
-      if (token) headers.Authorization = `Bearer ${token}`
-      setRefreshing(true)
-      const [teamsResponse, usageResponse] = await Promise.all([
-        fetch('/api/platform/teams', { headers }),
-        fetch(`/api/platform/usage?days=${dayWindow}`, { headers }),
-      ])
-      if (cancelled) return
-      if (teamsResponse.ok) {
-        const data = await teamsResponse.json()
-        setTeams((data.teams || []).map((team: any) => ({ ...team, expiryLabel: formatExpiry(team) })))
-        setTeamsFailed(false)
-      } else {
-        // 读失败时清空并把四枚统计卡换成一句话：留着 0 会被读成「平台上没有任何团队」，
-        // 而真实原因多半只是令牌过期。
-        setTeams([])
-        setTeamsFailed(true)
+    async function loadTeams() {
+      try {
+        const response = await apiFetch('/api/platform/teams')
+        if (!response.ok) throw new Error('Failed to load teams')
+        const data = await response.json()
+        if (!cancelled) setTeams((data.teams || []).map((team: any) => ({ ...team, expiryLabel: formatExpiry(team) })))
+      } catch {
+        if (!cancelled) setTeamsFailed(true)
+      } finally {
+        if (!cancelled) setTeamsLoading(false)
       }
-      if (usageResponse.ok) {
-        const data = (await usageResponse.json()) as PlatformUsage
+    }
+    void loadTeams()
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    async function loadUsage() {
+      setRefreshing(true)
+      try {
+        const response = await apiFetch(`/api/platform/usage?days=${dayWindow}`)
+        if (!response.ok) throw new Error('Failed to load platform usage')
+        const data: PlatformUsage = await response.json()
+        if (cancelled) return
         setDays(data.days || [])
         setStorage(data.storage ?? null)
         setFailed(false)
-      } else {
-        setFailed(true)
+      } catch {
+        if (!cancelled) setFailed(true)
+      } finally {
+        if (!cancelled) setRefreshing(false)
       }
-      setRefreshing(false)
-    })()
-    return () => {
-      cancelled = true
     }
+    void loadUsage()
+    return () => { cancelled = true }
   }, [dayWindow])
 
   const peaks = Object.fromEntries(
@@ -179,7 +183,11 @@ export default function PlatformDashboardPage() {
         </Link>
       </div>
 
-      {teamsFailed ? (
+      {teamsLoading ? (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="status" aria-label="正在读取团队统计">
+          {[0, 1, 2, 3].map(index => <div key={index} className="skeleton h-20 rounded-lg" />)}
+        </div>
+      ) : teamsFailed ? (
         <p role="alert" className="text-sm text-destructive">团队列表读取失败，四枚统计卡先不显示数字，请重新登录平台控制台。</p>
       ) : (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

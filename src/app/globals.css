@@ -805,6 +805,13 @@
     animation: skeleton-reveal 180ms cubic-bezier(0.2, 0.4, 0.1, 1) 160ms forwards;
   }
 
+  /* The server paints the workspace frame immediately. Only its placeholder
+     details wait, so a fast response can replace them before they appear. */
+  .initial-pending .skeleton,
+  .initial-pending .skeleton-group {
+    animation-delay: 280ms;
+  }
+
   @keyframes skeleton-reveal {
     from { opacity: 0; }
     to { opacity: 1; }

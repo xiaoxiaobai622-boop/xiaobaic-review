@@ -11,7 +11,7 @@ import OverlayMenu from '@/components/OverlayMenu'
 import { SharedHover } from '@/components/ui/SharedHover'
 import motion from '@/components/ui/surface-motion.module.css'
 import { usePresence, useRetainedValue } from '@/hooks/usePresence'
-import { useSmoothLoading } from '@/hooks/useSmoothLoading'
+import { InitialPending } from '@/components/InitialPending'
 import { useSubmenuClamp } from '@/hooks/useSubmenuClamp'
 import ProjectActions from '@/components/ProjectActions'
 import ProjectMembersButton from '@/components/ProjectMembersButton'
@@ -54,6 +54,7 @@ import { isVideoCandidate, VIDEO_INPUT_ACCEPT } from '@/lib/video-file-signature
 import { hasProgressivePlayback } from '@/lib/video-playback'
 import { getLatestVideo } from '@/lib/video-comment-counts'
 import { useAuth } from '@/components/AuthProvider'
+import { getOverwriteTargets } from '@/lib/overwrite-plan'
 import { getActiveTeamId } from '@/lib/team-store'
 import { STUDIO_HEADER_SHELL_CLASS, STUDIO_SIDEBAR_TRACK_PX } from '@/app/studio/shell'
 import { useStudioTitle } from '@/lib/use-studio-title'
@@ -350,18 +351,23 @@ function TeamExpiryText() {
 }
 
 export default function ProjectPage() {
+  const id = useParams<{ id: string }>()?.id
+  return id ? <ProjectWorkspace key={id} id={id} /> : null
+}
+
+const EMPTY_PROJECT_COMMENTS: any[] = []
+
+function ProjectWorkspace({ id }: { id: string }) {
   const t = useTranslations('projects')
   const tc = useTranslations('common')
   const tu = useTranslations('videoUi')
   // The 版本信息 panel reuses the video-version strings, which live in `videos`.
   const tv = useTranslations('videos')
-  const params = useParams()
   const router = useRouter()
   const searchParams = useSearchParams()
-  const { user } = useAuth()
+  const { user, canAccessProtectedContent } = useAuth()
   const activeTeam = user?.teams?.find((item) => item.team.id === getActiveTeamId()) || user?.teams?.[0]
   const activeTeamName = activeTeam?.team.name
-  const id = params?.id as string
 
   useEffect(() => {
     document.documentElement.classList.add('project-workspace-scroll-lock')
@@ -369,9 +375,12 @@ export default function ProjectPage() {
   }, [])
 
   const [project, setProject] = useState<any>(null)
-  useStudioTitle(project?.title)
+  useStudioTitle(canAccessProtectedContent ? project?.title : undefined)
   const [loading, setLoading] = useState(true)
-  const showSkeleton = useSmoothLoading(loading)
+  const showSkeleton = !canAccessProtectedContent || (loading && !project)
+  const [comments, setComments] = useState<any[] | null>(null)
+  const projectComments = comments ?? EMPTY_PROJECT_COMMENTS
+  const requestGeneration = useRef({ project: 0, comments: 0 })
   const [loadError, setLoadError] = useState<string | null>(null)
   const [videoViewMode, setVideoViewMode] = useState<'list' | 'grid'>('grid')
   const [videoDisplay, setVideoDisplay] = useState<VideoDisplayPrefs>(() => loadVideoDisplayPrefs())
@@ -384,6 +393,7 @@ export default function ProjectPage() {
   const [docsResetKey, setDocsResetKey] = useState(0)
   const [photoCounts, setPhotoCounts] = useState<{ albums: number; photos: number } | null>(null)
   const [uploadsCount, setUploadsCount] = useState<number | null>(null)
+  const [collectionRefreshKey, setCollectionRefreshKey] = useState(0)
   const [recycleBinCount, setRecycleBinCount] = useState<number | null>(null)
   const [sharesCount, setSharesCount] = useState<number | null>(null)
   const [recycleBinRefreshKey, setRecycleBinRefreshKey] = useState(0)
@@ -627,8 +637,8 @@ export default function ProjectPage() {
     nextParams.set('workspace', 'videos')
     if (nextFolderId) nextParams.set('folder', nextFolderId)
     else nextParams.delete('folder')
-    router.push(`/studio/projects/${id}?${nextParams.toString()}`, { scroll: false })
-  }, [id, router, searchParams])
+    window.history.pushState(null, '', `?${nextParams.toString()}`)
+  }, [searchParams])
 
   // 搜索整页那一行跳进来时带 ?asset=：选中它、拉开审阅面板，
   // 动作和窄栏就地选中（railOpenAsset）同一套，只是那枚在同一页里、这枚要换页。
@@ -662,7 +672,7 @@ export default function ProjectPage() {
     if (workspace !== 'videos') setSelectedVideoGroupName(null)
     const nextParams = new URLSearchParams(searchParams?.toString() || '')
     nextParams.set('workspace', workspace)
-    router.replace(`/studio/projects/${id}?${nextParams.toString()}`, { scroll: false })
+    window.history.replaceState(null, '', `?${nextParams.toString()}`)
   }
 
   const toggleReviewPane = () => {
@@ -690,39 +700,71 @@ export default function ProjectPage() {
     }
   }
 
-  // Fetch project data function (extracted so it can be called on upload complete)
-  const fetchProject = useCallback(async () => {
+  const fetchProjectComments = useCallback(async () => {
+    if (!canAccessProtectedContent) return
+    const request = ++requestGeneration.current.comments
     try {
-      const response = await apiFetch(`/api/projects/${id}`)
+      const response = await apiFetch(`/api/comments?projectId=${id}`)
+      if (!response.ok) return
+      const data = await response.json()
+      if (request === requestGeneration.current.comments && Array.isArray(data)) setComments(data)
+    } catch (error) {
+      logError('Error fetching project comments:', error)
+    } finally {
+      if (request === requestGeneration.current.comments) setComments(previous => previous ?? EMPTY_PROJECT_COMMENTS)
+    }
+  }, [canAccessProtectedContent, id])
+
+  const fetchProject = useCallback(async () => {
+    if (!canAccessProtectedContent) return
+    const request = ++requestGeneration.current.project
+    try {
+      const response = await apiFetch(`/api/projects/${id}?includeComments=false`)
+      if (request !== requestGeneration.current.project) return
       if (!response.ok) {
+        if ([401, 403, 404].includes(response.status)) {
+          requestGeneration.current.comments++
+          setProject(null)
+          setComments(null)
+        }
         if (response.status === 404) {
-          setLoadError(null)
           router.push('/studio/projects')
           return
         }
         setLoadError(
           response.status === 403
             ? '当前账号没有权限访问该项目'
-            : `项目加载失败（HTTP ${response.status}），请稍后重试`
+            : `项目加载失败（HTTP ${response.status}），请稍后重试`,
         )
         return
       }
       const data = await response.json()
+      if (request !== requestGeneration.current.project) return
       setLoadError(null)
       setProject(data)
       setProjectFolders(data.folders || [])
     } catch (error) {
+      if (request !== requestGeneration.current.project) return
       logError('Error fetching project:', error)
       setLoadError('项目加载失败，请检查网络或服务状态后重试')
     } finally {
-      setLoading(false)
+      if (request === requestGeneration.current.project) setLoading(false)
     }
-  }, [id, router])
+  }, [canAccessProtectedContent, id, router])
 
-  // Fetch project data on mount
   useEffect(() => {
-    fetchProject()
+    const generation = requestGeneration.current
+    void fetchProject()
+    return () => { generation.project++ }
   }, [fetchProject])
+
+  const loadedProjectId = project?.id
+  const feedbackHidden = project?.hideFeedback
+  useEffect(() => {
+    const generation = requestGeneration.current
+    if (loadedProjectId && !feedbackHidden) void fetchProjectComments()
+    return () => { generation.comments++ }
+  }, [loadedProjectId, feedbackHidden, fetchProjectComments])
 
   // Each workspace block owns its own list fetch, so a refresh remounts them all —
   // otherwise the nav counts and the visible list keep whatever was loaded on mount.
@@ -730,6 +772,7 @@ export default function ProjectPage() {
     setWorkspaceRefreshing(true)
     try {
       await fetchProject()
+      if (!project?.hideFeedback) void fetchProjectComments()
       setWorkspaceRefreshKey((key) => key + 1)
     } finally {
       setWorkspaceRefreshing(false)
@@ -793,26 +836,29 @@ export default function ProjectPage() {
   // Listen for immediate updates (approval changes, comment deletes/posts, etc.)
   useEffect(() => {
     const handleUpdate = () => fetchProject()
+    const handleCommentDeleted = () => fetchProjectComments()
 
     const handleCommentPosted = (e: Event) => {
       const customEvent = e as CustomEvent
+      if (customEvent.detail?.projectId && customEvent.detail.projectId !== id) return
       if (customEvent.detail?.comments) {
-        setProject((prev: any) => prev ? { ...prev, comments: customEvent.detail.comments } : prev)
+        requestGeneration.current.comments++
+        setComments(customEvent.detail.comments)
       } else {
-        fetchProject()
+        void fetchProjectComments()
       }
     }
 
     window.addEventListener('videoApprovalChanged', handleUpdate)
-    window.addEventListener('commentDeleted', handleUpdate)
+    window.addEventListener('commentDeleted', handleCommentDeleted)
     window.addEventListener('commentPosted', handleCommentPosted as EventListener)
 
     return () => {
       window.removeEventListener('videoApprovalChanged', handleUpdate)
-      window.removeEventListener('commentDeleted', handleUpdate)
+      window.removeEventListener('commentDeleted', handleCommentDeleted)
       window.removeEventListener('commentPosted', handleCommentPosted as EventListener)
     }
-  }, [fetchProject])
+  }, [fetchProject, fetchProjectComments, id])
 
   // 窄栏搜索面板点到本项目某条素材时走这里：素材的选中态住在本页，事件总线是仓库现成的写法。
   // 行为和点素材卡一致（changeWorkspace / showVersionInfo），只是多切一次文件夹——
@@ -883,6 +929,11 @@ export default function ProjectPage() {
         : (videoDisplay.flattenFolders ? true : !video.folderId))
     )
   }, [project?.videos, activeFolderId, videoDisplay.flattenFolders])
+
+  const overwriteTargets = useMemo(
+    () => getOverwriteTargets(project?.videos ?? [], projectFolders, project?.versionHistory),
+    [project?.videos, projectFolders, project?.versionHistory],
+  )
 
   const totalProjectVideoCount = useMemo(() => {
     const videos = (project?.videos as any[] | undefined) || []
@@ -1165,11 +1216,13 @@ export default function ProjectPage() {
     // 四枚工作区入口不依赖项目详情，所以骨架期间就该能点；页头那几枚按钮要 project，
     // 只能先占位。骨架的列模板与真页面同源，内容到达时不跳版式。
     return (
-      <ProjectWorkspaceSkeleton
-        label={tc('loading')}
-        activeWorkspace={activeWorkspace}
-        onOpenWorkspace={changeWorkspace}
-      />
+      <InitialPending>
+        <ProjectWorkspaceSkeleton
+          label={tc('loading')}
+          activeWorkspace={activeWorkspace}
+          onOpenWorkspace={canAccessProtectedContent ? changeWorkspace : undefined}
+        />
+      </InitialPending>
     )
   }
 
@@ -1749,7 +1802,7 @@ export default function ProjectPage() {
                 hideDownloadButton={true}
                 hideApprovalAction={true}
                 onStreamAuthExpired={recoverReviewStream}
-                comments={project.hideFeedback ? [] : (project.comments || [])}
+                comments={project.hideFeedback ? [] : projectComments}
                 playerSurfaceClassName="bg-popover"
                 playerSurfaceColor="hsl(var(--popover))"
                 controlsSurfaceClassName="bg-popover"
@@ -1797,10 +1850,13 @@ export default function ProjectPage() {
       // 不再通栏压下去（那套 h-[420px] / col-span 换形只服务「播放器开着但窗口不够宽」的情况）。
       isOnlyPane ? 'lg:col-span-1 lg:h-full lg:min-h-0 lg:border-t-0' : sidebarCollapsed ? 'lg:col-span-3' : 'lg:col-span-4'
     )}>
-      <div className="min-h-0 flex-1">
+      <div className="min-h-0 flex flex-1 flex-col">
+        {comments === null && !project.hideFeedback && (
+          <p role="status" className="px-3 pt-2 text-sm text-muted-foreground">{tc('loading')}</p>
+        )}
         <CommentSection
           projectId={project.id}
-          comments={project.comments || []}
+          comments={projectComments}
           clientName={project.title}
           isApproved={project.status === 'APPROVED'}
           restrictToLatestVersion={project.restrictCommentsToLatestVersion}
@@ -2215,6 +2271,9 @@ export default function ProjectPage() {
               <input ref={folderUploadInputRef} type="file" multiple accept={VIDEO_INPUT_ACCEPT} className="hidden" onChange={handleFolderUpload} {...({ webkitdirectory: '', directory: '' } as any)} />
               <AdminVideoManager
                 projectId={project.id}
+                projectTitle={project.title}
+                collectionTargets={canEdit && canShare ? overwriteTargets : undefined}
+                onCollectionPromoted={() => setCollectionRefreshKey(key => key + 1)}
                 canUpload={canUpload}
                 canDelete={canDeleteContent}
                 videos={visibleWorkspaceVideos}
@@ -2233,7 +2292,7 @@ export default function ProjectPage() {
                 viewMode={videoViewMode}
                 maxRevisions={project.maxRevisions}
                 enableRevisions={project.enableRevisions}
-                comments={project.comments || []}
+                comments={projectComments}
                 uploadRequestKey={uploadRequestKey}
                 uploadRequestFiles={uploadRequestFiles}
                 uploadRequestFolderId={uploadRequestFolderId}
@@ -2288,7 +2347,7 @@ export default function ProjectPage() {
                 {uploadsCount !== null && <span className={countBadgeClassName}>{uploadsCount}</span>}
               </h2>
               {project.allowReverseShare ? (
-                <ProjectUploadsBlock key={`uploads-${workspaceRefreshKey}`} projectId={project.id} onCountChange={handleUploadsCount} videoNames={videoGroupNames} onPromoted={fetchProject} />
+                <ProjectUploadsBlock key={`uploads-${workspaceRefreshKey}`} projectId={project.id} projectTitle={project.title} canPromote={canEdit} refreshKey={collectionRefreshKey} onCountChange={handleUploadsCount} videoTargets={overwriteTargets} folders={projectFolders} onRefreshProject={fetchProject} />
               ) : (
                 <div className="rounded-md border border-dashed border-border px-4 py-8 text-center">
                   <FolderUp className="mx-auto h-7 w-7 text-muted-foreground" />
@@ -2381,7 +2440,7 @@ export default function ProjectPage() {
 
           <div className="rounded-md border border-destructive/25 bg-destructive/5 px-3 py-2.5 text-sm leading-6 text-foreground">
             {t('rollbackVersionCommentWarning', {
-              count: retainedRollbackTarget.value ? countVideoComments(project.comments || [], retainedRollbackTarget.value.id) : 0,
+              count: retainedRollbackTarget.value ? countVideoComments(projectComments, retainedRollbackTarget.value.id) : 0,
             })}
           </div>
 

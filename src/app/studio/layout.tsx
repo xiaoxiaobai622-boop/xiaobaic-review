@@ -1,11 +1,12 @@
 'use client'
 
-import { AuthProvider } from '@/components/AuthProvider'
+import { AuthProvider, useAuth } from '@/components/AuthProvider'
+import { InitialPending } from '@/components/InitialPending'
 import StudioRail from '@/components/StudioRail'
 import SessionMonitor from '@/components/SessionMonitor'
 import AnnouncementHost from '@/components/announcements/AnnouncementHost'
 import { usePathname } from 'next/navigation'
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 
 export default function AdminLayout({
   children,
@@ -13,11 +14,8 @@ export default function AdminLayout({
   children: React.ReactNode
 }) {
   const pathname = usePathname()
-  const hideHeader = pathname?.match(/^\/studio\/projects\/[^/]+\/share/)
-  const isProjectWorkspace = Boolean(pathname?.match(/^\/studio\/projects\/[^/]+$/))
-  // Invite links must be readable before signing in: the recipient has to see
-  // the team and be able to decline without an account.
-  const isInvitePage = Boolean(pathname?.match(/^\/studio\/team\/invite\//))
+  // Invite recipients can read and decline an invitation before signing in.
+  const isInvitePage = Boolean(pathname?.startsWith('/studio/team/invite/'))
 
   // Prevent caching of admin pages
   useEffect(() => {
@@ -47,20 +45,31 @@ export default function AdminLayout({
   }, [])
 
   return (
-    <AuthProvider requireAuth={!isInvitePage}>
-      <div className="flex flex-1 min-h-0 bg-background overflow-x-clip">
-        <a href="#main-content" className="skip-link">
-          跳到主要内容
-        </a>
-        {!hideHeader && !isInvitePage && <StudioRail />}
-        <main id="main-content" tabIndex={-1} className={`flex-1 min-h-0 min-w-0 flex flex-col outline-none ${isProjectWorkspace ? 'lg:overflow-hidden' : ''}`}>
-          {children}
-        </main>
-        {!isInvitePage && <AnnouncementHost />}
-        {!isInvitePage && <SessionMonitor />}
-        {/* Ko-fi 打赏挂件撤掉了：它是全站唯一还在「要钱」的入口，而没有 ICP 许可证的
-            时候付费／募捐类入口不许进生产。组件文件留着，要放回来就重新挂这一行。 */}
-      </div>
+    <AuthProvider requireAuth={!isInvitePage} keepShell>
+      <StudioShell isInvitePage={isInvitePage}>{children}</StudioShell>
     </AuthProvider>
+  )
+}
+
+function StudioShell({ isInvitePage, children }: { isInvitePage: boolean; children: React.ReactNode }) {
+  const pathname = usePathname()
+  const { canAccessProtectedContent } = useAuth()
+  const isReview = Boolean(pathname?.match(/^\/studio\/projects\/[^/]+\/share(?:\/|$)/))
+  const isProjectWorkspace = Boolean(pathname?.match(/^\/studio\/projects\/[^/]+$/))
+  // These pages own one pending surface across session and page-data requests.
+  // They gate their data effects and rendering on canAccessProtectedContent.
+  const ownsPendingSurface = isProjectWorkspace || isReview || pathname === '/studio/projects'
+  const showRail = !isReview && !isInvitePage
+
+  return (
+    <div className="flex flex-1 min-h-0 bg-background overflow-x-clip">
+      <a href="#main-content" className="skip-link">跳到主要内容</a>
+      {showRail && (canAccessProtectedContent ? <StudioRail /> : <div aria-hidden="true" className="w-14 shrink-0 lg:w-[56px]" />)}
+      <main id="main-content" tabIndex={-1} className={`flex-1 min-h-0 min-w-0 flex flex-col outline-none ${isProjectWorkspace ? 'lg:overflow-hidden' : ''}`}>
+        {canAccessProtectedContent || isInvitePage || ownsPendingSurface ? children : <InitialPending />}
+      </main>
+      {canAccessProtectedContent && !isInvitePage && <AnnouncementHost />}
+      {canAccessProtectedContent && !isInvitePage && <SessionMonitor />}
+    </div>
   )
 }

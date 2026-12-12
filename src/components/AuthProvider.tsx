@@ -5,7 +5,7 @@ import { useRouter, usePathname } from 'next/navigation'
 import { apiFetch, attemptRefresh } from '@/lib/api-client'
 import { clearTokens, getAccessToken, getRefreshToken } from '@/lib/token-store'
 import { getDeviceAuthHeaders } from '@/lib/device-id'
-import { useTranslations } from 'next-intl'
+import { InitialPending } from '@/components/InitialPending'
 import { getActiveTeamId, setActiveTeamId } from '@/lib/team-store'
 
 interface User {
@@ -38,6 +38,7 @@ interface AuthContextType {
   login: () => void
   logout: () => Promise<void>
   isAuthenticated: boolean
+  canAccessProtectedContent: boolean
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -46,6 +47,7 @@ const AuthContext = createContext<AuthContextType>({
   login: () => {},
   logout: async () => {},
   isAuthenticated: false,
+  canAccessProtectedContent: false,
 })
 
 export function useAuth() {
@@ -55,19 +57,15 @@ export function useAuth() {
 interface AuthProviderProps {
   children: ReactNode
   requireAuth?: boolean
+  keepShell?: boolean
 }
 
-export function AuthProvider({ children, requireAuth = false }: AuthProviderProps) {
-  const t = useTranslations('common')
+export function AuthProvider({ children, requireAuth = false, keepShell = false }: AuthProviderProps) {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
-  const userRef = useRef<User | null>(null)
+  const sessionRequest = useRef({ generation: 0 })
   const router = useRouter()
   const pathname = usePathname()
-
-  useEffect(() => {
-    userRef.current = user
-  }, [user])
 
   // The query string is part of the destination: /sso/authorize carries
   // redirect_uri/state there, so dropping it breaks the round trip after login.
@@ -76,11 +74,13 @@ export function AuthProvider({ children, requireAuth = false }: AuthProviderProp
     return `${pathname || '/'}${search}`
   }, [pathname])
 
-  const checkAuth = useCallback(async () => {
+  const checkAuth = useCallback(async (request: number) => {
     try {
       const response = await apiFetch('/api/auth/session')
+      if (request !== sessionRequest.current.generation) return
       if (response.ok) {
         const data = await response.json()
+        if (request !== sessionRequest.current.generation) return
         if (data.authenticated && data.user) {
           const teams = Array.isArray(data.user.teams) ? data.user.teams : []
           const storedTeamId = getActiveTeamId()
@@ -109,77 +109,50 @@ export function AuthProvider({ children, requireAuth = false }: AuthProviderProp
       setUser(null)
     } catch (error) {
       return
-    } finally{
-      setLoading(false)
+    } finally {
+      if (request === sessionRequest.current.generation) setLoading(false)
     }
   }, [])
 
-  const bootstrap = useCallback(async () => {
-    // 已有登录用户时切换内部路由不重置为全屏 loading，避免整棵 StudioRail 与工作区卸载闪白；
-    // 后台静默复验若遇 401，checkAuth 会清空 user 并触发登录跳转。
-    if (!userRef.current) {
-      setLoading(true)
-    }
-    const refreshToken = getRefreshToken()
-    const hasAccess = getAccessToken()
-
-    if (!hasAccess && refreshToken) {
-      await attemptRefresh()
-    }
-
-    await checkAuth()
-  }, [checkAuth])
-
   useEffect(() => {
-    bootstrap()
-  }, [bootstrap, pathname])
+    const current = sessionRequest.current
+    const request = ++current.generation
+    async function bootstrap() {
+      if (!getAccessToken() && getRefreshToken()) await attemptRefresh()
+      if (request === current.generation) await checkAuth(request)
+    }
+    void bootstrap()
+    return () => { current.generation++ }
+  }, [checkAuth, pathname])
 
-  useEffect(() => {
-    if (requireAuth && !loading && !user) {
-      router.push(`/login?returnUrl=${encodeURIComponent(currentPathWithSearch())}`)
-    }
-  }, [requireAuth, loading, user, router, currentPathWithSearch])
-
-  useEffect(() => {
-    if (!requireAuth || loading || !user || pathname === '/onboarding') return
-    if (pathname && pathname.startsWith('/studio') && !user.phone) {
-      router.replace(`/profile?requirePhone=1&returnUrl=${encodeURIComponent(pathname || '/studio/projects')}`)
-      return
-    }
-    // A user with no team should land on the create-team screen, not on a
-    // team-scoped page whose API answers 403. The team landing, join and invite
-    // routes must stay reachable so an invite can still add the first team.
-    if (pathname?.startsWith('/studio') && (user.teams?.length ?? 0) === 0) {
-      const canEnterTeamOnboarding = pathname === '/studio/team'
-        || pathname === '/studio/team/'
-        || pathname.startsWith('/studio/team/join')
-        || pathname.startsWith('/studio/team/invite/')
-        || pathname === '/studio/desktop'
-      if (!canEnterTeamOnboarding) {
-        router.replace('/studio/team')
-        return
-      }
-    }
-    if (pathname?.startsWith('/studio') && (user.teams?.length ?? 0) > 1) {
-      const activeTeamId = getActiveTeamId()
-      if (!user.teams!.some((item) => item.team.id === activeTeamId)) {
-        const target = `${pathname}${typeof window !== 'undefined' ? window.location.search : ''}`
-        router.replace(`/select-team?returnUrl=${encodeURIComponent(target)}`)
-      }
-    }
-  }, [requireAuth, loading, user, pathname, router])
-
+  const isStudio = pathname?.startsWith('/studio')
   const teams = user?.teams ?? []
-  const hasActiveTeam = teams.some((item) => item.team.id === getActiveTeamId())
-  const needsTeamSelection = Boolean(
-    requireAuth &&
-    user &&
-    pathname?.startsWith('/studio') &&
-    teams.length > 1 &&
-    !hasActiveTeam
-  )
+  const activeTeamId = getActiveTeamId()
+  const needsPhone = Boolean(user && isStudio && !user.phone)
+  const canEnterTeamOnboarding = pathname === '/studio/team'
+    || pathname === '/studio/team/'
+    || pathname?.startsWith('/studio/team/join')
+    || pathname?.startsWith('/studio/team/invite/')
+    || pathname === '/studio/desktop'
+  const needsFirstTeam = Boolean(isStudio && teams.length === 0 && !canEnterTeamOnboarding)
+  const needsTeamSelection = Boolean(isStudio && teams.length > 1 && !teams.some(item => item.team.id === activeTeamId))
+  const canAccessProtectedContent = Boolean(!loading && user && (!requireAuth || !(needsPhone || needsFirstTeam || needsTeamSelection)))
+
+  useEffect(() => {
+    if (!requireAuth || loading) return
+    if (!user) {
+      router.replace(`/login?returnUrl=${encodeURIComponent(currentPathWithSearch())}`)
+    } else if (needsPhone) {
+      router.replace(`/profile?requirePhone=1&returnUrl=${encodeURIComponent(currentPathWithSearch())}`)
+    } else if (needsFirstTeam) {
+      router.replace('/studio/team')
+    } else if (needsTeamSelection) {
+      router.replace(`/select-team?returnUrl=${encodeURIComponent(currentPathWithSearch())}`)
+    }
+  }, [requireAuth, loading, user, needsPhone, needsFirstTeam, needsTeamSelection, router, currentPathWithSearch])
 
   async function logout() {
+    sessionRequest.current.generation++
     try {
       const refreshToken = getRefreshToken()
       const accessToken = getAccessToken()
@@ -218,18 +191,7 @@ export function AuthProvider({ children, requireAuth = false }: AuthProviderProp
     router.push(`/login?returnUrl=${encodeURIComponent(currentPathWithSearch())}`)
   }
 
-  // SECURITY: Show loading state while checking auth OR when unauthenticated (before redirect)
-  // This prevents content flash - NO content should render until auth is confirmed
-  if (requireAuth && (loading || !user || needsTeamSelection)) {
-    return (
-      <div className="flex-1 min-h-0 bg-background flex items-center justify-center">
-        <div className="skeleton-group text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
-          <p className="text-muted-foreground">{t('loading')}</p>
-        </div>
-      </div>
-    )
-  }
+  if (requireAuth && !canAccessProtectedContent && !keepShell) return <InitialPending />
 
   return (
     <AuthContext.Provider
@@ -239,6 +201,7 @@ export function AuthProvider({ children, requireAuth = false }: AuthProviderProp
         login,
         logout,
         isAuthenticated: !!user,
+        canAccessProtectedContent,
       }}
     >
       {children}

@@ -34,7 +34,7 @@ import ReviewLoginActions from '@/components/ReviewLoginActions'
 import ReviewMoreMenu from '@/components/ReviewMoreMenu'
 import { SharedHover } from '@/components/ui/SharedHover'
 import { useStorageProvider } from '@/components/StorageConfigProvider'
-import { useSmoothLoading } from '@/hooks/useSmoothLoading'
+import { InitialPending } from '@/components/InitialPending'
 
 interface SharePageClientProps {
   token: string
@@ -213,7 +213,6 @@ export default function SharePageClient({ token }: SharePageClientProps) {
 
   const [focusCommentId, setFocusCommentId] = useState<string | null>(urlFocusCommentId)
   const [isPasswordProtected, setIsPasswordProtected] = useState<boolean | null>(null)
-  const showInitialSkeleton = useSmoothLoading(isPasswordProtected === null)
   // 410/403/404 以前直接 return，导致页面永远停在加载态。
   const [accessFailure, setAccessFailure] = useState<'expired' | 'denied' | 'missing' | 'server' | null>(null)
   const [isAuthenticated, setIsAuthenticated] = useState(false)
@@ -1445,10 +1444,12 @@ export default function SharePageClient({ token }: SharePageClientProps) {
     )
   }
 
-  if (showInitialSkeleton) {
+  if (isPasswordProtected === null) {
     const initialPlayer = Boolean(urlVideoName)
     return withShareShell(
-      <ReviewWorkspaceSkeleton embedded mode={initialPlayer ? 'player' : 'grid'} label={tc('loading')} />,
+      <InitialPending>
+        <ReviewWorkspaceSkeleton embedded mode={initialPlayer ? 'player' : 'grid'} label={tc('loading')} />
+      </InitialPending>,
       initialPlayer ? { review: true } : undefined,
     )
   }

@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { requireProjectAction } from '@/lib/project-authorization'
 import { rateLimit } from '@/lib/rate-limit'
-import { getFilePath, isS3Mode, createWebReadableStream, downloadFile } from '@/lib/storage'
+import { getFilePath, getVideoProbeSource, isS3Mode, createWebReadableStream, downloadFile } from '@/lib/storage'
+import { extractVideoPreviewFrame } from '@/lib/ffmpeg'
+import { isVideoUpload } from '@/lib/overwrite-plan'
 import { contentDispositionAttachment } from '@/lib/download-names'
 import { Readable } from 'stream'
 import { s3GetPresignedDownloadUrl, s3FileExists } from '@/lib/s3-storage'
@@ -13,6 +15,15 @@ import { logError } from '@/lib/logging'
 import crypto from 'crypto'
 
 export const runtime = 'nodejs'
+
+const pendingFrames = new Map<string, Promise<Buffer>>()
+const MAX_CONCURRENT_FRAMES = 4
+const inlineHeaders = {
+  'Content-Disposition': 'inline',
+  'Cache-Control': 'private, max-age=300',
+  'Vary': 'Authorization, X-Team-Id',
+  'X-Content-Type-Options': 'nosniff',
+}
 
 // GET /api/projects/[id]/project-uploads/[uploadId]/download
 //
@@ -29,7 +40,7 @@ export async function GET(
   const dlt = url.searchParams.get('dlt')
   // inline=1: serve through the server with inline disposition (admin previews
   // via fetch+blob — a presigned-URL redirect would fail on CORS)
-  // thumb=1: serve the worker-generated webp thumbnail instead of the original
+  // thumb=1: serve the saved thumbnail or a frame from the original video
   const inline = url.searchParams.get('inline') === '1'
   const thumb = url.searchParams.get('thumb') === '1'
 
@@ -93,6 +104,7 @@ export async function GET(
         fileType: true,
         storagePath: true,
         thumbnailPath: true,
+        uploadCompletedAt: true,
       },
     })
 
@@ -104,15 +116,33 @@ export async function GET(
 
     if (inline) {
       if (thumb && !upload.thumbnailPath) {
-        return NextResponse.json({ error: 'No thumbnail available' }, { status: 404 })
+        if (dlt || !upload.uploadCompletedAt || !isVideoUpload({ fileName: rawFileName, fileType: upload.fileType })) {
+          return NextResponse.json({ error: 'No thumbnail available' }, { status: 404 })
+        }
+
+        let frame = pendingFrames.get(uploadId)
+        if (!frame) {
+          if (pendingFrames.size >= MAX_CONCURRENT_FRAMES) {
+            return NextResponse.json({ error: 'Preview temporarily unavailable' }, { status: 503, headers: { 'Retry-After': '1' } })
+          }
+          frame = getVideoProbeSource(upload.storagePath)
+            .then(source => extractVideoPreviewFrame(source, isS3Mode()))
+            .finally(() => pendingFrames.delete(uploadId))
+          pendingFrames.set(uploadId, frame)
+        }
+        try {
+          return new NextResponse(new Uint8Array(await frame), {
+            headers: { ...inlineHeaders, 'Content-Type': 'image/jpeg' },
+          })
+        } catch {
+          return NextResponse.json({ error: 'No thumbnail available' }, { status: 404 })
+        }
       }
       const fileStream = await downloadFile(thumb ? upload.thumbnailPath! : upload.storagePath)
       const webStream = Readable.toWeb(fileStream as any) as ReadableStream
       const headers: Record<string, string> = {
+        ...inlineHeaders,
         'Content-Type': thumb ? 'image/webp' : (upload.fileType || 'application/octet-stream'),
-        'Content-Disposition': 'inline',
-        'Cache-Control': 'private, max-age=300',
-        'X-Content-Type-Options': 'nosniff',
       }
       if (!thumb) {
         headers['Content-Length'] = upload.fileSize.toString()

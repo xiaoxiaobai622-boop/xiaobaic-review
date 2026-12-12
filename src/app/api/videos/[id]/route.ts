@@ -205,9 +205,13 @@ export async function PATCH(
     }
 
     if (moveGroup && folderId !== undefined) {
-      await prisma.video.updateMany({
-        where: { projectId: video.projectId, name: video.name },
-        data: { folderId: folderId || null },
+      await prisma.$transaction(async (tx) => {
+        // A promotion and a group move must see each other's committed versions.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${video.projectId}:${video.name}`}))`
+        await tx.video.updateMany({
+          where: { projectId: video.projectId, name: video.name },
+          data: { folderId: folderId || null },
+        })
       })
     } else {
       if (updateData.name !== undefined && updateData.name !== video.name) {
