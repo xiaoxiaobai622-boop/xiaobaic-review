@@ -1,0 +1,140 @@
+/* The controls are absolutely positioned below the picture. Before they mount,
+   reserve their two rows (timeline and buttons) in the same rem units. */
+.column {
+  flex-shrink: 0;
+  --controls-height: 4.125rem;
+  --composer-height: var(--measured-composer-height, 0px);
+  --composer-gap: 0px;
+  --video-top: calc(77px + var(--share-tabs-height, 0px));
+  --available-height: calc(100dvh - var(--video-top) - 1rem);
+  --composer-limit: max(104px, calc((var(--available-height) - var(--controls-height) - var(--composer-gap)) * 0.6));
+  --picture-height: calc(var(--available-height) - var(--controls-height) - var(--composer-height) - var(--composer-gap));
+}
+
+/* The portal can become visible one frame before its first resize callback. */
+.column.loading,
+.column:has([data-comment-composer]:not([aria-hidden])) {
+  --composer-height: max(104px, var(--measured-composer-height, 0px));
+  --composer-gap: 16px;
+}
+
+@media (min-width: 640px) {
+  .column {
+    container-type: size;
+    --available-height: 100cqh;
+  }
+}
+
+/* While the panel animates from its stacked 100% width to 350px,
+   keep the space to the left of the panel and the existing 1rem gap. */
+@media (640px <= width < 1024px) {
+  .column[data-review-player-column] {
+    min-width: calc(100% - 350px - 1rem);
+  }
+}
+
+/* Only cap the normal desktop split view to the measured reference. The
+   column's own content box already excludes rails, drawer and padding. */
+@media (min-width: 1024px) {
+  .column.loading,
+  .column:has([data-comment-composer]:not([aria-hidden])) {
+    --target-width: calc(100vw - 390px - 1px - 2 * 16px);
+    --target-height: calc(100dvh - 45px - 16px - 78px - 10px - var(--composer-height) - var(--composer-gap));
+  }
+}
+
+/* Both siblings resolve the same width in the same layout pass. */
+.column > * {
+  --fitted-height: min(var(--picture-height), var(--target-height, var(--picture-height)));
+  flex: none;
+  height: auto;
+  margin-inline: auto;
+  width: min(100%, var(--target-width, 100%), calc(var(--fitted-height) * 16 / 9));
+}
+
+/* Scroll only the button row. Keep the picture, timeline and draft fixed. */
+.column[data-controls-overflow] :global(.review-video-controls) > div:has(> [data-player-button-group]) {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* Let the existing volume and settings popups escape the row's scroll clip
+   at the same top-right anchor as their original containing block. */
+@supports (anchor-name: --review-trigger) {
+  .column[data-controls-overflow] [data-player-button-group] > div:has(> [data-side="top"]) {
+    anchor-name: --review-trigger;
+  }
+
+  .column[data-controls-overflow] [data-player-button-group] > div > [data-side="top"] {
+    position: fixed;
+    position-anchor: --review-trigger;
+    top: 0;
+    left: 0;
+    right: anchor(right);
+    bottom: anchor(top);
+    place-self: safe end;
+  }
+}
+
+/* In a scrolling row the middle range hint needs its own space between
+   the two button groups, or it overlaps the play button. */
+.column[data-controls-overflow] :global(.review-video-controls) > div > div:has(+ [data-player-button-group]) {
+  position: static;
+  flex: none;
+}
+
+.column [data-review-video-stage] {
+  flex: none;
+  width: 100%;
+  height: auto;
+  max-height: none;
+  aspect-ratio: 16 / 9;
+  margin-bottom: var(--controls-height);
+}
+
+/* The fullscreen player has the entire viewport and no composer. */
+.column :fullscreen > [data-review-video-stage] {
+  width: min(100%, calc((100dvh - var(--controls-height)) * 16 / 9));
+  margin-inline: auto;
+}
+
+.composer {
+  margin-top: var(--composer-gap);
+  container-type: inline-size;
+}
+
+.composer [data-comment-composer] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Keep a tall attachment stack scrollable without clipping the mention list. */
+.composer [data-comment-composer] > div > div:not(:has([role="listbox"])) {
+  max-height: var(--composer-limit);
+  overflow-y: auto;
+}
+
+/* The toolbar is inside the editor. Keep the existing 7px + 5px padding
+   and allow the long-draft inline height and attachment rows to grow. */
+.composer [data-comment-composer] textarea:not(:disabled) {
+  height: 92px;
+}
+
+.composer [data-comment-composer] textarea[style*="height"] {
+  /* Long drafts move the 2rem toolbar and its .375rem gap into the flow. */
+  --text-limit: calc(var(--composer-limit) - 12px - 2.375rem);
+  min-height: min(76px, var(--text-limit));
+  max-height: min(40vh, var(--text-limit));
+}
+
+/* Keep the original tool order and dimensions when a row no longer fits. */
+@container (width < 420px) {
+  .composer [id="review-annotation-properties"] + div {
+    justify-content: safe flex-end;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .composer [id="review-annotation-properties"] + div > :first-child {
+    min-width: max-content;
+  }
+}

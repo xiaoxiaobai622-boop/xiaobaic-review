@@ -333,11 +333,11 @@ function VideoReviewWorkspace(props: ReviewWorkspaceProps) {
      </div>
           )) : undefined}
     player={videos.length === 0 ? (
-         <div className="skeleton-group flex min-h-0 flex-1 flex-col" role="status" aria-live="polite" aria-busy="true">
+         <div className="skeleton-group" role="status" aria-live="polite" aria-busy="true">
            <span className="sr-only">{tv('loadingVideo')}</span>
            <div
              data-review-video-stage
-             className="skeleton mb-[76px] aspect-video w-full max-h-[56vh] rounded-[8px] lg:mb-[67px] lg:max-h-none lg:min-h-0 lg:flex-1 lg:w-auto lg:max-w-[var(--review-stage-max-w,82%)] lg:self-center"
+             className="skeleton aspect-video w-full rounded-[8px]"
            />
          </div>
        ) : (
@@ -380,8 +380,7 @@ function VideoReviewWorkspace(props: ReviewWorkspaceProps) {
            fillContainer={true}
            playerSurfaceClassName="bg-[hsl(var(--review-player-bg))]"
            playerSurfaceColor="hsl(var(--review-player-bg))"
-           playerFrameClassName="lg:!max-w-[var(--review-stage-max-w,82%)]"
-           controlsSurfaceClassName="bg-[hsl(var(--review-controls-bg))]"
+           controlsSurfaceClassName="review-video-controls bg-[hsl(var(--review-controls-bg))]"
            projectInfoClassName="mt-2 lg:order-3 xl:mt-0"
          />
        )}

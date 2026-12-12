@@ -2,6 +2,45 @@
 
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { usePresence } from '@/hooks/usePresence'
+import sizing from './ReviewVideoSizing.module.css'
+
+function observeVideoSizes(column: HTMLDivElement) {
+  const composer = column.querySelector('#review-comment-composer')
+  const controls = column.querySelector('.review-video-controls')
+  const header = column.closest('[data-review-shell]')?.querySelector('[data-review-header]')
+  const sync = () => {
+    const top = header?.getBoundingClientRect().bottom
+    const composerHeight = composer?.getBoundingClientRect().height
+    const controlsHeight = controls?.getBoundingClientRect().height
+    const row = controls?.lastElementChild
+    const overflow = !!row && row.scrollWidth > row.clientWidth
+
+    // On phones the player column is content-sized and the panel follows it.
+    if (top !== undefined) column.style.setProperty('--video-top', `${top}px`)
+    if (composerHeight !== undefined) column.style.setProperty('--measured-composer-height', `${composerHeight}px`)
+    if (controlsHeight) column.style.setProperty('--controls-height', `${controlsHeight}px`)
+    column.toggleAttribute('data-controls-overflow', overflow)
+  }
+  sync()
+  if (typeof ResizeObserver === 'undefined') return
+  // Changing the measured height also resizes both observed widths. Commit
+  // once before the next paint, outside the observer's delivery cycle.
+  let frame: number | undefined
+  const observer = new ResizeObserver(() => {
+    if (frame !== undefined) return
+    frame = requestAnimationFrame(() => {
+      frame = undefined
+      sync()
+    })
+  })
+  for (const element of [header, composer, controls]) {
+    if (element) observer.observe(element, { box: 'border-box' })
+  }
+  return () => {
+    observer.disconnect()
+    if (frame !== undefined) cancelAnimationFrame(frame)
+  }
+}
 
 export default function ReviewLayout({
   mediaKind, header, player, discussion, showDiscussion = false,
@@ -23,6 +62,9 @@ export default function ReviewLayout({
   useLayoutEffect(() => {
     const column = columnRef.current
     if (!column) return
+    if (mediaKind === 'video') return observeVideoSizes(column)
+
+    // Preserve the photo viewer's existing width and drawer behavior.
     const stage = column.querySelector('[data-review-video-stage]')
     const sync = () => {
       const width = column.getBoundingClientRect().width
@@ -41,7 +83,7 @@ export default function ReviewLayout({
     observer.observe(column)
     if (stage) observer.observe(stage)
     return () => observer.disconnect()
-  }, [stageRevision, showDiscussion, drawerOpen])
+  }, [mediaKind, stageRevision, showDiscussion, drawerOpen])
 
   return <div data-review-surface data-review-shell data-review-media={mediaKind} className={`flex flex-col bg-background ${
     railOffset
@@ -52,9 +94,11 @@ export default function ReviewLayout({
     <div data-review-body className={`flex min-h-0 flex-1 flex-col gap-2 p-2 sm:flex-row sm:gap-4 sm:py-0 sm:pr-0 sm:pl-4 ${railOffset ? 'lg:ml-[56px]' : ''}`}>
       {empty ?? <>
         <div ref={columnRef} data-review-player-column data-tutorial="video-player" data-video-menu-open={drawerOpen || undefined}
-          className={`flex min-w-0 flex-col rounded-[8px] bg-[hsl(var(--review-gutter))] sm:h-full sm:min-h-0 sm:flex-1 sm:pt-[10px] sm:pb-[10px] ${drawerOpen ? 'sm:px-[2px] lg:pl-[var(--review-drawer-pl,275px)] lg:pr-0' : 'sm:px-[2px] lg:px-0'} ${showDiscussion ? 'sm:flex-[2] 2xl:flex-[2.5]' : ''}`}>
+          className={`flex min-w-0 flex-col rounded-[8px] bg-[hsl(var(--review-gutter))] sm:h-full sm:min-h-0 sm:flex-1 sm:pt-[10px] sm:pb-[10px] ${drawerOpen ? 'sm:px-[2px] lg:pl-[var(--review-drawer-pl,275px)] lg:pr-0' : 'sm:px-[2px] lg:px-0'} ${showDiscussion ? 'sm:flex-[2] 2xl:flex-[2.5]' : ''} ${mediaKind === 'video' ? sizing.column : ''}`}>
           {player}
-          {composerHost && <div id="review-comment-composer" className={`pt-[2px] lg:mx-auto lg:mt-auto lg:w-[var(--review-video-width,var(--review-stage-max-w,82%))] ${showDiscussion ? 'min-h-[90px]' : ''}`} />}
+          {composerHost && <div id="review-comment-composer" className={mediaKind === 'video'
+            ? sizing.composer
+            : `pt-[2px] lg:mx-auto lg:mt-auto lg:w-[var(--review-video-width,var(--review-stage-max-w,82%))] ${showDiscussion ? 'min-h-[90px]' : ''}`} />}
         </div>
         {discussion && <div data-comment-panel data-tutorial="comments" aria-hidden={!showDiscussion || undefined} inert={!showDiscussion || undefined}
           className={`max-h-[calc(100vh-56px)] overflow-hidden rounded-[8px] bg-card sm:h-full sm:max-h-full sm:flex-none ${
