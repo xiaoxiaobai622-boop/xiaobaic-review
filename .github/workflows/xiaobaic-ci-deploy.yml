@@ -71,7 +71,19 @@ jobs:
         env:
           SKIP_ENV_VALIDATION: "1"
           NEXT_PHASE: phase-production-build
+          ENABLE_FEIYUE_BRIDGE: "1"
         run: npm run build
+
+      - name: Verify production document routes
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const { rewrites } = require('./.next/routes-manifest.json')
+          const bridge = 'http://feiyue-bridge:3197'
+          const paths = ['/api/docs/participants', '/api/docs/cos-credentials']
+          const rules = rewrites.beforeFiles.filter(r => r.destination.startsWith(bridge))
+          assert.deepEqual(rules.map(r => [r.source, r.destination]), paths.map(p => [p, bridge + p]))
+          NODE
 
   image:
     name: Build and push production image
@@ -114,6 +126,7 @@ jobs:
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           build-args: |
             APP_VERSION=${{ github.sha }}
+            ENABLE_FEIYUE_BRIDGE=1
             # 留空＝静态资源仍从站点自己出（现状）。填 https://static.vidx.cn 之类，
             # CDN 那侧必须先配好：`/_next/static/*` 长缓存＋回源到本站，且证书生效。
             ASSET_PREFIX=${{ vars.ASSET_PREFIX }}
@@ -211,6 +224,17 @@ jobs:
             cd "$app_dir"
             echo "Deploy phase: server and live image check"
             docker image inspect "$live_tag" >/dev/null
+            # 配置漂移时在重启前停止，避免只升级一个容器。
+            check_release_images() {
+              docker compose config --format json | python3 -c '
+            import json, sys
+            services = json.load(sys.stdin)["services"]
+            for name in ("app", "worker"):
+                if services[name]["image"] != sys.argv[1]:
+                    sys.exit(f"{name} image differs from the release tag. Check docker-compose.yml before deploying.")
+            ' "$live_tag"
+            }
+            check_release_images
             cleanup() {
               sudo rm -f "$image_tar"
               sudo rm -rf "$auth_dir"
@@ -418,6 +442,7 @@ jobs:
             sudo docker load -i "$image_tar"
             docker image inspect "$DEPLOY_IMAGE" >/dev/null
 
+            check_release_images
             docker tag "$live_tag" "$rollback_tag"
             cp .env "$env_backup"
             rollback() {
@@ -476,6 +501,13 @@ jobs:
                 healthy_streak=$((healthy_streak + 1))
                 if [ "$healthy_streak" -ge 6 ]; then
                   curl --fail --silent --show-error https://vidx.cn/api/health
+                  # 两个接口拒绝匿名访问。路由丢失、服务不可达或鉴权异常都要回滚。
+                  for probe in GET:participants POST:cos-credentials; do
+                    status=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' \
+                      -X "${probe%:*}" "https://vidx.cn/api/docs/${probe#*:}")
+                    echo "Document route ${probe#*:}: HTTP $status"
+                    test "$status" = 401
+                  done
                   trap - ERR
 
                   # 镜像债回收：每次部署都留下一枚 2.4GB 镜像（10-04 实测堆到 28.7GB 可回收、

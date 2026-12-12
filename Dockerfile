@@ -58,6 +58,7 @@ ENV NEXT_PUBLIC_APP_VERSION=${APP_VERSION}
 # `next start` 会在运行期重新求值 next.config.js。
 ARG ASSET_PREFIX=
 ENV ASSET_PREFIX=${ASSET_PREFIX}
+ARG ENABLE_FEIYUE_BRIDGE=0
 ENV SKIP_ENV_VALIDATION=1
 ENV NEXT_PHASE=phase-production-build
 RUN npm run build && rm -rf .next/cache
@@ -71,6 +72,8 @@ WORKDIR /app
 # 留在源站，半套前缀不报错、只是把一半流量白留在应用容器上（判据 C6 钉着这两行）。
 ARG ASSET_PREFIX=
 ENV ASSET_PREFIX=${ASSET_PREFIX}
+ARG ENABLE_FEIYUE_BRIDGE=0
+ENV ENABLE_FEIYUE_BRIDGE=${ENABLE_FEIYUE_BRIDGE}
 
 ARG APP_VERSION
 LABEL org.opencontainers.image.title="ViTransfer"

@@ -31,6 +31,19 @@ const nextConfig = {
     }
   },
 
+  // 生产内网的飞阅服务只接收这两个路径。其余文档接口仍由主站处理。
+  async rewrites() {
+    if (process.env.ENABLE_FEIYUE_BRIDGE !== '1') return []
+    return {
+      beforeFiles: ['/api/docs/participants', '/api/docs/cos-credentials'].map(source => ({
+        source,
+        destination: `http://feiyue-bridge:3197${source}`,
+      })),
+      afterFiles: [],
+      fallback: [],
+    }
+  },
+
   // Security headers are set in src/proxy.ts (nonce-based CSP)
   // Static asset headers below cover paths that bypass proxy
   async headers() {
