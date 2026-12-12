@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { recomputeProjectApprovalStatus } from '@/lib/project-approval'
 import { prisma, LIVE_VIDEO } from '@/lib/db'
 import { handleApprovalNotification } from '@/lib/notifications'
-import { getAutoApproveProject, isSmtpConfigured } from '@/lib/settings'
+import { isSmtpConfigured } from '@/lib/settings'
 import { requireProjectAction } from '@/lib/project-authorization'
 import { rateLimit } from '@/lib/rate-limit'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
@@ -102,37 +103,15 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       }),
     ])
 
-    // Check if all UNIQUE videos have at least one approved version
-    const allVideos = await prisma.video.findMany({
-      where: { projectId, status: { not: 'ROLLED_BACK' } },
-      select: { id: true, approved: true, name: true },
-    })
-
-    const videosByName = Object.groupBy(allVideos, (video) => video.name) as Record<string, typeof allVideos>
-
-    const allApproved = Object.values(videosByName).every((versions: any[]) =>
-      versions.some(v => v.approved)
-    )
-
-    const autoApprove = await getAutoApproveProject()
-
-    if (allApproved && autoApprove) {
-      await prisma.project.update({
-        where: { id: projectId },
-        data: {
-          status: 'APPROVED',
-          approvedAt: new Date(),
-          approvedVideoId: selectedVideoId, // Keep for backward compatibility
-        },
-      })
-
-      // NOTE: Approval notifications are always sent immediately (see email sending code below)
-      // They are NOT queued because approvals should notify clients right away
-    }
-
-    logMessage('[APPROVAL] Video approval complete, preparing notifications')
-
-    const isCompleteProjectApproval = allApproved && autoApprove
+    await recomputeProjectApprovalStatus(projectId)
+    const [approvedProject, allVideos] = await Promise.all([
+      prisma.project.findUnique({ where: { id: projectId }, select: { status: true } }),
+      prisma.video.findMany({
+        where: { projectId, status: { not: 'ROLLED_BACK' } },
+        select: { id: true, approved: true, name: true },
+      }),
+    ])
+    const isCompleteProjectApproval = project.status !== 'APPROVED' && approvedProject?.status === 'APPROVED'
 
     // In-app is independent of SMTP: the team should see the approval even
     // when email is not configured.

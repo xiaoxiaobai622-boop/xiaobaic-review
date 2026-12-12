@@ -570,6 +570,8 @@ export function useCommentManagement({
       id: `temp-${Date.now()}`,
       projectId,
       videoId: payload.videoId,
+      photoId: null,
+      photoVersion: null,
       videoVersion: commentVideo?.version || null,
       timecode: payload.timecode,
       timecodeEnd: payload.timecodeEnd || null,

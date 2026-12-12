@@ -10,6 +10,7 @@ const SITE_NAV = [
   { href: '/features', label: '功能' },
   { href: '/compare', label: '对比' },
   { href: '/guides', label: '指南' },
+  { href: '/help', label: '帮助' },
   { href: '/whats-new', label: '产品更新' },
   { href: '/news/beta', label: '内测公告' },
 ]
@@ -54,16 +55,17 @@ export default function WhatsNewLayout({ children }: Readonly<{ children: React.
               className="primary-menu-wrapper order-3 -mx-1 w-full overflow-x-auto pb-1 lg:order-none lg:mx-0 lg:flex lg:w-auto lg:flex-1 lg:justify-center lg:overflow-visible lg:pb-0"
             >
               <ul className="primary-menu flex items-center gap-x-5 text-[15px] font-semibold text-foreground">
-                {SITE_NAV.map((item) => (
-                  <li key={item.href} className="menu-item shrink-0">
-                    <Link
+                {SITE_NAV.map((item) => {
+                  const NavLink = item.href === '/help' ? 'a' : Link
+                  return <li key={item.href} className="menu-item shrink-0">
+                    <NavLink
                       href={item.href}
                       className="rounded-sm transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {item.label}
-                    </Link>
+                    </NavLink>
                   </li>
-                ))}
+                })}
               </ul>
             </nav>
 

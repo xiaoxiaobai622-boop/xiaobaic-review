@@ -4,6 +4,7 @@ import { requireApiAdmin } from '@/lib/auth'
 import { canManageProjectApproval } from '@/lib/project-access'
 import { rateLimit } from '@/lib/rate-limit'
 import { sanitizeFilename } from '@/lib/file-validation'
+import { isSystemSharedStorageKey } from '@/lib/storage-keys'
 import { getVideoContentType } from '@/lib/storage'
 import { cancelCommentNotification } from '@/lib/comment-helpers'
 import { logError } from '@/lib/logging'
@@ -91,6 +92,7 @@ export async function rollbackLatestVideoVersion(request: NextRequest, videoId: 
       })
       const commentAssetPaths: string[] = []
       for (const asset of commentAssets) {
+        if (isSystemSharedStorageKey(asset.storagePath)) continue
         const sharedCount = await tx.videoAsset.count({
           where: { storagePath: asset.storagePath, id: { not: asset.id } },
         })

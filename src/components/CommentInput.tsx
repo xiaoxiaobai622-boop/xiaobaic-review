@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from './ui/button'
 import { Textarea } from './ui/textarea'
@@ -61,6 +61,7 @@ interface CommentInputProps {
   commentsDisabled: boolean
 
   // Attachments
+  attachmentAction?: ReactNode
   allowClientAssetUpload?: boolean
   selectedVideoId?: string | null
   pendingAttachments?: Array<{ assetId: string; videoId: string; fileName: string; fileSize: string; fileType: string; category: string }>
@@ -110,6 +111,7 @@ export default function CommentInput({
   currentVideoRestricted,
   restrictionMessage,
   commentsDisabled,
+  attachmentAction,
   allowClientAssetUpload = false,
   selectedVideoId: selectedVideoIdProp = null,
   pendingAttachments = [],
@@ -429,7 +431,7 @@ export default function CommentInput({
   const hasAttachments = pendingAttachments.length > 0
   const canSubmit = !loading && !attachmentUploading && Boolean(newComment.trim() || hasAttachments || pendingAnnotation)
   const canAttachFiles = Boolean(allowClientAssetUpload && selectedVideoIdProp && onAttachmentAdded)
-  const attachmentButton = (
+  const attachmentButton = attachmentAction === undefined ? (
     <CommentAttachmentButton
       ref={attachmentRef}
       videoId={selectedVideoIdProp ?? ''}
@@ -441,7 +443,7 @@ export default function CommentInput({
       disabled={loading || !canAttachFiles}
       maxFiles={maxCommentAttachments}
     />
-  )
+  ) : attachmentAction
   const timestampLabel =
     selectedTimestamp !== null && selectedTimestamp !== undefined
       ? formatTimeDisplay(selectedTimestamp, selectedVideoFps, selectedVideoDurationSeconds, format)

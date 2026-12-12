@@ -232,6 +232,20 @@
   opacity: 1;
 }
 
+.card[data-photo-selection="active"] .checkbox,
+.card[data-photo-selection] .checkbox:focus-visible {
+  opacity: 1;
+}
+
+.card[data-photo-selection] .checkbox:focus-visible {
+  outline: 2px solid #5b53ff;
+  outline-offset: 3px;
+}
+
+@media (hover: none) {
+  .card[data-photo-selection] .checkbox { opacity: 1; }
+}
+
 .checkbox:hover {
   box-shadow: inset 0 0 0 1.5px #2c3041;
 }

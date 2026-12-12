@@ -3,11 +3,12 @@
 import { useId, useRef, useState } from 'react'
 import { BookOpen, LifeBuoy, MoreHorizontal } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
+import Link from 'next/link'
+import { helpLocale, helpPath } from '@/lib/help/messages'
 import ReviewPopup from './ReviewPopup'
 import { SharedHover } from './ui/SharedHover'
 import popupStyles from './review-popup.module.css'
 
-const HELP_DOC_URL = 'https://scnqe74t5owc.feishu.cn/wiki/UOxownMcRiBLeekZwcEc3BBAnc2?from=from_copylink'
 
 /** 顶栏「更多」：客服（仅后台审片页传 showSupport）与帮助。 */
 export default function ReviewMoreMenu({ showSupport = false }: { showSupport?: boolean }) {
@@ -66,10 +67,10 @@ export default function ReviewMoreMenu({ showSupport = false }: { showSupport?: 
               <span className="min-w-0 flex-1 truncate">{supportLabel}</span>
             </button>
           )}
-          <a
+          <Link
             role="menuitem"
             data-hover-item=""
-            href={HELP_DOC_URL}
+            href={helpPath(showSupport ? undefined : 'client-review-quickstart', helpLocale(locale.split('-')[0]))}
             target="_blank"
             rel="noopener noreferrer"
             onClick={() => setOpen(false)}
@@ -77,7 +78,7 @@ export default function ReviewMoreMenu({ showSupport = false }: { showSupport?: 
           >
             <BookOpen className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             <span className="min-w-0 flex-1 truncate">{helpLabel}</span>
-          </a>
+          </Link>
         </SharedHover>
       </ReviewPopup>
     </div>

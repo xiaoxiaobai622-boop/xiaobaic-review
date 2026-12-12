@@ -1,3 +1,4 @@
+import { photoScopeWhere } from '@/lib/photo-policy'
 import { NextRequest, NextResponse } from 'next/server'
 import crypto from 'node:crypto'
 import { prisma } from '@/lib/db'
@@ -11,7 +12,7 @@ import { getRedis } from '@/lib/redis'
 import { getClientIpAddress } from '@/lib/utils'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import { getReviewCapabilities, type ReviewViewerInput } from '@/lib/review-capabilities'
-import { resolveShareMetadata, isShareLinkActive, incrementShareLinkView, scopeVideoIds, linkPermissions, noneAccessSessionId, shareAllowsProjectPhotos, shareAllowsUploads, shareAuthFingerprint, sharePolicyFingerprint } from '@/lib/share-links'
+import { resolveShareMetadata, isShareLinkActive, incrementShareLinkView, scopeVideoIds, linkPermissions, noneAccessSessionId, shareAllowsProjectPhotos, shareAllowsUploads, shareAuthFingerprint, sharePolicyFingerprint, isPhotoGuestShare } from '@/lib/share-links'
 import { SHARE_ERROR_CODES } from '@/lib/share-error-codes'
 import { logShareDenial, requestEndpoint } from '@/lib/share-auth'
 import { isShareSessionRevoked } from '@/lib/session-invalidation'
@@ -57,9 +58,7 @@ export async function GET(
     }
     const projectMeta = resolvedProject && policy ? {
       id: resolvedProject.id,
-      // Master links are gone; every resolvable link is explicit and carries its
-      // own permissions, so it must not inherit project-level guest limits.
-      guestMode: false,
+      guestMode: isPhotoGuestShare(policy, resolvedProject),
       guestLatestOnly: resolvedProject.guestLatestOnly,
       guestShowPhotos: resolvedProject.guestShowPhotos,
       sharePassword: policy.sharePassword || resolvedProject.sharePassword,
@@ -134,6 +133,16 @@ export async function GET(
     }
 
     const { isAdmin } = accessCheck
+    if (projectMeta.guestMode && !isAdmin && !isGuest) {
+      return NextResponse.json({
+        error: shareMessages?.guestEntryRequired || 'Guest entry required',
+        code: SHARE_ERROR_CODES.AUTH_REQUIRED,
+        requiresPassword: false,
+        authMode: projectMeta.authMode,
+        guestMode: true,
+      }, { status: 401 })
+    }
+    const permissions = isGuest && !isAdmin ? ['view'] : linkPermissions(policy)
 
     // Capability layer: one rule set shared with the studio review page. The link
     // only narrows data/permissions; it never grants internal management.
@@ -161,51 +170,14 @@ export async function GET(
       viewer: capabilityViewer,
       project: {
         hideFeedback: Boolean(capabilityProject?.hideFeedback),
-        clientCanApprove: Boolean(capabilityProject?.clientCanApprove),
+        clientCanApprove: !isGuest && Boolean(capabilityProject?.clientCanApprove),
       },
       link: {
-        permissions: linkPermissions(policy),
+        permissions,
         visibleVersionCount: project.videos.length,
         isExternalViewer: Boolean(shareContext),
       },
     })
-
-    // Track share page access for projects with no authentication (authMode = NONE)
-    // Only track as NONE if guest mode is disabled; otherwise let guest endpoint track as GUEST
-    if (projectMeta.authMode === 'NONE' && !projectMeta.guestMode && !isAdmin) {
-      // Use Redis for 30-minute deduplication
-      const redis = getRedis()
-      const ipAddress = getClientIpAddress(request)
-      const sessionId = noneAccessSessionId(projectMeta.id, token, ipAddress)
-      const dedupeKey = `share_access:${sessionId}`
-      const alreadyTracked = await redis.get(dedupeKey)
-
-      if (!alreadyTracked) {
-        await trackSharePageAccess({
-          projectId: projectMeta.id,
-          accessMethod: 'NONE',
-          sessionId,
-          request,
-          analyticsConsent: readAnalyticsConsent(request),
-          shareLinkId: shareLink?.id ?? null,
-        })
-
-        await redis.set(dedupeKey, '1', 'EX', 30 * 60)
-      }
-    }
-
-    const hasShareSession = !!shareContext
-    // If guestMode is enabled, require guest token (restricted access)
-    // This applies to ALL authModes - guest restrictions are independent of auth requirements
-    if (projectMeta.guestMode && !isAdmin && !hasShareSession && !isGuest) {
-      return NextResponse.json({
-        error: shareMessages?.guestEntryRequired || 'Guest entry required',
-        code: SHARE_ERROR_CODES.AUTH_REQUIRED,
-        requiresPassword: false,
-        authMode: projectMeta.authMode,
-        guestMode: true
-      }, { status: 401 })
-    }
 
     // Counted only once every gate above has let this visitor through: a request
     // that ends in 401 showed nobody anything, and counting it would halve a
@@ -223,6 +195,25 @@ export async function GET(
           error: 'This share link has reached its viewing limit',
           code: SHARE_ERROR_CODES.LINK_INACTIVE,
         }, { status: 410 })
+      }
+    }
+
+    if (projectMeta.authMode === 'NONE' && !isAdmin) {
+      const sessionId = isGuest && shareContext?.sessionId
+        ? shareContext.sessionId
+        : noneAccessSessionId(projectMeta.id, token, getClientIpAddress(request))
+      const redis = getRedis()
+      const dedupeKey = `share_access:${sessionId}`
+      if (!(await redis.get(dedupeKey))) {
+        await trackSharePageAccess({
+          projectId: projectMeta.id,
+          accessMethod: isGuest ? 'GUEST' : 'NONE',
+          sessionId,
+          request,
+          analyticsConsent: readAnalyticsConsent(request),
+          shareLinkId: shareLink?.id ?? null,
+        })
+        await redis.set(dedupeKey, '1', 'EX', 30 * 60)
       }
     }
 
@@ -302,12 +293,9 @@ export async function GET(
         },
       }),
       getPrimaryRecipient(project.id),
-      photosVisible ? prisma.photoAlbum.count({
-        where: {
-          projectId: project.id,
-          photos: { some: { uploadCompletedAt: { not: null } } },
-        },
-      }) : Promise.resolve(0),
+      photosVisible ? photoScopeWhere(project.id, policy ?? { scopeType: 'PROJECT', scopeId: null }).then(where => prisma.photo.count({
+        where: { AND: [where, { uploadCompletedAt: { not: null }, status: { not: 'ROLLED_BACK' } }] },
+      })) : Promise.resolve(0),
       capabilityProject
         ? prisma.team.findUnique({
             where: { id: capabilityProject.teamId },
@@ -408,7 +396,7 @@ export async function GET(
 
       ...(isGuest ? {} : { status: project.status }),
 
-      guestMode: project.guestMode || false,
+      guestMode: projectMeta.guestMode,
       isGuest: isGuest,
 
       ...(isGuest ? {} : {
@@ -434,11 +422,12 @@ export async function GET(
         usePreviewForApprovedPlayback: project.usePreviewForApprovedPlayback,
       }),
 
-      allowAssetDownload: linkPermissions(policy).includes('download'),
-      allowPhotoDownload: photosVisible ? linkPermissions(policy).includes('download') : false,
+      allowAssetDownload: permissions.includes('download'),
+      allowPhotoDownload: photosVisible && project.allowPhotoDownload && permissions.includes('download'),
+      photoScope: policy?.scopeType,
       hasPhotos: photoAlbumCount > 0,
       allowReverseShare: shareAllowsUploads(policy, resolvedProject),
-      clientCanApprove: project.clientCanApprove,
+      clientCanApprove: !isGuest && project.clientCanApprove,
       showClientTutorial: false,
 
       videos: sanitizedVideos,
@@ -455,7 +444,7 @@ export async function GET(
         privacyDisclosureText: globalSettings?.privacyDisclosureText || null,
       },
       shareType: shareLink?.type || 'REVIEW',
-      sharePermissions: linkPermissions(policy),
+      sharePermissions: permissions,
       sourceQualityEnabled,
       // The visitor page has to answer "几时到期／还能看几次". 项目自己的地址没有在
       // 设置页里给出这两个栏位，所以那一行始终读回 null。

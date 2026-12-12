@@ -709,11 +709,13 @@
     display: none;
   }
 
-  /* Project detail pages keep the viewport fixed; the workspace owns scrolling. */
-  html.project-workspace-scroll-lock,
-  html.project-workspace-scroll-lock body {
-    height: 100dvh;
-    overflow: hidden;
+  /* At lg, the workspace panes own scrolling. Narrow layouts scroll the document. */
+  @media (min-width: 1024px) {
+    html.project-workspace-scroll-lock,
+    html.project-workspace-scroll-lock body {
+      height: 100dvh;
+      overflow: hidden;
+    }
   }
 
   :focus-visible {

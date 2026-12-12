@@ -13,6 +13,7 @@ import { AppDialogProvider } from "@/components/AppDialogProvider";
 import { THEME_BOOTSTRAP_SCRIPT } from '@/lib/theme'
 import { BRAND } from '@/lib/marketing/brand'
 import { SupportWidgetMount } from '@/components/support/SupportWidgetMount'
+import { isHelpPath } from '@/lib/help/messages'
 
 // Force Node.js runtime across the app to allow use of Node APIs (e.g., crypto).
 export const runtime = 'nodejs';
@@ -88,13 +89,19 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   // Resolve locale and storage settings server-side.
-  const locale = await getLocale()
-  const messages = await getMessages()
+  const [locale, messages, requestHeaders, requestCookies] = await Promise.all([getLocale(), getMessages(), headers(), cookies()])
+  const help = isHelpPath(requestHeaders.get('x-vidx-route-path') ?? '')
+  // The help shell has its own localized copy. Pass only the shared dialog
+  // labels so unrelated app messages never enter the public help HTML.
+  const dialogKeys = new Set(['cancel', 'close', 'confirm', 'confirmationTitle', 'error', 'inputRequired', 'inputTitle', 'noticeTitle'])
+  const clientMessages = help ? {
+    common: Object.fromEntries(Object.entries(messages.common).filter(([key]) => dialogKeys.has(key))),
+  } : messages
   const storageProvider = (process.env.STORAGE_PROVIDER === 's3' ? 's3' : 'local') as StorageProvider
   // src/proxy.ts publishes this request's CSP nonce; without it the pre-paint
   // theme script is blocked, and a saved dark/mint choice never survives reload.
-  const cspNonce = (await headers()).get('x-nonce') ?? undefined
-  const cookieTheme = (await cookies()).get('theme')?.value
+  const cspNonce = requestHeaders.get('x-nonce') ?? undefined
+  const cookieTheme = requestCookies.get('theme')?.value
   const ssrTheme = cookieTheme === 'light' || cookieTheme === 'mint' || cookieTheme === 'dark' ? cookieTheme : 'dark'
 
   return (
@@ -112,7 +119,7 @@ export default async function RootLayout({
         {process.env.NODE_ENV !== 'development' && (
           <script nonce={cspNonce} dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP_SCRIPT }} />
         )}
-        <NextIntlClientProvider messages={messages}>
+        <NextIntlClientProvider messages={clientMessages}>
           <StorageConfigProvider provider={storageProvider}>
             <AppDialogProvider>
               <AccentColorProvider />

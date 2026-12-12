@@ -19,7 +19,7 @@ let cache: Map<string, MarketingDoc> | null = null
 /* ------------------------------------------------------------------ 前言与校验 */
 
 /** 解析 `---\n{json}\n---\n` 前言。不用 YAML 库：字段全是字符串/数组/对象，JSON.parse 够用且零依赖。 */
-function splitFrontmatter(raw: string, file: string): { meta: Record<string, unknown>; body: string; lineOffset: number } {
+export function splitFrontmatter(raw: string, file: string): { meta: Record<string, unknown>; body: string; lineOffset: number } {
   const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(raw)
   if (!m) throw new Error(`${file} 缺少 --- JSON frontmatter 块`)
   let meta: Record<string, unknown>
@@ -34,7 +34,7 @@ function splitFrontmatter(raw: string, file: string): { meta: Record<string, unk
 }
 
 /** 按 `## heading` 切正文，顺序与 frontmatter.sections 必须完全一致。 */
-function toSections(body: string, expected: string[], file: string): Section[] {
+export function toSections(body: string, expected: string[], file: string): Section[] {
   const parts = body.split(/^## /m).slice(1).map((chunk) => {
     const nl = chunk.search(/\r?\n/)
     const heading = (nl === -1 ? chunk : chunk.slice(0, nl)).trim()
@@ -116,14 +116,14 @@ function validate(meta: Record<string, unknown>, file: string): MarketingDoc {
  * 子集守门：`.sdd/md-lint.mjs` 在仓库外、CI 看不到，所以 loader 再兜一遍。
  * 命中任何一条就抛错、让页面 500，而不是静默出一版丑排版；报错带文件名与文件行号。
  */
-function assertSubset(body: string, lineOffset: number, file: string): void {
+export function assertSubset(body: string, lineOffset: number, file: string, allowKeyboard = false): void {
   const lines = body.split(/\r?\n/)
   const at = (i: number) => `${file}:${i + lineOffset + 1}`
   lines.forEach((line, i) => {
     if (/^#(?!#)/.test(line)) throw new Error(`${at(i)} 子集守门：一级标题（H1 只来自 frontmatter）`)
     if (/^```/.test(line)) throw new Error(`${at(i)} 子集守门：代码块围栏`)
     if (/^[ \t]*---[ \t]*$/.test(line)) throw new Error(`${at(i)} 子集守门：独占一行的 ---（与 frontmatter 定界符冲突）`)
-    if (/<[A-Za-z/!]/.test(line)) throw new Error(`${at(i)} 子集守门：原始 HTML（< 后面紧跟字母、/ 或 !）`)
+    if (/<[A-Za-z/!]/.test(allowKeyboard ? line.replace(/<kbd>[^<>\r\n]+<\/kbd>/g, '') : line)) throw new Error(`${at(i)} 子集守门：原始 HTML（< 后面紧跟字母、/ 或 !）`)
   })
   lines.forEach((line, i) => {
     if (!/^\|/.test(line)) return
@@ -161,7 +161,7 @@ function splitRow(line: string): string[] {
 }
 
 /** id 不参与 SEO 断言，只要唯一、稳定、不带空格；中文标题要能生成非空 id。 */
-function slugify(t: string): string {
+export function markdownHeadingId(t: string): string {
   return t.toLowerCase().replace(/[^\p{Letter}\p{Number}]+/gu, '-').replace(/^-+|-+$/g, '')
 }
 
@@ -180,12 +180,18 @@ const NUL = String.fromCharCode(0)
  * 1. 先抠 `code`：换成 <code>…</code> 并用「NUL + 序号 + NUL」占位暂存，末尾还原——
  *    这样 code 里的 `[` 与 `**` 不会被后两步误吃。
  */
-function inline(text: string): string {
+function inline(text: string, keyboard = false): string {
   const stash: string[] = []
   let out = text.replace(/`([^`\n]+)`/g, (_m: string, code: string) => {
     stash.push(`<code>${code}</code>`)
     return NUL + (stash.length - 1) + NUL
   })
+  if (keyboard) {
+    out = out.replace(/&lt;kbd&gt;([^\n]+?)&lt;\/kbd&gt;/g, (_m, key: string) => {
+      stash.push(`<kbd>${key}</kbd>`)
+      return NUL + (stash.length - 1) + NUL
+    })
+  }
   // 2. 再处理 [文本](href)：href 不合规就只输出文本，压根不生成 href。
   out = out.replace(/\[([^\]\n]*)\]\(([^)\n]*)\)/g, (_m: string, label: string, href: string) => {
     const target = href.trim()
@@ -200,7 +206,8 @@ function inline(text: string): string {
 }
 
 /** 块级：按行扫，空行断块。只认那张子集表里的六种起始形态，其余连续非空行合并成 <p>。 */
-function renderBlocks(body: string): string {
+export function renderBlocks(body: string, help?: { callouts: Record<'NOTE' | 'TIP' | 'WARNING', string> }): string {
+  const renderInline = (value: string) => inline(escapeHtml(value), Boolean(help))
   const lines = body.split(/\r?\n/)
   const out: string[] = []
   const isBlank = (l: string) => l.trim() === ''
@@ -219,31 +226,37 @@ function renderBlocks(body: string): string {
     if (isBlank(line)) { i++; continue }
     if (/^## /.test(line)) {
       const text = line.slice(3).trim()
-      out.push(`<h2 id="${slugify(text)}">${inline(escapeHtml(text))}</h2>`)
+      out.push(`<h2 id="${markdownHeadingId(text)}">${renderInline(text)}</h2>`)
       i++
       continue
     }
     if (/^### /.test(line)) {
-      out.push(`<h3>${inline(escapeHtml(line.slice(4).trim()))}</h3>`)
+      out.push(`<h3>${renderInline(line.slice(4).trim())}</h3>`)
       i++
       continue
     }
     if (/^>/.test(line)) {
       const [rows, next] = run(i, (l) => /^>/.test(l))
       const text = rows.map((l) => l.replace(/^>\s?/, '')).join('\n')
-      out.push(`<blockquote><p>${inline(escapeHtml(text))}</p></blockquote>`)
+      const callout = help && /^\[!(NOTE|TIP|WARNING)\](?:\s|$)/.exec(text)
+      if (callout) {
+        const kind = callout[1] as 'NOTE' | 'TIP' | 'WARNING'
+        out.push(`<aside class="help-callout" data-kind="${kind.toLowerCase()}"><strong>${escapeHtml(help.callouts[kind])}</strong><p>${renderInline(text.slice(callout[0].length).trim())}</p></aside>`)
+      } else {
+        out.push(`<blockquote><p>${renderInline(text)}</p></blockquote>`)
+      }
       i = next
       continue
     }
     if (/^- /.test(line)) {
       const [rows, next] = run(i, (l) => /^- /.test(l))
-      out.push(`<ul>${rows.map((l) => `<li>${inline(escapeHtml(l.slice(2).trim()))}</li>`).join('')}</ul>`)
+      out.push(`<ul>${rows.map((l) => `<li>${renderInline(l.slice(2).trim())}</li>`).join('')}</ul>`)
       i = next
       continue
     }
     if (/^\d+\. /.test(line)) {
       const [rows, next] = run(i, (l) => /^\d+\. /.test(l))
-      out.push(`<ol>${rows.map((l) => `<li>${inline(escapeHtml(l.replace(/^\d+\.\s+/, '').trim()))}</li>`).join('')}</ol>`)
+      out.push(`<ol>${rows.map((l) => `<li>${renderInline(l.replace(/^\d+\.\s+/, '').trim())}</li>`).join('')}</ol>`)
       i = next
       continue
     }
@@ -251,13 +264,14 @@ function renderBlocks(body: string): string {
       const [rows, next] = run(i, (l) => /^\|/.test(l))
       const cells = rows.map(splitRow)
       const [head, , ...rest] = cells // 第一行 th，第二行是分隔行、丢弃，其余 td
-      const tr = (tag: string, row: string[]) => `<tr>${row.map((c) => `<${tag}>${inline(escapeHtml(c))}</${tag}>`).join('')}</tr>`
-      out.push(`<table><thead>${tr('th', head)}</thead><tbody>${rest.map((r) => tr('td', r)).join('')}</tbody></table>`)
+      const tr = (tag: string, row: string[]) => `<tr>${row.map((c) => `<${tag}>${renderInline(c)}</${tag}>`).join('')}</tr>`
+      const table = `<table><thead>${tr('th', head)}</thead><tbody>${rest.map((r) => tr('td', r)).join('')}</tbody></table>`
+      out.push(help ? `<div class="help-table" tabindex="0">${table}</div>` : table)
       i = next
       continue
     }
     const [rows, next] = run(i, (l) => !isBlank(l) && !startsBlock(l))
-    out.push(`<p>${inline(escapeHtml(rows.join('\n')))}</p>`)
+    out.push(`<p>${renderInline(rows.join('\n'))}</p>`)
     i = next
   }
   return out.join('\n')

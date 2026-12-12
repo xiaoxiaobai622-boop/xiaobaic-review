@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma, LIVE_COMMENT } from '@/lib/db'
 import { rateLimit } from '@/lib/rate-limit'
-import { getCurrentUserFromRequest, getPresentedShareTokenId } from '@/lib/auth'
+import { photoAccess } from '@/lib/photo-policy'
+import { isVideoInShareScope, resolveShareMetadata } from '@/lib/share-links'
+import { getCurrentUserFromRequest, getPresentedShareTokenId, getShareContext } from '@/lib/auth'
 import { verifyProjectAccess } from '@/lib/project-access'
 import { cancelCommentNotification } from '@/lib/comment-helpers'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
@@ -53,6 +55,24 @@ async function getCommentActor(
   return { isAuthor: Boolean(authorUserId && viewer.id === authorUserId), teamRole }
 }
 
+async function canAccessCommentHost(request: NextRequest, row: { projectId: string; photoId: string | null; videoId: string | null; visibility: string; parent: { visibility: string } | null }, isAdmin: boolean) {
+  if (row.photoId) {
+    const auth = await photoAccess(request, row.photoId, 'comment')
+    if (auth instanceof Response) return false
+    if (isAdmin) return true
+    return !auth.project.hideFeedback && row.visibility === 'PUBLIC' && row.parent?.visibility !== 'INTERNAL'
+  }
+  if (isAdmin) return true
+  if (row.visibility !== 'PUBLIC' || row.parent?.visibility === 'INTERNAL') return false
+  const context = await getShareContext(request)
+  if (!context || !row.videoId) return false
+  const [share, video] = await Promise.all([
+    resolveShareMetadata(context.shareId),
+    prisma.video.findUnique({ where: { id: row.videoId }, select: { id: true, name: true, folderId: true } }),
+  ])
+  return Boolean(share.policy && video && await isVideoInShareScope(share.policy, row.projectId, video))
+}
+
 // PATCH /api/comments/[id] - Mark a comment complete/incomplete.
 export async function PATCH(
   request: NextRequest,
@@ -89,7 +109,7 @@ export async function PATCH(
 
     const comment = await prisma.comment.findUnique({
       where: { id, ...LIVE_COMMENT },
-      select: { projectId: true, userId: true },
+      select: { projectId: true, userId: true, photoId: true, videoId: true, visibility: true, parent: { select: { visibility: true } } },
     })
     if (!comment) return notAvailable()
 
@@ -109,6 +129,8 @@ export async function PATCH(
       if (access.errorResponse?.status === 401) return access.errorResponse
       return notAvailable()
     }
+
+    if (!await canAccessCommentHost(request, comment, access.isAdmin) || !await getCurrentUserFromRequest(request)) return notAvailable()
 
     // Resolving is a shared workflow toggle: any signed-in account with comment
     // access may flip it. Author/team checks stay on DELETE.
@@ -162,6 +184,7 @@ export async function DELETE(
       select: {
         projectId: true,
         userId: true,
+        photoId: true, videoId: true, visibility: true, parent: { select: { visibility: true } },
         project: {
           select: {
             id: true,
@@ -188,6 +211,8 @@ export async function DELETE(
       if (access.errorResponse?.status === 401) return access.errorResponse
       return notAvailable()
     }
+
+    if (!await canAccessCommentHost(request, existingComment, access.isAdmin)) return notAvailable()
 
     const actor = await getCommentActor(request, existingComment.project.teamId, existingComment.userId)
     if (!actor.isAuthor && !['OWNER', 'ADMIN'].includes(actor.teamRole ?? '')) {

@@ -18,6 +18,7 @@ import ProjectsFilterChips from '@/components/projects/ProjectsFilterChips'
 import ProjectsSavedViews, { type SavedView } from '@/components/projects/ProjectsSavedViews'
 import ProjectsSearchBar from '@/components/projects/ProjectsSearchBar'
 import ProjectsDashboard, { ProjectsStats } from '@/components/projects/ProjectsDashboard'
+import ProjectRecycleBin from '@/components/projects/ProjectRecycleBin'
 import ProjectsFolderTree from '@/components/projects/ProjectsFolderTree'
 import OverlayMenu from '@/components/OverlayMenu'
 import TeamAvatarStack from '@/components/projects/TeamAvatarStack'
@@ -793,6 +794,7 @@ export default function AdminPage() {
               </h1>
             </div>
             <div className="flex items-center gap-2">
+              {canInviteMembers && activeTeam && <ProjectRecycleBin key={activeTeam.team.id} teamId={activeTeam.team.id} onRestored={() => void loadProjects()} />}
               <TeamAvatarStack teamId={activeTeam?.team.id ?? null} />
               {canInviteMembers && <TeamInviteButton teamId={activeTeam?.team.id ?? null} teamName={activeTeam?.team.name} />}
             </div>
@@ -911,6 +913,7 @@ export default function AdminPage() {
             </h1>
           </div>
           <div className="flex items-center gap-2">
+            {canInviteMembers && activeTeam && <ProjectRecycleBin key={activeTeam.team.id} teamId={activeTeam.team.id} onRestored={() => void loadProjects()} />}
             <TeamAvatarStack teamId={activeTeam?.team.id ?? null} />
             {canInviteMembers && <TeamInviteButton teamId={activeTeam?.team.id ?? null} teamName={activeTeam?.team.name} />}
           </div>

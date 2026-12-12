@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { verifyVideoAccessToken, detectHotlinking, trackVideoAccess, logSecurityEvent, getSecuritySettings } from '@/lib/video-access'
 import { getRedis } from '@/lib/redis'
 import { prisma } from '@/lib/db'
+import { LIVE_PROJECT } from '@/lib/project-recycle-policy'
 import { createReadStream, existsSync, statSync } from 'fs'
 import { getFilePath, getVideoContentType, isS3Mode, createWebReadableStream, downloadFile } from '@/lib/storage'
 import sharp from 'sharp'
@@ -103,6 +104,7 @@ async function getVideoMetadata(videoId: string, projectId: string): Promise<Vid
     where: {
       id: videoId,
       projectId,
+      project: LIVE_PROJECT,
       // A token can outlive a rollback for a few minutes. Do not serve the
       // superseded file while its access token remains in Redis.
       status: { not: 'ROLLED_BACK' },

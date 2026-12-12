@@ -4,14 +4,12 @@ import { appAlert, appConfirm } from '@/components/AppDialogProvider'
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
-import { Card, CardContent, CardHeader, CardTitle } from './ui/card'
+import { Card, CardContent } from './ui/card'
 import { Button } from './ui/button'
-import { ChevronRight, ChevronUp, Video, Check, CheckCircle2, Loader2, Pencil, Trash2, Upload, GitCompareArrows, MessageSquare, Play, ExternalLink, Layers3, FolderInput, Share2, ListChecks, CircleOff } from 'lucide-react'
+import { ChevronUp, Video, Check, CheckCircle2, Loader2, Pencil, Trash2, Upload, GitCompareArrows, MessageSquare, Play, ExternalLink, Layers3, FolderInput, Share2, ListChecks, CircleOff } from 'lucide-react'
 import VideoUpload from './VideoUpload'
 import VideoList from './VideoList'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog'
-import * as DialogPrimitive from '@radix-ui/react-dialog'
-import motion from '@/components/ui/surface-motion.module.css'
 import { Input } from './ui/input'
 import { VideoUploadModal } from './VideoUploadModal'
 import { cn, formatFileSize } from '@/lib/utils'
@@ -22,10 +20,7 @@ import { FILE_LIMITS } from '@/lib/file-validation'
 import { useTranslations } from 'next-intl'
 import VideoComparison, { type VideoComparisonComment } from './VideoComparison'
 import { useHlsSource, type PlaybackFailureCause } from '@/hooks/useHlsSource'
-import { useAnchoredPosition } from '@/hooks/useAnchoredPosition'
 import { usePresence, useRetainedValue } from '@/hooks/usePresence'
-import { useSubmenuClamp } from '@/hooks/useSubmenuClamp'
-import OverlayMenu from '@/components/OverlayMenu'
 import { CollectionVersionDrawer } from '@/components/projects/CollectionVersionDrawer'
 import type { OverwriteTargetOption } from '@/lib/overwrite-plan'
 import { SharedHover } from '@/components/ui/SharedHover'
@@ -33,9 +28,7 @@ import { isEditableContextTarget, contextMenuPoint as contextMenuPointFromEvent,
 import { pickQuickPreviewSource, type QuickPreviewSource } from '@/lib/video-playback'
 import { getLatestVideo } from '@/lib/video-comment-counts'
 import VideoReviewStatusBadge from './VideoReviewStatusBadge'
-import { VideoReviewStatusControl } from './VideoReviewStatusSelect'
 import ProjectGroupHeader from '@/components/projects/ProjectGroupHeader'
-import FrameioMetaTooltip from '@/components/projects/FrameioMetaTooltip'
 import selectionBarStyles from './projects/VideoSelectionBar.module.css'
 import {
   SelectionIconDownload,
@@ -44,7 +37,6 @@ import {
   SelectionIconTrash,
   SelectionIconX,
 } from './projects/FrameioSelectionIcons'
-import videoGridStyles from './VideoGridCard.module.css'
 import { VIDEO_REVIEW_STATUS_OPTIONS, getEffectiveVideoReviewStatus, type VideoReviewStatus } from '@/lib/video-review-status'
 import {
   VIDEO_GRID_TEMPLATE,
@@ -56,6 +48,14 @@ import {
   type VideoTitleLines,
   type VideoThumbFit,
 } from '@/lib/video-view-prefs'
+import {
+  WorkspaceMediaCard, WorkspaceMediaCardBody, WorkspaceMediaCardHeader, WorkspaceMediaDetails,
+  WorkspaceMediaListMeta, WorkspaceMediaMeta, WorkspaceMediaMore, WorkspaceMediaSelection,
+  WorkspaceMediaStatus, WorkspaceMediaThumbnail, WorkspaceMediaTitle, WorkspaceMediaVersion,
+} from '@/components/projects/WorkspaceMediaCard'
+import {
+  WorkspaceMediaMenu, WorkspaceMenuBranch, WorkspaceMenuDivider, WorkspaceMenuItem, WorkspaceMenuSelection, useWorkspaceMenuBranches,
+} from '@/components/projects/WorkspaceMediaMenu'
 import type { SharePreset, ShareTarget } from '@/components/CreateShareDialog'
 
 function isVideoFile(file: File): boolean {
@@ -216,6 +216,7 @@ export default function AdminVideoManager({
 }: AdminVideoManagerProps) {
   const t = useTranslations('videos')
   const tp = useTranslations('projects')
+  const photoLabels = useTranslations('photoReview')
   const tc = useTranslations('common')
   const tu = useTranslations('videoUi')
   const router = useRouter()
@@ -288,26 +289,14 @@ export default function AdminVideoManager({
   const previewTriggerRef = useRef<HTMLElement | null>(null)
   const [comparisonVideos, setComparisonVideos] = useState<any[] | null>(null)
   const [comparisonComments, setComparisonComments] = useState<VideoComparisonComment[]>([])
-  const [actionMenuGroup, setActionMenuGroup] = useState<string | null>(null)
-  const [actionMenuRenderedGroup, setActionMenuRenderedGroup] = useState<string | null>(null)
-  const [actionMenuContent, setActionMenuContent] = useState<HTMLDivElement | null>(null)
-  const [actionMenuPoint, setActionMenuPoint] = useState<ContextMenuPoint | null>(null)
-  const actionMenuRef = useRef<HTMLDivElement | null>(null)
-  const actionMenuCloseTimer = useRef<number | null>(null)
-  const actionSubmenuCloseTimer = useRef<number | null>(null)
-  const shareSubmenuRef = useRef<HTMLDivElement | null>(null)
-  const statusSubmenuRef = useRef<HTMLDivElement | null>(null)
-  const versionSubmenuRef = useRef<HTMLDivElement | null>(null)
-  const actionMenuTriggerRef = useRef<HTMLButtonElement | null>(null)
-  const actionMenuReturnRef = useRef<HTMLElement | null>(null)
-  const outsideMenuRef = useRef(false)
-  const attachActionMenuContent = useCallback((node: HTMLDivElement | null) => {
-    actionMenuRef.current = node
-    setActionMenuContent(node)
-  }, [])
-  const [shareTypeMenuGroup, setShareTypeMenuGroup] = useState<string | null>(null)
-  const [versionSourceMenuGroup, setVersionSourceMenuGroup] = useState<string | null>(null)
-  const [reviewStatusMenuGroup, setReviewStatusMenuGroup] = useState<string | null>(null)
+  const [actionMenu, setActionMenu] = useState<{
+    groupName: string
+    open: boolean
+    point?: ContextMenuPoint
+    opener: HTMLElement | null
+  } | null>(null)
+  const actionBranches = useWorkspaceMenuBranches()
+  const closeActionBranches = actionBranches.close
   const [collectionPicker, setCollectionPicker] = useState<{ target: OverwriteTargetOption; sequence: number } | null>(null)
   const collectionSequence = useRef(0)
   const collectionOpener = useRef<HTMLElement | null>(null)
@@ -332,163 +321,16 @@ export default function AdminVideoManager({
   const retainedSelectedCount = useRetainedValue(totalSelectedCount > 0 ? totalSelectedCount : null, 145)
   const selectionOverflowPresence = usePresence(selectionOverflowOpen, 120)
   const bulkMovePresence = usePresence(bulkMoveOpen, 120)
-  const retainedShareGroup = useRetainedValue(shareTypeMenuGroup, 120)
-  const retainedStatusGroup = useRetainedValue(reviewStatusMenuGroup, 120)
-  const retainedVersionGroup = useRetainedValue(versionSourceMenuGroup, 120)
 
-  const closeActionMenus = useCallback((restoreFocus = true) => {
-    setActionMenuGroup(null)
-    // Keep the popup mounted long enough to play its exit animation.
-    setShareTypeMenuGroup(null)
-    setVersionSourceMenuGroup(null)
-    setReviewStatusMenuGroup(null)
-    if (actionMenuCloseTimer.current) window.clearTimeout(actionMenuCloseTimer.current)
-    if (actionSubmenuCloseTimer.current) {
-      window.clearTimeout(actionSubmenuCloseTimer.current)
-      actionSubmenuCloseTimer.current = null
-    }
-    actionMenuCloseTimer.current = window.setTimeout(() => {
-      setActionMenuRenderedGroup(null)
-      setActionMenuPoint(null)
-      actionMenuCloseTimer.current = null
-    }, 180)
-    if (restoreFocus) (actionMenuReturnRef.current ?? actionMenuTriggerRef.current)?.focus()
-  }, [])
+  const closeActionMenus = useCallback(() => {
+    setActionMenu(current => current?.open ? { ...current, open: false } : current)
+    closeActionBranches()
+  }, [closeActionBranches])
 
-  const cancelActionSubmenuClose = useCallback(() => {
-    if (actionSubmenuCloseTimer.current) {
-      window.clearTimeout(actionSubmenuCloseTimer.current)
-      actionSubmenuCloseTimer.current = null
-    }
-  }, [])
-
-  const scheduleActionSubmenuClose = useCallback(() => {
-    if (actionSubmenuCloseTimer.current) window.clearTimeout(actionSubmenuCloseTimer.current)
-    actionSubmenuCloseTimer.current = window.setTimeout(() => {
-      setShareTypeMenuGroup(null)
-      setVersionSourceMenuGroup(null)
-      setReviewStatusMenuGroup(null)
-      actionSubmenuCloseTimer.current = null
-    }, 180)
-  }, [])
-
-  useEffect(() => () => {
-    if (actionMenuCloseTimer.current) window.clearTimeout(actionMenuCloseTimer.current)
-    if (actionSubmenuCloseTimer.current) window.clearTimeout(actionSubmenuCloseTimer.current)
-  }, [])
-
-  const actionMenuPosition = useAnchoredPosition({
-    open: actionMenuGroup !== null && actionMenuPoint === null,
-    anchorRef: actionMenuTriggerRef,
-    content: actionMenuContent,
-    placement: { side: 'bottom', align: 'end', gap: 6, padding: 8 },
-    onDismiss: () => closeActionMenus(false),
-  })
-
-  // A pointer menu opens toward the middle of the screen so its side submenus have room.
-  const activeSubmenuSide: 'left' | 'right' = actionMenuPoint && actionMenuPoint.x > window.innerWidth / 2
-    ? 'left'
-    : actionMenuPoint ? 'right' : actionMenuPosition.submenuSide
-
-  useSubmenuClamp(shareSubmenuRef, shareTypeMenuGroup !== null, activeSubmenuSide)
-  useSubmenuClamp(statusSubmenuRef, reviewStatusMenuGroup !== null, activeSubmenuSide)
-  useSubmenuClamp(versionSubmenuRef, versionSourceMenuGroup !== null, activeSubmenuSide)
-
-  const openActionMenuAt = (groupName: string, point: ContextMenuPoint, focusTarget: HTMLElement | null) => {
-    if (actionMenuCloseTimer.current) {
-      window.clearTimeout(actionMenuCloseTimer.current)
-      actionMenuCloseTimer.current = null
-    }
-    cancelActionSubmenuClose()
-    setShareTypeMenuGroup(null)
-    setVersionSourceMenuGroup(null)
-    setReviewStatusMenuGroup(null)
-    actionMenuTriggerRef.current = null
-    actionMenuReturnRef.current = focusTarget
-    setActionMenuPoint(point)
-    setActionMenuRenderedGroup(groupName)
-    setActionMenuGroup(groupName)
-    setSelectedGroups((current) => (current.has(groupName) ? current : new Set([groupName])))
-  }
-
-  // Keyboard focus enters the menu with the first action instead of staying on
-  // the trigger behind the overlay.
-  useEffect(() => {
-    if (!actionMenuGroup) return
-    const frame = requestAnimationFrame(() => {
-      const menu = actionMenuRef.current
-      if (!menu) return
-      menu.querySelector<HTMLElement>('[role="menuitem"], button:not([disabled])')?.focus()
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [actionMenuGroup])
-
-  const focusSubmenuFirstItem = (key: string, afterRender = false) => {
-    const run = () => {
-      actionMenuRef.current
-        ?.querySelector<HTMLElement>(`[data-submenu-panel="${key}"]`)
-        ?.querySelector<HTMLElement>('[role="menuitem"], button')
-        ?.focus()
-    }
-    if (afterRender) requestAnimationFrame(() => requestAnimationFrame(run))
-    else run()
-  }
-
-  const handleActionMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      event.stopPropagation()
-      const openSubmenu = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-submenu-panel]')
-        ?? actionMenuRef.current?.querySelector<HTMLElement>('[data-submenu-panel]')
-      if (openSubmenu) {
-        const key = openSubmenu.dataset.submenuPanel
-        if (key === 'share') setShareTypeMenuGroup(null)
-        else if (key === 'status') setReviewStatusMenuGroup(null)
-        else if (key === 'version') setVersionSourceMenuGroup(null)
-        actionMenuRef.current?.querySelector<HTMLElement>(`[data-submenu-trigger="${key}"]`)?.focus()
-        return
-      }
-      closeActionMenus()
-      return
-    }
-    if (event.key === 'ArrowRight') {
-      const active = document.activeElement as HTMLElement | null
-      const key = active?.getAttribute('data-submenu-trigger')
-      if (active && key) {
-        event.preventDefault()
-        if (active.getAttribute('aria-expanded') === 'true') focusSubmenuFirstItem(key)
-        else active.click()
-      }
-      return
-    }
-    if (event.key === 'ArrowLeft') {
-      const active = document.activeElement as HTMLElement | null
-      const panel = active?.closest('[data-submenu-panel]') as HTMLElement | null
-      const key = panel?.dataset.submenuPanel
-      if (key) {
-        event.preventDefault()
-        if (key === 'share') setShareTypeMenuGroup(null)
-        else if (key === 'status') setReviewStatusMenuGroup(null)
-        else if (key === 'version') setVersionSourceMenuGroup(null)
-        actionMenuRef.current?.querySelector<HTMLElement>(`[data-submenu-trigger="${key}"]`)?.focus()
-      }
-      return
-    }
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Home' && event.key !== 'End') return
-
-    event.preventDefault()
-    const menu = actionMenuRef.current
-    if (!menu) return
-    const items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"], button:not([disabled])')]
-      .filter((el) => !el.hasAttribute('disabled') && el.closest('[role="menu"]') === menu)
-    if (items.length === 0) return
-
-    const current = items.indexOf(document.activeElement as HTMLElement)
-    let next = 0
-    if (event.key === 'ArrowDown') next = current < 0 ? 0 : (current + 1) % items.length
-    else if (event.key === 'ArrowUp') next = current <= 0 ? items.length - 1 : current - 1
-    else if (event.key === 'End') next = items.length - 1
-    items[next]?.focus()
+  const openActionMenuAt = (groupName: string, point: ContextMenuPoint, opener: HTMLElement | null) => {
+    closeActionBranches()
+    setActionMenu({ groupName, point, opener, open: true })
+    setSelectedGroups(current => current.has(groupName) ? current : new Set([...current, groupName]))
   }
 
   const videoTokenUrl = useCallback((videoId: string, quality: string) => {
@@ -604,7 +446,7 @@ export default function AdminVideoManager({
   }
 
   // Preview the latest READY version's transcoded preview (never the original file)
-  const handlePreview = async (groupName: string, e: React.MouseEvent) => {
+  const handlePreview = async (groupName: string, e: React.MouseEvent, opener: HTMLElement | null) => {
     e.stopPropagation()
     const latest = toSorted(videoGroups[groupName], (a, b) => b.version - a.version)
       .find(v => v.status === 'READY')
@@ -624,7 +466,7 @@ export default function AdminVideoManager({
     const controller = new AbortController()
     previewAbortRef.current = controller
     const generation = ++previewGenerationRef.current
-    previewTriggerRef.current = e.currentTarget as HTMLElement
+    previewTriggerRef.current = opener ?? e.currentTarget as HTMLElement
     setPreviewingGroup(groupName)
 
     try {
@@ -717,9 +559,7 @@ export default function AdminVideoManager({
 
   const handleOpenReview = (groupName: string, e: React.MouseEvent) => {
     e.stopPropagation()
-    setActionMenuGroup(null)
-    setVersionSourceMenuGroup(null)
-    setReviewStatusMenuGroup(null)
+    closeActionMenus()
     const url = `/studio/projects/${projectId}/share?video=${encodeURIComponent(groupName)}`
     window.open(url, '_blank', 'noopener,noreferrer')
   }
@@ -896,9 +736,7 @@ export default function AdminVideoManager({
 
     setReviewStatusOverrides(current => ({ ...current, [video.id]: reviewStatus }))
     setReviewStatusUpdatingVideoId(video.id)
-    setActionMenuGroup(null)
-    setReviewStatusMenuGroup(null)
-    setVersionSourceMenuGroup(null)
+    closeActionMenus()
 
     try {
       const isApproving = reviewStatus === 'APPROVED'
@@ -936,9 +774,7 @@ export default function AdminVideoManager({
 
   const openLocalVersionPicker = (groupName: string, e: React.MouseEvent) => {
     e.stopPropagation()
-    setActionMenuGroup(null)
-    setVersionSourceMenuGroup(null)
-    setReviewStatusMenuGroup(null)
+    closeActionMenus()
     setLocalVersionTargetGroup(groupName)
     setLocalVersionFile(null)
     localVersionInputRef.current?.click()
@@ -963,11 +799,12 @@ export default function AdminVideoManager({
 
   const openCollectionVersionPicker = (target: OverwriteTargetOption, event: React.MouseEvent) => {
     event.stopPropagation()
-    collectionOpener.current = actionMenuReturnRef.current ?? actionMenuTriggerRef.current
-    closeActionMenus(false)
+    collectionOpener.current = actionMenu?.opener ?? null
+    closeActionMenus()
     setCollectionPicker({ target, sequence: ++collectionSequence.current })
   }
 
+  // Delete a video group: removes every version of the video
   const handleDeleteGroup = async (groupName: string, e: React.MouseEvent) => {
     e.stopPropagation()
     if (deletingGroup) return
@@ -1535,238 +1372,78 @@ export default function AdminVideoManager({
         const uploaderName = displayLatestVideo.uploadedByName || latestVideo.uploadedByName || ''
         const uploadMetaText = `${uploaderName ? `${uploaderName}  •  ` : ''}${t('uploadedAt', { date: uploadTimeLabel })}`
         const isGridCard = viewMode === 'grid' && !isExpanded
-        const titleClass = cn(
-          'min-w-0',
-          isGridCard
-            ? cn(videoGridStyles.name, titleLines === 2 && videoGridStyles.nameClamp2)
-            : 'text-lg'
-        )
         const collectionTarget = collectionTargets?.find(target => target.name === groupName)
-        const renderActionMenuItems = (submenuSide: 'left' | 'right') => (
-          <SharedHover radius={4} graceMs={80}>
-            <div className="relative" onMouseEnter={() => { cancelActionSubmenuClose(); setVersionSourceMenuGroup(null); setReviewStatusMenuGroup(null); setShareTypeMenuGroup(groupName) }} onMouseLeave={scheduleActionSubmenuClose}>
-              <button type="button" role="menuitem" data-hover-item="" onClick={(event) => { event.stopPropagation(); setShareTypeMenuGroup(groupName); focusSubmenuFirstItem('share', true) }} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent" aria-haspopup="menu" aria-expanded={shareTypeMenuGroup === groupName} data-submenu-trigger="share">
-                <Share2 className="h-4 w-4" /><span className="flex-1">分享</span><ChevronRight className="h-4 w-4 text-muted-foreground" />
-              </button>
-              {retainedShareGroup.value === groupName && (
-                <div
-                  ref={shareSubmenuRef}
-                  role="menu"
-                  aria-label={`${groupName} 分享类型`}
-                  aria-hidden={shareTypeMenuGroup !== groupName || undefined}
-                  inert={shareTypeMenuGroup !== groupName || undefined}
-                  data-submenu-panel="share"
-                  data-submenu-state={shareTypeMenuGroup === groupName ? 'open' : 'closed'}
-                  data-submenu-side={submenuSide === 'left' ? 'left' : undefined}
-                  onMouseEnter={cancelActionSubmenuClose}
-                  onMouseLeave={scheduleActionSubmenuClose}
-                  className={cn(motion.submenu, 'absolute top-0 z-[100] w-40 rounded-[8px] border border-border bg-popover p-1 text-popover-foreground shadow-md', submenuSide === 'left' ? 'right-full mr-[8.25px]' : 'left-full ml-[8.25px]')}
-                >
-                <SharedHover radius={4} graceMs={80}>
-                  <button type="button" role="menuitem" data-hover-item="" onClick={(event) => { event.stopPropagation(); setActionMenuGroup(null); setShareTypeMenuGroup(null); onCreateShare?.('REVIEW', { scopeType: 'VIDEO', scopeId: latestVideo.id, name: groupName, versions: groupVideos.map(video => ({ id: video.id, version: video.version, versionLabel: video.versionLabel })) }) }} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent"><MessageSquare className="h-4 w-4" />审阅分享</button>
-                  <button type="button" role="menuitem" data-hover-item="" onClick={(event) => { event.stopPropagation(); setActionMenuGroup(null); setShareTypeMenuGroup(null); onCreateShare?.('DELIVERY', { scopeType: 'VIDEO', scopeId: latestVideo.id, name: groupName, versions: groupVideos.map(video => ({ id: video.id, version: video.version, versionLabel: video.versionLabel })) }) }} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent"><CheckCircle2 className="h-4 w-4" />交付分享</button>
-                </SharedHover>
-              </div>
-              )}
-            </div>
-            <button type="button" role="menuitem" data-hover-item="" disabled={previewingGroup === groupName} aria-busy={previewingGroup === groupName} onClick={(e) => { setActionMenuGroup(null); setVersionSourceMenuGroup(null); setReviewStatusMenuGroup(null); handlePreview(groupName, e) }} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent disabled:cursor-wait disabled:opacity-70">
-              {previewingGroup === groupName ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{t('previewVideo')}
-            </button>
-            <button type="button" role="menuitem" data-hover-item="" onClick={(e) => handleOpenReview(groupName, e)} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent">
-              <ExternalLink className="h-4 w-4" />{t('openReviewPage')}
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              data-hover-item=""
-              onClick={(e) => {
-                e.stopPropagation()
-                setActionMenuGroup(null)
-                setVersionSourceMenuGroup(null)
-                setReviewStatusMenuGroup(null)
-                onShowVideoInfo?.({
-                  name: groupName,
-                  videos: toSorted(groupVideos, (a, b) => b.version - a.version),
-                })
-              }}
-              className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent"
-            >
-              <Layers3 className="h-4 w-4" />{t('versionInfo')}
-            </button>
-            <div
-              className="relative"
-              onMouseEnter={() => {
-                cancelActionSubmenuClose()
-                setShareTypeMenuGroup(null)
-                setVersionSourceMenuGroup(null)
-                setReviewStatusMenuGroup(groupName)
-              }}
-              onMouseLeave={scheduleActionSubmenuClose}
-            >
-              <button
-                type="button"
-                role="menuitem"
-                data-hover-item=""
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setVersionSourceMenuGroup(null)
-                  setReviewStatusMenuGroup(groupName)
-                  focusSubmenuFirstItem('status', true)
-                }}
-                className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent"
-                aria-haspopup="menu"
-                aria-expanded={reviewStatusMenuGroup === groupName}
-                data-submenu-trigger="status"
-              >
-                <ListChecks className="h-4 w-4" />
-                <span className="flex-1">{t('setReviewStatus')}</span>
-                <ChevronRight className="h-4 w-4 text-muted-foreground" />
-              </button>
-              {retainedStatusGroup.value === groupName && (
-                <div
-                  ref={statusSubmenuRef}
-                  data-submenu-panel="status"
-                  data-submenu-state={reviewStatusMenuGroup === groupName ? 'open' : 'closed'}
-                  data-submenu-side={submenuSide === 'left' ? 'left' : undefined}
-                  aria-hidden={reviewStatusMenuGroup !== groupName || undefined}
-                  inert={reviewStatusMenuGroup !== groupName || undefined}
-                  onMouseEnter={cancelActionSubmenuClose}
-                  onMouseLeave={scheduleActionSubmenuClose}
-                  className={cn(motion.submenu, 'absolute top-0 z-[100] w-44 overflow-hidden rounded-[8px] border border-border bg-popover p-1 text-popover-foreground shadow-md', submenuSide === 'left' ? 'right-full mr-[8.25px]' : 'left-full ml-[8.25px]')}
-                  role="menu"
-                >
-                  <SharedHover radius={4} graceMs={80}>
-                    {VIDEO_REVIEW_STATUS_OPTIONS.map(option => {
-                      const isCurrent = getEffectiveVideoReviewStatus(displayLatestVideo) === option.value
-                      return (
-                        <button
-                          key={option.value}
-                          type="button"
-                          role="menuitem"
-                          data-hover-item=""
-                          disabled={reviewStatusUpdatingVideoId === latestVideo.id || isCurrent}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            void handleVideoReviewStatus(latestVideo, option.value)
-                          }}
-                          className="flex w-full items-center gap-2.5 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent disabled:cursor-wait disabled:opacity-60"
-                        >
-                          <span className="h-2 w-2 flex-shrink-0 rounded-full" style={{ backgroundColor: option.dotColor }} />
-                          <span className="flex-1">{t(option.labelKey)}</span>
-                          {isCurrent && <Check className="h-4 w-4 text-primary" aria-hidden="true" />}
-                        </button>
-                      )
-                    })}
-                    <div className="my-1 border-t border-border" />
-                    <button
-                      type="button"
-                      role="menuitem"
-                      data-hover-item=""
-                      disabled={reviewStatusUpdatingVideoId === latestVideo.id || getEffectiveVideoReviewStatus(displayLatestVideo) === null}
-                      onClick={async (e) => {
-                        e.stopPropagation()
-                        if (!(await appConfirm(t('removeReviewStatusConfirm')))) return
-                        void handleVideoReviewStatus(latestVideo, null)
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      <CircleOff className="h-4 w-4 text-muted-foreground" />
-                      {t('removeReviewStatus')}
-                    </button>
-                  </SharedHover>
-                </div>
-              )}
-            </div>
-            <div className="my-1 border-t border-border" />
-            {projectStatus !== 'APPROVED' && (
-              <div
-                className="relative"
-                onMouseEnter={() => {
-                  cancelActionSubmenuClose()
-                  setShareTypeMenuGroup(null)
-                  setReviewStatusMenuGroup(null)
-                  setVersionSourceMenuGroup(groupName)
-                }}
-                onMouseLeave={scheduleActionSubmenuClose}
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-hover-item=""
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setReviewStatusMenuGroup(null)
-                    setVersionSourceMenuGroup(groupName)
-                    focusSubmenuFirstItem('version', true)
-                  }}
-                  className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent"
-                  aria-haspopup="menu"
-                  aria-expanded={versionSourceMenuGroup === groupName}
-                  data-submenu-trigger="version"
-                >
-                  <Upload className="h-4 w-4" />
-                  <span className="flex-1">{t('uploadNewVersion')}</span>
-                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                </button>
-                {retainedVersionGroup.value === groupName && (
-                  <div
-                    ref={versionSubmenuRef}
-                    data-submenu-panel="version"
-                    data-submenu-state={versionSourceMenuGroup === groupName ? 'open' : 'closed'}
-                    data-submenu-side={submenuSide === 'left' ? 'left' : undefined}
-                    aria-hidden={versionSourceMenuGroup !== groupName || undefined}
-                    inert={versionSourceMenuGroup !== groupName || undefined}
-                    onMouseEnter={cancelActionSubmenuClose}
-                    onMouseLeave={scheduleActionSubmenuClose}
-                    className={cn(motion.submenu, 'absolute top-0 z-[100] w-40 overflow-hidden rounded-[8px] border border-border bg-popover p-1 text-popover-foreground shadow-md', submenuSide === 'left' ? 'right-full mr-[8.25px]' : 'left-full ml-[8.25px]')}
-                    role="menu"
-                  >
-                    <SharedHover radius={4} graceMs={80}>
-                      <button type="button" data-hover-item="" onClick={(e) => openLocalVersionPicker(groupName, e)} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent">
-                        <Upload className="h-4 w-4" />{t('localUpload')}
-                      </button>
-                    </SharedHover>
-                  </div>
-                )}
-              </div>
-            )}
-            {projectStatus !== 'APPROVED' && collectionTarget && (
-              <button type="button" role="menuitem" data-hover-item="" onClick={event => openCollectionVersionPicker(collectionTarget, event)} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent">
-                <FolderInput className="h-4 w-4" />{tp('collectionVersion.fromCollection')}
-              </button>
-            )}
-            <button
-              type="button"
-              data-hover-item=""
-              disabled={groupVideos.filter(v => v.status === 'READY').length < 2}
-              onClick={(e) => { setActionMenuGroup(null); setVersionSourceMenuGroup(null); setReviewStatusMenuGroup(null); handleCompare(groupName, e) }}
-              className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <GitCompareArrows className="h-4 w-4" />{t('compareVersions')}
-            </button>
-            {projectStatus !== 'APPROVED' && (
-              <>
-                <button type="button" data-hover-item="" onClick={(e) => { setActionMenuGroup(null); setVersionSourceMenuGroup(null); setReviewStatusMenuGroup(null); handleStartEditGroupName(groupName, e) }} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm transition-colors hover:bg-transparent focus-visible:bg-accent">
-                  <Pencil className="h-4 w-4" />{t('editVideoName')}
-                </button>
-                {canDelete && (
-                  <>
-                    <div className="my-1 border-t border-border" />
-                    <button type="button" onClick={(e) => { setActionMenuGroup(null); setVersionSourceMenuGroup(null); setReviewStatusMenuGroup(null); handleDeleteGroup(groupName, e) }} className="flex w-full items-center gap-3 rounded-sm px-3 py-2 text-left text-sm text-destructive transition-colors hover:bg-destructive/10">
-                      <Trash2 className="h-4 w-4" />{t('deleteVideo')}
-                    </button>
-                  </>
-                )}
-              </>
-            )}
-          </SharedHover>
-        )
+        const menuForCard = actionMenu?.groupName === groupName ? actionMenu : null
+        const renderActionMenuItems = (side: 'left' | 'right') => {
+          const share = (preset: SharePreset) => {
+            closeActionMenus()
+            onCreateShare?.(preset, {
+              scopeType: 'VIDEO', scopeId: latestVideo.id, name: groupName,
+              versions: groupVideos.map(video => ({ id: video.id, version: video.version, versionLabel: video.versionLabel })),
+            })
+          }
+          return <>
+            <WorkspaceMenuSelection selected={isSelected} onClick={() => {
+              closeActionMenus()
+              menuForCard?.opener?.focus({ preventScroll: true })
+              toggleGroupSelection(groupName)
+            }} />
+            <WorkspaceMenuDivider />
+            <WorkspaceMenuBranch id="share" label={photoLabels('share')} icon={<Share2 />} side={side} branches={actionBranches}>
+              <WorkspaceMenuItem icon={<MessageSquare />} onClick={() => share('REVIEW')}>{photoLabels('shareReview')}</WorkspaceMenuItem>
+              <WorkspaceMenuItem icon={<CheckCircle2 />} onClick={() => share('DELIVERY')}>{photoLabels('shareDelivery')}</WorkspaceMenuItem>
+            </WorkspaceMenuBranch>
+            <WorkspaceMenuItem icon={previewingGroup === groupName ? <Loader2 className="animate-spin" /> : <Play />}
+              disabled={previewingGroup === groupName} aria-busy={previewingGroup === groupName}
+              onClick={event => { closeActionMenus(); void handlePreview(groupName, event, menuForCard?.opener ?? null) }}>{t('previewVideo')}</WorkspaceMenuItem>
+            <WorkspaceMenuItem icon={<ExternalLink />} onClick={event => handleOpenReview(groupName, event)}>{t('openReviewPage')}</WorkspaceMenuItem>
+            <WorkspaceMenuItem icon={<Layers3 />} onClick={() => {
+              closeActionMenus()
+              onShowVideoInfo?.({ name: groupName, videos: toSorted(groupVideos, (a, b) => b.version - a.version) })
+            }}>{t('versionInfo')}</WorkspaceMenuItem>
+            <WorkspaceMenuBranch id="status" label={t('setReviewStatus')} icon={<ListChecks />} side={side} branches={actionBranches} wide>
+              {VIDEO_REVIEW_STATUS_OPTIONS.map(option => {
+                const isCurrent = getEffectiveVideoReviewStatus(displayLatestVideo) === option.value
+                return <WorkspaceMenuItem key={option.value} disabled={reviewStatusUpdatingVideoId === latestVideo.id || isCurrent}
+                  icon={<span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: option.dotColor }} />}
+                  onClick={() => void handleVideoReviewStatus(latestVideo, option.value)}>
+                  <span className="flex-1">{t(option.labelKey)}</span>
+                  {isCurrent && <Check className="text-primary" aria-hidden="true" />}
+                </WorkspaceMenuItem>
+              })}
+              <WorkspaceMenuDivider />
+              <WorkspaceMenuItem icon={<CircleOff className="text-muted-foreground" />}
+                disabled={reviewStatusUpdatingVideoId === latestVideo.id || getEffectiveVideoReviewStatus(displayLatestVideo) === null}
+                onClick={async () => {
+                  closeActionMenus()
+                  if (await appConfirm(t('removeReviewStatusConfirm'))) void handleVideoReviewStatus(latestVideo, null)
+                }}>{t('removeReviewStatus')}</WorkspaceMenuItem>
+            </WorkspaceMenuBranch>
+            <WorkspaceMenuDivider />
+            {projectStatus !== 'APPROVED' && canUpload &&
+              <WorkspaceMenuBranch id="version" label={t('uploadNewVersion')} icon={<Upload />} side={side} branches={actionBranches}>
+                <WorkspaceMenuItem icon={<Upload />} onClick={event => openLocalVersionPicker(groupName, event)}>{t('localUpload')}</WorkspaceMenuItem>
+              </WorkspaceMenuBranch>}
+            {projectStatus !== 'APPROVED' && collectionTarget &&
+              <WorkspaceMenuItem icon={<FolderInput />} onClick={event => openCollectionVersionPicker(collectionTarget, event)}>{tp('collectionVersion.fromCollection')}</WorkspaceMenuItem>}
+            <WorkspaceMenuItem icon={<GitCompareArrows />} disabled={groupVideos.filter(video => video.status === 'READY').length < 2}
+              onClick={event => { closeActionMenus(); void handleCompare(groupName, event) }}>{t('compareVersions')}</WorkspaceMenuItem>
+            {projectStatus !== 'APPROVED' && <>
+              <WorkspaceMenuItem icon={<Pencil />} onClick={event => { closeActionMenus(); handleStartEditGroupName(groupName, event) }}>{t('editVideoName')}</WorkspaceMenuItem>
+              {canDelete && <>
+                <WorkspaceMenuDivider />
+                <WorkspaceMenuItem danger icon={<Trash2 />} onClick={event => { closeActionMenus(); void handleDeleteGroup(groupName, event) }}>{t('deleteVideo')}</WorkspaceMenuItem>
+              </>}
+            </>}
+          </>
+        }
 
         return (
-          <Card
+          <WorkspaceMediaCard
             key={groupName}
-            data-video-card
-            data-card-context
+            kind="video"
+            grid={isGridCard}
+            selected={isSelected}
             onContextMenu={(event) => {
               if (isEditableContextTarget(event.target)) return
               event.preventDefault()
@@ -1786,131 +1463,52 @@ export default function AdminVideoManager({
             onDragLeave={() => setDropTargetGroup(null)}
             onDrop={(event) => void handleVersionDrop(event, groupName)}
             className={cn(
-              'group relative',
-              isGridCard && videoGridStyles.card,
-              isGridCard && isSelected && videoGridStyles.cardSelected,
               viewMode === 'grid' && isExpanded && 'col-span-full',
-              !isGridCard && isSelected && 'border-primary ring-1 ring-primary shadow-elevation-lg',
               dropTargetGroup === groupName && 'border-primary ring-2 ring-primary/50'
             )}
           >
-            <CardHeader
-              className={cn(
-                'relative cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset',
-                isGridCard
-                  ? videoGridStyles.header
-                  : 'flex flex-row items-center justify-between space-y-0 py-3 px-3 sm:px-6 hover:bg-accent/50 active:bg-accent transition-colors'
-              )}
-              data-selected={isSelected || undefined}
-              role="button"
-              tabIndex={0}
+            <WorkspaceMediaCardHeader grid={isGridCard} selected={isSelected}
               aria-label={groupName}
               onClick={(event) => handleCardClick(groupName, event)}
               onDoubleClick={(event) => handleCardDoubleClick(groupName, event)}
               onKeyDown={(event) => handleCardKeyDown(groupName, event)}
             >
-              <button
-                type="button"
-                className={cn(
-                  'absolute z-20 flex items-center justify-center text-white transition-[opacity,background-color,border-color,color,transform] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2',
-                  isGridCard
-                    ? videoGridStyles.checkbox
-                    : 'left-3 top-3 h-5 w-5 rounded-[4px] border border-white/80 bg-black/25 shadow-sm',
-                  !isGridCard && isSelected
-                    ? 'scale-100 border-primary bg-primary text-primary-foreground opacity-100'
-                    : !isGridCard && selectionMode
-                      ? 'scale-100 border-muted-foreground/55 text-transparent opacity-100'
-                      : !isGridCard
-                        ? 'scale-100 border-white/80 bg-black/25 text-transparent opacity-100'
-                        : null,
-                  isGridCard && isSelected && videoGridStyles.checkboxSelected
-                )}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  toggleGroupSelection(groupName)
-                }}
-                aria-label={isSelected ? t('deselectVideo') : t('selectVideo')}
-                aria-pressed={isSelected}
-              >
-                <Check className={cn(isGridCard ? 'h-3 w-3' : 'h-3.5 w-3.5')} strokeWidth={3} />
-              </button>
-              <div className={cn('relative flex flex-1 min-w-0', isGridCard ? 'flex-col items-stretch' : 'items-center gap-3')}>
-                {thumbnails[groupName] ? (
-                  <div
-                    className={cn(
-                      'relative flex-shrink-0 cursor-pointer',
-                      isGridCard
-                        ? videoGridStyles.thumb
-                        : 'overflow-hidden rounded-md border border-border bg-black'
-                    )}
-                    style={isGridCard ? { aspectRatio: String(gridThumbAspect) } : undefined}
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      draggable={displayLatestVideo.status === 'READY'}
-                      onDragStart={(event) => handleVersionDragStart(event, displayLatestVideo)}
-                      src={thumbnails[groupName]}
-                      alt={groupName}
-                      loading="lazy"
-                      className={cn(
-                        isGridCard
-                          ? cn('absolute inset-0 h-full w-full object-center', thumbFit === 'fill' ? 'object-cover' : 'object-contain')
-                          : thumbFit === 'fill' ? 'w-20 h-12 rounded-md object-cover' : 'w-20 h-12 rounded-md object-contain'
-                      )}
-                    />
-                    {isGridCard && feedbackCount > 0 ? (
-                      <span className={videoGridStyles.commentCount}>
-                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" focusable="false" aria-hidden="true">
-                          <path d="M8 2.667a5.333 5.333 0 0 0-4.659 7.925l-.663 2.375a.288.288 0 0 0 .355.355l2.376-.663A5.333 5.333 0 1 0 8 2.666Z" stroke="currentColor" strokeMiterlimit="10" strokeLinejoin="round" />
-                          <circle cx="5.833" cy="8" r=".667" fill="currentColor" />
-                          <circle cx="8" cy="8" r=".667" fill="currentColor" />
-                          <circle cx="10.167" cy="8" r=".667" fill="currentColor" />
-                        </svg>
-                        {feedbackCount}
-                      </span>
-                    ) : null}
-                    {isGridCard && displayLatestVideo.duration ? (
-                      <span className={videoGridStyles.duration}>
-                        {formatVideoTimecode(displayLatestVideo.duration)}
-                      </span>
-                    ) : null}
-                  </div>
-                ) : (
-                  <div draggable={displayLatestVideo.status === 'READY'} onDragStart={(event) => handleVersionDragStart(event, displayLatestVideo)} className={cn('relative flex flex-shrink-0 items-center justify-center', isGridCard ? videoGridStyles.thumb : 'w-20 h-12 rounded-md border border-border bg-black')} style={isGridCard ? { aspectRatio: String(gridThumbAspect) } : undefined}>
-                    <Video className={cn('text-muted-foreground', isGridCard ? 'h-6 w-6' : 'h-5 w-5')} />
-                    {isGridCard && feedbackCount > 0 ? (
-                      <span className={videoGridStyles.commentCount}>
-                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" focusable="false" aria-hidden="true">
-                          <path d="M8 2.667a5.333 5.333 0 0 0-4.659 7.925l-.663 2.375a.288.288 0 0 0 .355.355l2.376-.663A5.333 5.333 0 1 0 8 2.666Z" stroke="currentColor" strokeMiterlimit="10" strokeLinejoin="round" />
-                          <circle cx="5.833" cy="8" r=".667" fill="currentColor" />
-                          <circle cx="8" cy="8" r=".667" fill="currentColor" />
-                          <circle cx="10.167" cy="8" r=".667" fill="currentColor" />
-                        </svg>
-                        {feedbackCount}
-                      </span>
-                    ) : null}
-                    {isGridCard && displayLatestVideo.duration ? (
-                      <span className={videoGridStyles.duration}>
-                        {formatVideoTimecode(displayLatestVideo.duration)}
-                      </span>
-                    ) : null}
-                  </div>
-                )}
+              <WorkspaceMediaSelection grid={isGridCard} selected={isSelected} selectionMode={selectionMode}
+                label={isSelected ? t('deselectVideo') : t('selectVideo')} onToggle={() => toggleGroupSelection(groupName)} />
+              <WorkspaceMediaCardBody grid={isGridCard}>
+                <WorkspaceMediaThumbnail grid={isGridCard} aspect={gridThumbAspect} name={groupName} source={thumbnails[groupName]}
+                  cover={thumbFit === 'fill'} commentCount={feedbackCount} badge={displayLatestVideo.duration ? formatVideoTimecode(displayLatestVideo.duration) : undefined}
+                  fallback={<Video className={cn('text-muted-foreground', isGridCard ? 'h-6 w-6' : 'h-5 w-5')} />}
+                  draggable={displayLatestVideo.status === 'READY'} onDragStart={event => handleVersionDragStart(event, displayLatestVideo)} />
                 {(!isGridCard || showCardInfo) && (
-                <div className={cn('min-w-0', isGridCard ? videoGridStyles.details : 'flex-1')} data-lines={isGridCard ? titleLines : undefined}>
-                  <div className={cn(isGridCard ? videoGridStyles.nameRow : 'flex items-center gap-2 flex-wrap')}>
+                <WorkspaceMediaDetails grid={isGridCard} lines={titleLines}
+                  meta={showCardInfo && editingGroupName !== groupName && (isGridCard ? (
+                    <WorkspaceMediaMeta title={uploadMetaText}>{uploadMetaText}</WorkspaceMediaMeta>
+                  ) : (
+                      <WorkspaceMediaListMeta>
+                        {uploaderName && <span className="min-w-0 truncate">{uploaderName}</span>}
+                        {uploaderName && <span className="shrink-0" aria-hidden="true">·</span>}
+                        <span className="min-w-0 truncate tabular-nums" title={uploadTimeLabel}>{t('uploadedAt', { date: uploadTimeLabel })}</span>
+                        <WorkspaceMediaVersion>{latestVideo.versionLabel || `v${latestVideo.version}`}</WorkspaceMediaVersion>
+                        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums" title={t('feedbackCount', { count: feedbackCount })}>
+                          <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{feedbackCount}</span>
+                        </span>
+                      </WorkspaceMediaListMeta>
+                  ))}>
                     {editingGroupName === groupName ? (
-                      <CardTitle className={titleClass}>{groupName}</CardTitle>
+                      <WorkspaceMediaTitle grid={isGridCard} lines={titleLines}>{groupName}</WorkspaceMediaTitle>
                     ) : (
                       <>
-                        <CardTitle
-                          className={titleClass}
+                        <WorkspaceMediaTitle
+                          grid={isGridCard}
+                          lines={titleLines}
                           title={tu('doubleClickRename')}
                           onClick={(event) => event.stopPropagation()}
                           onDoubleClick={(event) => { event.stopPropagation(); handleStartEditGroupName(groupName, event) }}
                         >
                           {groupName}
-                        </CardTitle>
+                        </WorkspaceMediaTitle>
                         {!isGridCard && <VideoReviewStatusBadge video={displayLatestVideo} />}
                         {isExpanded && projectStatus !== 'APPROVED' && (
                           <>
@@ -1969,28 +1567,7 @@ export default function AdminVideoManager({
                         )}
                       </>
                     )}
-                  </div>
-                  {showCardInfo && editingGroupName !== groupName && (
-                    isGridCard ? (
-                      <div className={videoGridStyles.metaRow}>
-                        <FrameioMetaTooltip title={uploadMetaText} className={videoGridStyles.meta}>
-                          {uploadMetaText}
-                        </FrameioMetaTooltip>
-                      </div>
-                    ) : (
-                      <p className={cn('mt-1 flex w-full min-w-0 items-center gap-2 text-muted-foreground', 'gap-4 text-sm')}>
-                        {uploaderName && <span className="min-w-0 truncate">{uploaderName}</span>}
-                        {uploaderName && <span className="shrink-0" aria-hidden="true">·</span>}
-                        <span className="min-w-0 truncate tabular-nums" title={uploadTimeLabel}>{t('uploadedAt', { date: uploadTimeLabel })}</span>
-                        <span className="shrink-0 whitespace-nowrap font-medium">{latestVideo.versionLabel || `v${latestVideo.version}`}</span>
-                        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums" title={t('feedbackCount', { count: feedbackCount })}>
-                          <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>{feedbackCount}</span>
-                        </span>
-                      </p>
-                    )
-                  )}
-                </div>
+                </WorkspaceMediaDetails>
                 )}
                 {editingGroupName !== groupName && (!isGridCard || showCardInfo) && (
                   isExpanded ? (
@@ -2007,156 +1584,26 @@ export default function AdminVideoManager({
                       <ChevronUp className="h-5 w-5" />
                     </button>
                   ) : (
-                    <div
-                      className={cn(
-                        'relative flex-shrink-0',
-                        actionMenuGroup === groupName ? 'z-[70]' : 'z-10',
-                        isGridCard && videoGridStyles.action
-                      )}
-                    >
-                      <button
-                        type="button"
-                        className={cn(
-                          'flex items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground',
-                          isGridCard ? 'h-6 w-6' : 'h-7 w-7'
-                        )}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          actionMenuTriggerRef.current = e.currentTarget
-                          actionMenuReturnRef.current = e.currentTarget
-                          setShareTypeMenuGroup(null)
-                          setVersionSourceMenuGroup(null)
-                          setReviewStatusMenuGroup(null)
-                          if (actionMenuGroup === groupName && actionMenuPoint === null) {
-                            closeActionMenus()
-                            return
-                          }
-                          if (actionMenuCloseTimer.current) {
-                            window.clearTimeout(actionMenuCloseTimer.current)
-                            actionMenuCloseTimer.current = null
-                          }
-                          setActionMenuPoint(null)
-                          setActionMenuRenderedGroup(groupName)
-                          setActionMenuGroup(groupName)
-                        }}
-                        aria-label={t('videoActions')}
-                        title={t('videoActions')}
-                        aria-haspopup="menu"
-                        aria-expanded={actionMenuGroup === groupName}
-                      >
-                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" focusable="false" aria-hidden="true">
-                          <path fillRule="evenodd" clipRule="evenodd" d="M13 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM9.5 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm-5 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z" fill="currentColor" />
-                        </svg>
-                      </button>
-                      {actionMenuRenderedGroup === groupName && actionMenuPoint === null && (
-                        <DialogPrimitive.Root
-                          open={actionMenuGroup === groupName}
-                          modal={false}
-                          onOpenChange={(open) => {
-                            if (open) return
-                            const restoreFocus = !outsideMenuRef.current
-                            outsideMenuRef.current = false
-                            closeActionMenus(restoreFocus)
-                          }}
-                        >
-                          <DialogPrimitive.Portal>
-                            {/* Keep overflow visible so the side submenus are not
-                                clipped by the scroll container. The hook
-                                positions this against the trigger's measured
-                                rect and flips it above/below near an edge. */}
-                            <DialogPrimitive.Content
-                              ref={attachActionMenuContent}
-                              role="menu"
-                              aria-label={t('videoActions')}
-                              aria-describedby={undefined}
-                              onKeyDown={handleActionMenuKeyDown}
-                              onOpenAutoFocus={(event) => event.preventDefault()}
-                              onCloseAutoFocus={(event) => event.preventDefault()}
-                              onEscapeKeyDown={(event) => event.preventDefault()}
-                              onInteractOutside={(event) => {
-                                if (actionMenuTriggerRef.current?.contains(event.target as Node)) {
-                                  event.preventDefault()
-                                  return
-                                }
-                                outsideMenuRef.current = true
-                              }}
-                              className={cn('fixed z-[90] w-52 rounded-[8px] border border-border bg-popover p-1 text-popover-foreground outline-none', motion.surface, motion.anchoredMenu)}
-                              style={{
-                                left: actionMenuPosition.left,
-                                top: actionMenuPosition.top,
-                                visibility: actionMenuPosition.ready ? undefined : 'hidden',
-                                maxHeight: actionMenuPosition.ready ? actionMenuPosition.maxHeight : undefined,
-                                overflowY: actionMenuPosition.ready && actionMenuPosition.height >= actionMenuPosition.maxHeight && !shareTypeMenuGroup && !reviewStatusMenuGroup && !versionSourceMenuGroup ? 'auto' : undefined,
-                                ['--surface-y' as string]: actionMenuPosition.side === 'bottom' ? '-8px' : '8px',
-                              }}
-                              onClick={(event) => event.stopPropagation()}
-                            >
-                              <DialogPrimitive.Title className="sr-only">{t('videoActions')}</DialogPrimitive.Title>
-                              {renderActionMenuItems(activeSubmenuSide)}
-                            </DialogPrimitive.Content>
-                          </DialogPrimitive.Portal>
-                        </DialogPrimitive.Root>
-                      )}
-                      {actionMenuRenderedGroup === groupName && actionMenuPoint && (
-                        <OverlayMenu
-                          open={actionMenuGroup === groupName}
-                          onOpenChange={(open) => { if (!open) closeActionMenus(false) }}
-                          label={t('videoActions')}
-                          anchorPoint={actionMenuPoint}
-                          placement={{ side: 'bottom', align: 'start', gap: 6, pointer: true }}
-                          returnFocusRef={actionMenuReturnRef}
-                          menuRef={actionMenuRef}
-                          onKeyDown={handleActionMenuKeyDown}
-                          onEscape={() => {
-                            if (shareTypeMenuGroup || reviewStatusMenuGroup || versionSourceMenuGroup) {
-                              setShareTypeMenuGroup(null)
-                              setReviewStatusMenuGroup(null)
-                              setVersionSourceMenuGroup(null)
-                              return true
-                            }
-                            return false
-                          }}
-                          className="w-52 rounded-[8px] shadow-none"
-                        >
-                          {renderActionMenuItems(activeSubmenuSide)}
-                        </OverlayMenu>
-                      )}
-                    </div>
+                    <WorkspaceMediaMore grid={isGridCard} open={Boolean(menuForCard?.open)} label={t('videoActions')}
+                      onClick={event => {
+                        closeActionBranches()
+                        if (menuForCard?.open && !menuForCard.point) closeActionMenus()
+                        else setActionMenu({ groupName, opener: event.currentTarget, open: true })
+                      }} />
                   )
                 )}
-              </div>
-            </CardHeader>
+                {menuForCard && <WorkspaceMediaMenu open={menuForCard.open} onClose={closeActionMenus}
+                  anchor={menuForCard.point ? null : menuForCard.opener} point={menuForCard.point}
+                  focusTarget={menuForCard.opener} label={groupName} branches={actionBranches}>
+                  {renderActionMenuItems}
+                </WorkspaceMediaMenu>}
+              </WorkspaceMediaCardBody>
+            </WorkspaceMediaCardHeader>
 
-            {isGridCard && !isExpanded && showStatusField && (
-              <div className={videoGridStyles.statusField} onClick={(event) => event.stopPropagation()}>
-                <div className={videoGridStyles.statusBox}>
-                  <svg className={videoGridStyles.statusIcon} width="16" height="16" viewBox="0 0 16 16" fill="none" focusable="false" aria-hidden="true">
-                    <path d="M10.807 7.251A.75.75 0 0 0 10.249 6H5.751a.75.75 0 0 0-.557 1.252l2.252 2.5a.75.75 0 0 0 1.115 0l2.246-2.5Z" fill="currentColor" />
-                    <path fillRule="evenodd" clipRule="evenodd" d="M2 3.75C2 2.784 2.784 2 3.75 2h8.5c.966 0 1.75.784 1.75 1.75v8.5A1.75 1.75 0 0 1 12.25 14h-8.5A1.75 1.75 0 0 1 2 12.25v-8.5Zm1.75-.25a.25.25 0 0 0-.25.25v8.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-8.5a.25.25 0 0 0-.25-.25h-8.5Z" fill="currentColor" />
-                  </svg>
-                  <div className={videoGridStyles.statusLabel}>{tc('status')}</div>
-                  <div className={videoGridStyles.statusContent}>
-                    {(() => {
-                      const currentStatus = getEffectiveVideoReviewStatus(displayLatestVideo)
-                      const option = VIDEO_REVIEW_STATUS_OPTIONS.find((item) => item.value === currentStatus)
-                      return option ? (
-                        <span className="flex min-w-0 items-center gap-1 text-[13px] font-[420] leading-5 text-foreground">
-                          <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: option.dotColor }} aria-hidden="true" />
-                          <span className="truncate">{t(option.labelKey)}</span>
-                        </span>
-                      ) : null
-                    })()}
-                    <VideoReviewStatusControl
-                      value={getEffectiveVideoReviewStatus(displayLatestVideo)}
-                      loading={reviewStatusUpdatingVideoId === latestVideo.id}
-                      hideEmptyLabel
-                      overlay
-                      onValueChange={(status) => void handleVideoReviewStatus(latestVideo, status)}
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
+            {isGridCard && !isExpanded && showStatusField && <WorkspaceMediaStatus
+              status={getEffectiveVideoReviewStatus(displayLatestVideo)}
+              loading={reviewStatusUpdatingVideoId === latestVideo.id}
+              onChange={status => void handleVideoReviewStatus(latestVideo, status)} />}
 
             {isExpanded && (
               <CardContent className="border-t border-border pt-0 px-3 sm:px-6 space-y-4">
@@ -2184,7 +1631,7 @@ export default function AdminVideoManager({
                 </div>
               </CardContent>
             )}
-          </Card>
+          </WorkspaceMediaCard>
         )
       })}
       </div>

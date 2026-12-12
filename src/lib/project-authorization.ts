@@ -5,6 +5,7 @@ import { prisma } from './db'
 import { requireApiUser, type AuthUser } from './auth'
 import { canProject, resolveProjectRole, type ProjectAction } from './project-policy'
 import { projectFolderAccessDenied } from './project-access'
+import { LIVE_PROJECT } from './project-recycle-policy'
 
 export type ProjectAccessContext = {
   id: string
@@ -20,7 +21,7 @@ export type ProjectAccess = {
 
 export async function getProjectAccessContext(userId: string, projectId: string) {
   const project = await prisma.project.findUnique({
-    where: { id: projectId },
+    where: { id: projectId, ...LIVE_PROJECT },
     select: {
       id: true,
       teamId: true,

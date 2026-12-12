@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { createPhotoComment, listPhotoComments } from '@/lib/photo-comments-api'
+import { safeParseBody } from '@/lib/validation'
 import { prisma, LIVE_COMMENT } from '@/lib/db'
 import { getPrimaryRecipient } from '@/lib/recipients'
 import { rateLimit } from '@/lib/rate-limit'
@@ -46,6 +48,8 @@ export async function GET(
     }, `share-comments:${token}`)
 
     if (rateLimitResult) return rateLimitResult
+    const photoId = request.nextUrl.searchParams.get('photoId')
+    if (photoId) return listPhotoComments(request, photoId, undefined, token)
 
     // Fetch project by token (not by ID - more secure)
     const resolved = await resolveShareMetadata(token)
@@ -114,6 +118,7 @@ export async function GET(
         projectId: project.id,
         parentId: null,
         ...LIVE_COMMENT,
+        photoId: null,
         ...(scopedIds ? { videoId: { in: Array.from(scopedIds) } } : {}),
       },
       include: {
@@ -173,4 +178,14 @@ export async function GET(
     const messages = await loadLocaleMessages(locale).catch(() => null)
     return NextResponse.json({ error: messages?.share?.unableToProcessRequest || 'Unable to process request' }, { status: 500 })
   }
+}
+
+
+export async function POST(request: NextRequest, { params }: { params: Promise<{ token: string }> }) {
+  const limited = await rateLimit(request, { windowMs: 60_000, maxRequests: 30, message: 'Too many comments' }, 'photo-comments')
+  if (limited) return limited
+  const parsed = await safeParseBody(request, { maxBytes: 5_000_000 })
+  if (!parsed.success) return parsed.response
+  if (parsed.data?.videoId) return NextResponse.json({ error: 'Select one media host' }, { status: 400 })
+  return createPhotoComment(request, parsed.data, (await params).token)
 }

@@ -1,4 +1,6 @@
 import * as fs from 'fs'
+import { isProtectedStorageDeletion } from './storage-keys'
+import { logMessage } from './logging'
 import * as path from 'path'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
@@ -175,6 +177,7 @@ export async function moveStorageFile(
   sourcePath: string,
   finalPath: string
 ): Promise<void> {
+  if (isProtectedStorageDeletion(sourcePath)) throw new Error('Protected storage objects cannot be moved.')
   if (isS3Mode()) {
     await s3MoveFile(sourcePath, finalPath)
     return
@@ -187,12 +190,12 @@ export async function moveStorageFile(
   await renameAcrossDevices(sourceFull, destFull)
 }
 
-export async function downloadFile(filePath: string): Promise<Readable> {
+export async function downloadFile(filePath: string, range?: { start: number; end: number }): Promise<Readable> {
   if (isS3Mode()) {
-    return s3DownloadFile(filePath)
+    return s3DownloadFile(filePath, range)
   }
   const fullPath = validatePath(filePath)
-  return fs.createReadStream(fullPath)
+  return fs.createReadStream(fullPath, range)
 }
 
 /**
@@ -227,7 +230,14 @@ export async function getStoredFileSize(filePath: string): Promise<number | null
   }
 }
 
+function skipProtectedDeletion(key: string): boolean {
+  if (!isProtectedStorageDeletion(key)) return false
+  logMessage('[STORAGE] Skipped deletion of protected storage')
+  return true
+}
+
 export async function deleteFile(filePath: string): Promise<void> {
+  if (skipProtectedDeletion(filePath)) return
   if (isS3Mode()) {
     await s3DeleteFile(filePath)
     return
@@ -239,6 +249,7 @@ export async function deleteFile(filePath: string): Promise<void> {
 }
 
 export async function deleteDirectory(dirPath: string): Promise<void> {
+  if (skipProtectedDeletion(dirPath)) return
   if (isS3Mode()) {
     await s3DeleteDirectory(dirPath)
     return
@@ -291,6 +302,7 @@ export async function listStoredKeys(prefix: string): Promise<string[]> {
  * media bucket is the undo path.
  */
 export async function purgeFile(filePath: string): Promise<void> {
+  if (skipProtectedDeletion(filePath)) return
   if (isS3Mode()) {
     await s3PurgeObject(filePath)
     return
@@ -299,6 +311,7 @@ export async function purgeFile(filePath: string): Promise<void> {
 }
 
 export async function purgeDirectory(dirPath: string): Promise<void> {
+  if (skipProtectedDeletion(dirPath)) return
   if (isS3Mode()) {
     await s3PurgeDirectory(dirPath)
     return

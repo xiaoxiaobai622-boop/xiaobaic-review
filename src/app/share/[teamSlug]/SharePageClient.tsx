@@ -28,7 +28,7 @@ import { parseShareCategory, type ShareCategory } from '@/components/share/Share
 import { getReviewCapabilities, type ReviewCapabilities } from '@/lib/review-capabilities'
 import { apiFetch, attemptRefresh } from '@/lib/api-client'
 import { getAccessToken, getRefreshToken } from '@/lib/token-store'
-import SharePhotoSection from '@/components/SharePhotoSection'
+import PhotoShareBrowser from '@/components/photos/PhotoShareBrowser'
 import ShareViewToggle, { loadShareViewMode, type ShareViewMode } from '@/components/ShareViewToggle'
 import ReviewLoginActions from '@/components/ReviewLoginActions'
 import ReviewMoreMenu from '@/components/ReviewMoreMenu'
@@ -246,6 +246,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
   const [thumbnailsLoading, setThumbnailsLoading] = useState(true)
   const [viewMode, setViewMode] = useState<ShareViewMode>('grid')
   const [imageCount, setImageCount] = useState<number | null>(null)
+  const [reviewPhotoId, setReviewPhotoId] = useState<string | null>(null)
   const [reviewDrawerCategory, setReviewDrawerCategory] = useState<ShareCategory | null>(null)
   const [reviewAuthenticated, setReviewAuthenticated] = useState(false)
   // Account-login contact for uploads. Kept apart from authenticatedEmail, which
@@ -637,11 +638,10 @@ export default function SharePageClient({ token }: SharePageClientProps) {
     }
     void (async () => {
       try {
-        const response = await shareFetch(token, `/api/projects/${photoProjectId}/photo-albums`, { cache: 'no-store' })
+        const response = await shareFetch(token, `/api/projects/${photoProjectId}/photos`, { cache: 'no-store' })
         if (!response.ok) throw new Error(String(response.status))
         const data = await response.json().catch(() => null)
-        const albums = Array.isArray(data?.albums) ? data.albums : []
-        const total = albums.reduce((sum: number, album: any) => sum + (Number(album?.photoCount) || 0), 0)
+        const total = Number(data?.groupCount) || 0
         if (!cancelled) setImageCount(total)
       } catch {
         if (!cancelled) setImageCount(null)
@@ -1655,6 +1655,35 @@ export default function SharePageClient({ token }: SharePageClientProps) {
     )
   }
 
+  const photoLink = typeof project.photoScope === 'string' && project.photoScope.startsWith('PHOTO')
+  if ((photoLink || reviewPhotoId) && project.id && shareToken) {
+    return <div className="relative min-h-screen bg-background">
+      <PhotoShareBrowser projectId={project.id} title={project.title} team={project.team} shareToken={shareToken} initialPhotoId={reviewPhotoId} viewMode={viewMode}
+        login={{ onIdentityChange: handleWechatIdentity, openSignal: loginOpenSignal, onOpenChange: handleLoginOpenChange }}
+        onRequireLogin={!reviewAuthenticated ? requireReviewLogin : undefined}
+        galleryHeader={<header className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-popover px-4 py-2">
+          <h1 className="min-w-0 truncate text-sm font-semibold">{project.title}</h1>
+          <SharedHover className="flex items-center gap-2" radius={6}>
+            <LanguageToggle compact /><ThemeToggle compact />
+            <ReviewLoginActions onIdentityChange={handleWechatIdentity} compact openSignal={loginOpenSignal} onOpenChange={handleLoginOpenChange} />
+            <ReviewMoreMenu />
+          </SharedHover>
+        </header>}
+        onBackToOverview={!photoLink ? () => {
+          setReviewPhotoId(null)
+          setViewState('grid')
+          setReviewDrawerCategory(null)
+          const params = new URLSearchParams(searchParams?.toString() || '')
+          params.set('tab', 'images')
+          params.delete('video')
+          params.delete('version')
+          params.delete('comment')
+          params.delete('t')
+          router.replace(`${pathname}?${params}`, { scroll: false })
+        } : undefined} />
+    </div>
+  }
+
   // Filter to READY videos first
   const readyVideos = activeVideos.filter((v: any) => v.status === 'READY')
   const projectHasReadyVideos = Boolean(
@@ -1766,12 +1795,8 @@ export default function SharePageClient({ token }: SharePageClientProps) {
                     <p className="mt-2 text-sm text-muted-foreground">{t('imagesEmptyBody')}</p>
                   </div>
                 ) : project.hasPhotos && project.id && shareToken ? (
-                  <SharePhotoSection
-                    projectId={project.id}
-                    shareToken={shareToken}
-                    allowPhotoDownload={Boolean(project.allowPhotoDownload) && canDownload}
-                    viewMode={viewMode}
-                  />
+                  <PhotoShareBrowser projectId={project.id} title={project.title} team={project.team} shareToken={shareToken} viewMode={viewMode}
+                    onSelectPhoto={setReviewPhotoId} onRequireLogin={!reviewAuthenticated ? requireReviewLogin : undefined} />
                 ) : (
                   <div className="mx-auto flex max-w-xl flex-col items-center px-6 py-16 text-center">
                     <Images className="h-10 w-10 text-muted-foreground" aria-hidden="true" />
@@ -1932,7 +1957,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
               shareToken={shareToken}
               hasPhotos={Boolean(project.hasPhotos)}
               imageCount={imageCount}
-              canDownload={Boolean(project.allowPhotoDownload) && canDownload}
+              onOpenPhoto={setReviewPhotoId}
             />
           ) : undefined
         }

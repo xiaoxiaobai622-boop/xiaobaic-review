@@ -13,7 +13,8 @@ import { safeParseBody } from '@/lib/validation'
 import jwt from 'jsonwebtoken'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import { logError } from '@/lib/logging'
-import { resolveShareMetadata, isShareLinkActive, linkPermissions, shareAuthFingerprint, sharePolicyFingerprint } from '@/lib/share-links'
+import { resolveShareMetadata, isShareLinkActive, linkPermissions, shareAuthFingerprint, sharePolicyFingerprint, isPhotoGuestShare } from '@/lib/share-links'
+import { SHARE_ERROR_CODES } from '@/lib/share-error-codes'
 
 export const runtime = 'nodejs'
 
@@ -162,6 +163,13 @@ export async function POST(
 
     if (!project) {
       return NextResponse.json({ error: shareMessages?.accessDenied || 'Access denied' }, { status: 403 })
+    }
+
+    if (isPhotoGuestShare(resolved.policy, resolved.project)) {
+      return NextResponse.json({
+        error: shareMessages?.guestEntryRequired || 'Guest entry required',
+        code: SHARE_ERROR_CODES.GUEST_RESTRICTED,
+      }, { status: 403 })
     }
 
     if (!project.sharePassword) {

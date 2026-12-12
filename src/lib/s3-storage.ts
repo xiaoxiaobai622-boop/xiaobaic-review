@@ -1,3 +1,4 @@
+import { isProtectedStorageDeletion } from './storage-keys'
 import {
   S3Client,
   PutObjectCommand,
@@ -352,10 +353,10 @@ async function s3UploadFileMultipart(
 }
 
 /** Download an object as a readable stream — used by the worker. */
-export async function s3DownloadFile(key: string): Promise<Readable> {
+export async function s3DownloadFile(key: string, range?: { start: number; end: number }): Promise<Readable> {
   let res
   try {
-    res = await getS3Client().send(new GetObjectCommand({ Bucket: getS3Bucket(), Key: key }))
+    res = await getS3Client().send(new GetObjectCommand({ Bucket: getS3Bucket(), Key: key, Range: range ? `bytes=${range.start}-${range.end}` : undefined }))
   } catch (err) {
     throw formatS3Error('GET', key, err)
   }
@@ -365,6 +366,7 @@ export async function s3DownloadFile(key: string): Promise<Readable> {
 
 /** Move an object within the bucket by copying then deleting the source. */
 export async function s3MoveFile(sourceKey: string, destKey: string): Promise<void> {
+  if (isProtectedStorageDeletion(sourceKey)) throw new Error('Protected storage objects cannot be moved.')
   const client = getS3Client()
   const bucket = getS3Bucket()
   const encodedSource = sourceKey.split('/').map(encodeURIComponent).join('/')
@@ -395,6 +397,7 @@ export async function s3MoveFile(sourceKey: string, destKey: string): Promise<vo
 
 /** Delete a single object. */
 export async function s3DeleteFile(key: string): Promise<void> {
+  if (isProtectedStorageDeletion(key)) return
   invalidateS3FileExistsCache(key)
   try {
     await getS3Client().send(new DeleteObjectCommand({ Bucket: getS3Bucket(), Key: key }))
@@ -454,6 +457,7 @@ export async function s3ListKeys(prefix: string): Promise<string[]> {
 
 /** Delete all objects under a key prefix (paginated). */
 export async function s3DeleteDirectory(prefix: string): Promise<void> {
+  if (isProtectedStorageDeletion(prefix)) return
   const client = getS3Client()
   const bucket = getS3Bucket()
   const normalizedPrefix = prefix.endsWith('/') ? prefix : `${prefix}/`
@@ -483,6 +487,7 @@ export async function s3DeleteDirectory(prefix: string): Promise<void> {
  * leave behind. Anything that claims to delete permanently goes through here.
  */
 export async function s3PurgeObject(key: string): Promise<void> {
+  if (isProtectedStorageDeletion(key)) return
   invalidateS3FileExistsCache(key)
   await purgeObjectVersions((version) => version.Key === key, key)
   markS3FileExistsCache(key, false, S3_FILE_MISSING_CACHE_TTL_MS)
@@ -490,6 +495,7 @@ export async function s3PurgeObject(key: string): Promise<void> {
 
 /** Purge every object (and every version of it) under a key prefix. */
 export async function s3PurgeDirectory(prefix: string): Promise<void> {
+  if (isProtectedStorageDeletion(prefix)) return
   const normalizedPrefix = prefix.endsWith('/') ? prefix : `${prefix}/`
   await purgeObjectVersions(() => true, normalizedPrefix)
 }

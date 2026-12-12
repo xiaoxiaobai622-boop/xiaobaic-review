@@ -13,7 +13,7 @@ interface AnnotationCanvasProps {
   onFinishShape: () => void
 }
 
-function renderShape(shape: Shape, renderWidth: number, renderHeight: number, key: string) {
+export function renderAnnotationShape(shape: Shape, renderWidth: number, renderHeight: number, key: string) {
   const sw = shape.strokeWidth * renderWidth
   const shapeOpacity = shape.opacity ?? 1
 
@@ -70,16 +70,13 @@ function renderShape(shape: Shape, renderWidth: number, renderHeight: number, ke
  * Calculate the rendered video area within an object-contain container.
  * This determines where the actual video pixels are displayed.
  */
-function getVideoRect(
-  video: HTMLVideoElement,
-  container: HTMLDivElement
+export function getContainedMediaRect(
+  videoWidth: number,
+  videoHeight: number,
+  containerWidth: number,
+  containerHeight: number,
 ): { offsetX: number; offsetY: number; width: number; height: number } | null {
-  const videoWidth = video.videoWidth
-  const videoHeight = video.videoHeight
   if (!videoWidth || !videoHeight) return null
-
-  const containerWidth = container.clientWidth
-  const containerHeight = container.clientHeight
   if (!containerWidth || !containerHeight) return null
 
   const containerAspect = containerWidth / containerHeight
@@ -138,7 +135,7 @@ export default function AnnotationCanvas({
         return
       }
 
-      const r = getVideoRect(video, container)
+      const r = getContainedMediaRect(video.videoWidth, video.videoHeight, container.clientWidth, container.clientHeight)
       setRect(r)
     }
 
@@ -236,9 +233,9 @@ export default function AnnotationCanvas({
       >
         <rect width={w} height={h} fill="rgba(0,0,0,0.05)" />
         {shapes.map((shape, i) =>
-          renderShape(shape, w, h, `existing-${shape.id}-${i}`)
+          renderAnnotationShape(shape, w, h, `existing-${shape.id}-${i}`)
         )}
-        {activeShape && renderShape(activeShape, w, h, 'active-drawing')}
+        {activeShape && renderAnnotationShape(activeShape, w, h, 'active-drawing')}
       </svg>
     )
   }
@@ -264,12 +261,12 @@ export default function AnnotationCanvas({
 
       {/* Existing shapes */}
       {shapes.map((shape, i) =>
-        renderShape(shape, renderWidth, renderHeight, `existing-${shape.id}-${i}`)
+        renderAnnotationShape(shape, renderWidth, renderHeight, `existing-${shape.id}-${i}`)
       )}
 
       {/* Currently drawing shape */}
       {activeShape &&
-        renderShape(activeShape, renderWidth, renderHeight, 'active-drawing')}
+        renderAnnotationShape(activeShape, renderWidth, renderHeight, 'active-drawing')}
     </svg>
   )
 }

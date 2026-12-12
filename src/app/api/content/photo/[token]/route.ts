@@ -5,7 +5,7 @@ import { contentDispositionAttachment } from '@/lib/download-names'
 import { canDownloadMedia } from '@/lib/download-permission'
 import { isInvalidFileType, sanitizeContentType } from '@/lib/file-validation'
 import { rateLimit } from '@/lib/rate-limit'
-import { verifyAlbumAccessToken, trackPhotoDownload } from '@/lib/photo-access'
+import { verifyPhotoAccessToken, photoTokenWhere, trackPhotoDownload } from '@/lib/photo-access'
 import { getSecuritySettings } from '@/lib/video-access'
 import { Readable } from 'stream'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
@@ -35,7 +35,7 @@ export async function GET(
     const { token } = await params
     const { searchParams } = new URL(request.url)
     const photoId = searchParams.get('photoId')
-    const variant = searchParams.get('variant') === 'full' ? 'full' : 'thumb'
+    const variant = searchParams.get('variant') ?? 'thumb'
     const isDownload = searchParams.get('download') === 'true'
 
     const securitySettings = await getSecuritySettings()
@@ -51,48 +51,48 @@ export async function GET(
       return NextResponse.json({ error: photoMessages.photoNotFound || 'Photo not found' }, { status: 400 })
     }
 
-    const verifiedToken = await verifyAlbumAccessToken(token)
+    const verifiedToken = await verifyPhotoAccessToken(token, request)
     if (!verifiedToken) {
       return NextResponse.json({ error: photoMessages.accessDenied || 'Access denied' }, { status: 403 })
     }
 
-    const photo = await prisma.photo.findUnique({
-      where: { id: photoId },
-      include: {
-        album: {
-          select: {
-            id: true,
-            projectId: true,
-            project: { select: { allowPhotoDownload: true } },
-          },
+    const where = await photoTokenWhere(verifiedToken)
+    const photo = where ? await prisma.photo.findFirst({
+      where: { AND: [where, { id: photoId }] },
+      include: { project: { select: { allowPhotoDownload: true, hideFeedback: true } } },
+    }) : null
+
+    if (!photo) {
+      return NextResponse.json({ error: 'Access denied' }, { status: 403 })
+    }
+    if (isDownload && (!photo.project.allowPhotoDownload || verifiedToken.isGuest || !canDownloadMedia(verifiedToken))) {
+      return NextResponse.json({ error: photoMessages.downloadsNotAllowed || 'Photo downloads are not allowed' }, { status: 403 })
+    }
+
+    const assetId = searchParams.get('assetId')
+    if (assetId) {
+      if (!isDownload) return NextResponse.json({ error: 'Access denied' }, { status: 403 })
+      const asset = await prisma.photoAsset.findFirst({
+        where: {
+          id: assetId, photoId: photo.id, uploadCompletedAt: { not: null },
+          OR: [
+            { commentId: null, uploadedBySessionId: null },
+            { comment: verifiedToken.isAdmin ? { photoId: photo.id } : {
+              photoId: photo.id, visibility: 'PUBLIC', OR: [{ parentId: null }, { parent: { visibility: 'PUBLIC' } }],
+            } },
+          ],
         },
-      },
-    })
-
-    if (
-      !photo ||
-      photo.albumId !== verifiedToken.albumId ||
-      photo.album.projectId !== verifiedToken.projectId ||
-      !photo.uploadCompletedAt
-    ) {
-      return NextResponse.json({ error: photoMessages.photoNotFound || 'Photo not found' }, { status: 404 })
-    }
-
-    if (isDownload && !canDownloadMedia({
-      isAdmin: verifiedToken.isAdmin,
-      permissions: verifiedToken.permissions,
-    })) {
-      return NextResponse.json(
-        { error: photoMessages.downloadsNotAllowed || 'Photo downloads are not allowed for this project' },
-        { status: 403 }
-      )
-    }
-
-    if (isDownload && !verifiedToken.isAdmin && verifiedToken.isGuest) {
-      return NextResponse.json(
-        { error: photoMessages.downloadsNotAllowed || 'Photo downloads are not allowed for this project' },
-        { status: 403 }
-      )
+      })
+      if (!asset || (asset.commentId && !verifiedToken.isAdmin && (!verifiedToken.permissions.includes('comment') || photo.project.hideFeedback))) {
+        return NextResponse.json({ error: 'Access denied' }, { status: 403 })
+      }
+      return new NextResponse(Readable.toWeb(await downloadFile(asset.storagePath)) as ReadableStream, { headers: {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': asset.fileSize.toString(),
+        'Content-Disposition': contentDispositionAttachment(asset.originalFileName || asset.fileName),
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+      } })
     }
 
     // A photo the worker proved undecodable has no rendition and its original
@@ -107,14 +107,13 @@ export async function GET(
 
     // Viewing serves worker-generated webp renditions (thumb or preview) —
     // originals can be 25-90 MB and are only streamed for explicit downloads.
-    // previewPath falls back to the original for photos processed before previews existed.
+    // A legacy photo without a preview uses its existing WebP thumbnail.
     const useThumb = variant === 'thumb' && !isDownload
-    const useWebpRendition = !isDownload
     const filePath = isDownload
       ? photo.storagePath
       : useThumb
         ? photo.thumbnailPath
-        : photo.previewPath || photo.storagePath
+        : photo.previewPath || photo.thumbnailPath
 
     if (!filePath) {
       return NextResponse.json({ error: photoMessages.photoNotFound || 'Photo not found' }, { status: 404 })
@@ -124,21 +123,21 @@ export async function GET(
     if (isDownload) {
       void trackPhotoDownload({
         projectId: verifiedToken.projectId,
-        albumId: photo.albumId,
+        albumId: photo.albumId ?? undefined,
         photoIds: [photo.id],
         isAdmin: verifiedToken.isAdmin,
       }).catch(() => {})
     }
 
     const fileStream = await downloadFile(filePath)
-    const webStream = Readable.toWeb(fileStream as any) as ReadableStream
+    const webStream = Readable.toWeb(fileStream as Readable) as ReadableStream
 
-    const servingWebp = useThumb || (useWebpRendition && !!photo.previewPath)
+    const servingWebp = !isDownload
     const headers: Record<string, string> = {
       // photo.fileType carries the 'INVALID - …' marker for rejected uploads,
       // which is not a legal Content-Type — sanitizeContentType degrades it.
       'Content-Type': servingWebp ? 'image/webp' : sanitizeContentType(photo.fileType),
-      'Cache-Control': 'private, max-age=3600',
+      'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
     }
 

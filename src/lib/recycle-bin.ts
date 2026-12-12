@@ -1,9 +1,13 @@
 import { prisma, INCLUDE_DELETED } from './db'
-import type { Prisma, PrismaClient } from '@prisma/client'
+import { ProjectStatus, type Prisma, type PrismaClient } from '@prisma/client'
 import { purgeDirectory, purgeFile } from './storage'
 import { directoryStillUsed, stillReferencedPaths } from './video-storage-paths'
 import { recomputeProjectApprovalStatus } from './project-approval'
+import { isSystemSharedStorageKey } from './storage-keys'
 import { logError } from './logging'
+import { PROJECT_RECYCLE_ITEM } from './project-recycle-policy'
+import { stageProjectDeletion } from './project-deletion'
+import { dispatchDurableTask } from './durable-tasks'
 
 export const RECYCLE_BIN_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -35,8 +39,54 @@ export async function createRecycleBinItem(
   })
 }
 
+export async function recycleSystemSample(tx: Prisma.TransactionClient, project: { id: string; title: string; status: ProjectStatus }) {
+  const existing = await tx.recycleBinItem.findFirst({ where: { projectId: project.id, itemType: PROJECT_RECYCLE_ITEM } })
+  if (existing) return existing
+  // Archived status also closes existing public links during the undo window.
+  await tx.project.update({ where: { id: project.id }, data: { status: 'ARCHIVED' } })
+  return createRecycleBinItem(tx, project.id, {
+    itemType: PROJECT_RECYCLE_ITEM,
+    itemName: project.title,
+    metadata: { previousStatus: project.status },
+  })
+}
+
 function stringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+}
+
+function photoMetadata(item: RecycleItem) {
+  if (item.itemType !== 'PHOTO' && item.itemType !== 'PHOTO_ALBUM') return null
+  const data = item.metadata
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null
+  const albumId = item.itemType === 'PHOTO_ALBUM' && typeof data.albumId === 'string' ? data.albumId : null
+  const hasTombstone = Array.isArray(item.itemType === 'PHOTO_ALBUM' ? data.cascadedPhotoIds : data.photoIds)
+  if (!hasTombstone) return null
+  return { albumId, photoIds: stringArray(albumId ? data.cascadedPhotoIds : data.photoIds) }
+}
+
+export function isRestorablePhotoItem(item: RecycleItem) {
+  return photoMetadata(item) !== null
+}
+
+async function photoPurgePaths(tx: Prisma.TransactionClient, ids: string[], projectId: string) {
+  const items = await tx.photo.findMany({
+    where: { id: { in: ids }, projectId, deletedAt: { not: null } },
+    select: { id: true, name: true, storagePath: true, thumbnailPath: true, previewPath: true, assets: { select: { storagePath: true } } },
+  })
+  const purgeIds = items.map(photo => photo.id)
+  const paths = [...new Set(items.flatMap(photo => [photo.storagePath, photo.thumbnailPath, photo.previewPath, ...photo.assets.map(asset => asset.storagePath)]).filter((path): path is string => !!path))]
+  const [refs, assets] = await Promise.all([
+    tx.photo.findMany({
+      where: { id: { notIn: purgeIds }, deletedAt: INCLUDE_DELETED, OR: [
+        { storagePath: { in: paths } }, { thumbnailPath: { in: paths } }, { previewPath: { in: paths } },
+      ] },
+      select: { storagePath: true, thumbnailPath: true, previewPath: true },
+    }),
+    tx.photoAsset.findMany({ where: { photoId: { notIn: purgeIds }, storagePath: { in: paths } }, select: { storagePath: true } }),
+  ])
+  const kept = new Set([...refs.flatMap(photo => [photo.storagePath, photo.thumbnailPath, photo.previewPath]), ...assets.map(asset => asset.storagePath)])
+  return { items, purgeIds, paths: paths.filter(path => !kept.has(path)) }
 }
 
 /**
@@ -50,13 +100,52 @@ function stringArray(value: unknown): string[] {
 export async function permanentlyDeleteRecycleBinItem(itemId: string, projectId?: string) {
   const item = await prisma.recycleBinItem.findFirst({ where: { id: itemId, ...(projectId ? { projectId } : {}) } })
   if (!item) return false
+  if (item.itemType === PROJECT_RECYCLE_ITEM) {
+    const taskId = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "Project" WHERE id = ${item.projectId} FOR UPDATE`
+      const current = await tx.recycleBinItem.findFirst({
+        where: { id: item.id, itemType: PROJECT_RECYCLE_ITEM, project: { isSystemSample: true } },
+        select: { projectId: true },
+      })
+      return current ? stageProjectDeletion(tx, current.projectId) : null
+    })
+    if (!taskId) return false
+    await dispatchDurableTask(taskId)
+    return true
+  }
+  const photo = photoMetadata(item)
+  if (photo) {
+    const removed = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "Project" WHERE id = ${item.projectId} FOR UPDATE`
+      if (!await tx.recycleBinItem.count({ where: { id: item.id } })) return false
+      const { items, purgeIds, paths } = await photoPurgePaths(tx, photo.photoIds, item.projectId)
+      for (const path of paths) if (!isSystemSharedStorageKey(path)) await purgeFile(path)
+      for (const row of items) {
+        const replacement = await tx.photo.findFirst({
+          where: { projectId: item.projectId, name: row.name, id: { notIn: purgeIds } },
+          orderBy: { version: 'desc' },
+        })
+        if (replacement) await tx.shareLink.updateMany({
+          where: { projectId: item.projectId, scopeType: 'PHOTO', scopeId: row.id },
+          data: { scopeId: replacement.id },
+        })
+      }
+      await tx.photo.deleteMany({ where: { id: { in: purgeIds } } })
+      if (photo.albumId) await tx.photoAlbum.deleteMany({ where: { id: photo.albumId, projectId: item.projectId, deletedAt: { not: null } } })
+      await tx.recycleBinItem.delete({ where: { id: item.id } })
+      return true
+    }, { timeout: 60_000 })
+    if (removed) await recomputeProjectApprovalStatus(item.projectId)
+    return removed
+  }
   const videoId = videoIdOf(item)
-  const paths = stringArray(item.paths)
+  const paths = stringArray(item.paths).filter(path => !isSystemSharedStorageKey(path))
   const keptByOthers = videoId ? await stillReferencedPaths(prisma, paths, [videoId]) : new Set<string>()
   for (const filePath of paths) {
     if (!keptByOthers.has(filePath)) await purgeFile(filePath)
   }
   for (const directory of stringArray(item.directories)) {
+    if (isSystemSharedStorageKey(directory)) continue
     if (videoId && (await directoryStillUsed(prisma, directory, videoId))) continue
     await purgeDirectory(directory)
   }
@@ -91,6 +180,54 @@ export type RestoreOutcome =
 export async function restoreRecycleBinItem(itemId: string, projectId: string): Promise<RestoreOutcome> {
   const item = await prisma.recycleBinItem.findFirst({ where: { id: itemId, projectId } })
   if (!item) return { ok: false, reason: 'NOT_FOUND' }
+  if (item.itemType === PROJECT_RECYCLE_ITEM) {
+    return prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "Project" WHERE id = ${projectId} FOR UPDATE`
+      if (!await tx.recycleBinItem.count({ where: {
+        id: itemId, expiresAt: { gt: new Date() }, project: { isSystemSample: true },
+      } })) return { ok: false, reason: 'ALREADY_GONE' }
+      const metadata = item.metadata
+      const previousStatus = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata.previousStatus : null
+      const status = Object.values(ProjectStatus).find(value => value === previousStatus) ?? ProjectStatus.IN_REVIEW
+      await tx.project.update({ where: { id: projectId }, data: { status } })
+      await tx.recycleBinItem.delete({ where: { id: itemId } })
+      return { ok: true }
+    })
+  }
+  const photo = photoMetadata(item)
+  if (photo) {
+    const restored = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "Project" WHERE id = ${projectId} FOR UPDATE`
+      if (!await tx.recycleBinItem.count({ where: { id: item.id, expiresAt: { gt: new Date() } } })) return false
+      if (photo.albumId) {
+        const album = await tx.photoAlbum.findFirst({ where: { id: photo.albumId, projectId, deletedAt: { not: null } } })
+        if (!album) return false
+        let name = album.name
+        for (let suffix = 1; await tx.photoAlbum.count({ where: { projectId, name } }); suffix++) {
+          name = `${album.name} (恢复${suffix === 1 ? '' : ` ${suffix}`})`
+        }
+        await tx.photoAlbum.update({ where: { id: album.id }, data: { deletedAt: null, name } })
+      } else {
+        const restoreRows = await tx.photo.findMany({
+          where: { id: { in: photo.photoIds }, projectId, deletedAt: { not: null } },
+          select: { id: true, albumId: true, name: true, album: { select: { deletedAt: true } } },
+        })
+        if (!restoreRows.length) return false
+        for (const row of restoreRows) {
+          const sibling = await tx.photo.findFirst({ where: { projectId, name: row.name }, orderBy: { version: 'desc' } })
+          if (sibling || row.album?.deletedAt) {
+            await tx.photo.update({ where: { id: row.id }, data: { albumId: sibling ? sibling.albumId : null } })
+          }
+        }
+      }
+      await tx.photo.updateMany({ where: { id: { in: photo.photoIds }, projectId, deletedAt: { not: null } }, data: { deletedAt: null } })
+      await tx.recycleBinItem.delete({ where: { id: item.id } })
+      return true
+    })
+    if (!restored) return { ok: false, reason: 'ALREADY_GONE' }
+    await recomputeProjectApprovalStatus(projectId)
+    return { ok: true }
+  }
   const videoId = videoIdOf(item)
   if (!videoId) return { ok: false, reason: 'UNSUPPORTED' }
 

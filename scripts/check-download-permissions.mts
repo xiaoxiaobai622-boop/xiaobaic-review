@@ -29,10 +29,25 @@ const videoTokenRoute = readFileSync(resolve('src/app/api/share/[token]/video-to
 check(videoTokenRoute.includes('permissions: linkPermissions('), 'share video token carries link permissions')
 
 const photoAlbumsRoute = readFileSync(resolve('src/app/api/projects/[id]/photo-albums/route.ts'), 'utf8')
-check(photoAlbumsRoute.includes('shareContext?.permissions'), 'album token carries link permissions')
+const photoPolicy = readFileSync(resolve('src/lib/photo-policy.ts'), 'utf8')
+const photoAccess = readFileSync(resolve('src/lib/photo-access.ts'), 'utf8')
+check(photoAlbumsRoute.includes('const auth = await photoProjectAccess(request, projectId)') &&
+  photoAlbumsRoute.includes('const contentToken = await generatePhotoAccessToken(auth, request)'),
+  'album content tokens use the authorized photo scope')
+check(photoPolicy.includes('isAdmin: false, isGuest: context.guest, permissions: context.permissions') &&
+  photoAccess.includes('permissions: auth.access.permissions ?? []'),
+  'album tokens carry the explicit link permissions and fail closed without grants')
+
+const zipGrant = readFileSync(resolve('src/app/api/projects/[id]/photos/download-zip-token/route.ts'), 'utf8')
+const zipRoute = readFileSync(resolve('src/app/api/content/photos-zip/[token]/route.ts'), 'utf8')
+check(zipGrant.includes("photoProjectAccess(request, id, 'download')") &&
+  zipGrant.includes('if (!auth.project.allowPhotoDownload) return photoForbidden()'),
+  'photo ZIP requests require link and project download permissions')
+check(zipRoute.includes("access.isGuest || (!access.isAdmin && !access.permissions.includes('download'))"),
+  'photo ZIP downloads reject guests and links without download permission')
 
 if (failures.length > 0) {
   console.error(`\n下载权限 ${failures.length} 项不满足`)
   process.exit(1)
 }
-console.log('\n下载权限 12 项全部通过')
+console.log('\n下载权限 15 项全部通过')

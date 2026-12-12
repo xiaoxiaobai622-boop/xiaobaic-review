@@ -208,7 +208,7 @@ export async function POST(request: NextRequest) {
       const task = await prisma.$transaction(async (tx) => {
         await tx.photo.update({
           where: { id: dbPhoto.id },
-          data: { fileType: actualFileType, fileSize: BigInt(fileSize), uploadCompletedAt: new Date() },
+          data: { fileType: actualFileType, fileSize: BigInt(fileSize), uploadCompletedAt: new Date(), status: 'PROCESSING', uploadProgress: 100 },
         })
         return recordDurableTask(tx, 'PROCESS_PHOTO', `process-photo:${dbPhoto.id}`, {
           photoId: dbPhoto.id,

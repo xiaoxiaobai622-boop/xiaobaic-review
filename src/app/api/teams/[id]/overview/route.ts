@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma, LIVE_VIDEO } from '@/lib/db'
 import { requireApiUser } from '@/lib/auth'
 import { getTeamMember } from '@/lib/team-access'
-import { getTeamQuota, getTeamStorageBreakdown } from '@/lib/platform-access'
+import { getTeamQuota, getTeamStorageBreakdown, getTeamUsage } from '@/lib/platform-access'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -26,7 +26,7 @@ export async function GET(
     return NextResponse.json({ error: 'Access denied' }, { status: 403 })
   }
 
-  const [team, quota, storage, videos, projects] = await Promise.all([
+  const [team, quota, storage, usage, projects] = await Promise.all([
     prisma.team.findUnique({
       where: { id },
       select: {
@@ -44,7 +44,7 @@ export async function GET(
     }),
     getTeamQuota(id),
     getTeamStorageBreakdown(id),
-    prisma.video.count({ where: { project: { teamId: id } } }),
+    getTeamUsage(id),
     prisma.project.findMany({
       where: { teamId: id, status: { not: 'ARCHIVED' } },
       orderBy: { updatedAt: 'desc' },
@@ -80,8 +80,8 @@ export async function GET(
     },
     usage: {
       members: team._count.members,
-      projects: team._count.projects,
-      videos,
+      projects: usage.projects,
+      videos: usage.videos,
       usedBytes: serializeBytes(storage.liveBytes),
       recycleBinBytes: serializeBytes(storage.recycleBinBytes),
       bySource: {

@@ -1,4 +1,6 @@
 import { listPublicReleaseArticles } from '@/lib/announcements/public-whats-new'
+import { loadHelp } from '@/lib/help/content'
+import { helpMessages } from '@/lib/help/messages'
 import { loadDocs } from '@/lib/marketing/content'
 import { HUBS, type HubGroup } from '@/lib/marketing/hubs'
 import { getSiteUrlFromRequest } from '@/lib/marketing/site-url'
@@ -56,6 +58,8 @@ export async function GET() {
         .sort((a, b) => a.slug.localeCompare(b.slug))
         .map((d) => `  - [${d.title}](${site}/${g}/${d.slug}): ${d.description}`),
     ]),
+    `- [${helpMessages.zh.head}](${site}/help): ${helpMessages.zh.description}`,
+    ...loadHelp().docs.map(doc => `  - [${doc.title}](${site}/help/${doc.slug}): ${doc.description}`),
     // 这两页也在 sitemap 里，此前目录漏了它们（10-17 实测 11 条 URL 只列了 9 条）。
     `- [服务条款](${site}/terms): 使用平台前需要同意的条款全文。`,
     `- [隐私政策](${site}/privacy): 收集哪些信息、用来做什么、留多久。`,

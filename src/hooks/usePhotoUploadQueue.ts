@@ -11,8 +11,9 @@ export interface QueuedPhotoUpload {
   id: string
   file: File
   photoId: string | null
-  albumId: string
+  albumId: string | null
 
+  targetName?: string
   status: 'queued' | 'uploading' | 'completed' | 'error'
   progress: number
   error: string | null
@@ -22,7 +23,7 @@ export interface QueuedPhotoUpload {
 
 interface UsePhotoUploadQueueOptions {
   projectId: string
-  albumId: string
+  albumId: string | null
   maxConcurrent?: number
   onUploadComplete?: () => void
 }
@@ -53,14 +54,15 @@ export function usePhotoUploadQueue({
     setQueue(prev => prev.map(u => (u.id === uploadId ? { ...u, ...patch } : u)))
   }, [])
 
-  const addToQueue = useCallback((file: File, targetAlbumId?: string): string => {
+  const addToQueue = useCallback((file: File, targetAlbumId?: string | null, targetName?: string): string => {
     const uploadId = `photo-upload-${crypto.randomUUID()}`
 
     setQueue(prev => [...prev, {
       id: uploadId,
       file,
       photoId: null,
-      albumId: targetAlbumId || albumId,
+      albumId: targetAlbumId === undefined ? albumId : targetAlbumId,
+      targetName,
       status: 'queued',
       progress: 0,
       error: null,
@@ -92,8 +94,9 @@ export function usePhotoUploadQueue({
     try {
       patchUpload(uploadId, { status: 'uploading', error: null })
 
-      const targetAlbumId = upload.albumId
-      const response = await apiPost(`/api/projects/${projectId}/photo-albums/${targetAlbumId}/photos`, {
+      const response = await apiPost(`/api/projects/${projectId}/photos`, {
+        albumId: upload.albumId,
+        targetName: upload.targetName,
         fileName: upload.file.name,
         fileSize: upload.file.size,
         mimeType: upload.file.type || 'application/octet-stream',
@@ -104,7 +107,7 @@ export function usePhotoUploadQueue({
 
       const deletePhotoRecord = async () => {
         try {
-          await apiDelete(`/api/projects/${projectId}/photo-albums/${targetAlbumId}/photos/${photoId}`)
+          await apiDelete(`/api/photos/${photoId}`)
         } catch {}
       }
 
@@ -225,13 +228,13 @@ export function usePhotoUploadQueue({
     const item = queueRef.current.find(u => u.id === uploadId)
     if (photoId && item) {
       try {
-        await apiDelete(`/api/projects/${projectId}/photo-albums/${item.albumId}/photos/${photoId}`)
+        await apiDelete(`/api/photos/${photoId}`)
       } catch {}
     }
     photoIdsMap.current.delete(uploadId)
 
     setQueue(prev => prev.filter(u => u.id !== uploadId))
-  }, [projectId, abortS3Upload, storageProvider])
+  }, [abortS3Upload, storageProvider])
 
   return {
     queue,

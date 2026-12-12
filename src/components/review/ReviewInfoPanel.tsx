@@ -1,18 +1,20 @@
 'use client'
 
 import type { ReactNode } from 'react'
+import type { PhotoRecord } from '@/lib/photo-library-types'
 import { useTranslations } from 'next-intl'
 import { Info } from 'lucide-react'
 import { cn, formatDate, formatFileSize, formatTimestamp } from '@/lib/utils'
 
 interface ReviewInfoPanelProps {
-  video: any
+  video?: any
+  photo?: PhotoRecord
   projectTitle?: string
   projectDescription?: string | null
   clientName?: string | null
   isPasswordProtected?: boolean
   isVideoApproved?: boolean
-  defaultQuality: '720p' | '1080p' | '2160p'
+  defaultQuality?: '720p' | '1080p' | '2160p'
   usePreviewForApprovedPlayback?: boolean
   className?: string
 }
@@ -28,27 +30,30 @@ function InfoRow({ label, value }: { label: string; value: ReactNode }) {
 
 export default function ReviewInfoPanel({
   video,
+  photo,
   projectTitle,
   projectDescription,
   clientName,
   isPasswordProtected = false,
   isVideoApproved = false,
-  defaultQuality,
+  defaultQuality = '1080p',
   usePreviewForApprovedPlayback = false,
   className,
 }: ReviewInfoPanelProps) {
   const t = useTranslations('videos')
   const tc = useTranslations('common')
+  const tp = useTranslations('photoReview')
+  const media = photo ?? video
 
-  if (!video) {
+  if (!media) {
     return <p className={cn('p-4 text-sm text-muted-foreground', className)}>{t('noVideosYet')}</p>
   }
 
   const qualityLabel = defaultQuality
-  const hasPreviewPaths = Boolean(video.preview720Path || video.preview1080Path || video.preview2160Path)
-  const hasPreviewStreams = Boolean(video.streamUrl720p || video.streamUrl1080p || video.streamUrl2160p)
+  const hasPreviewPaths = Boolean(video?.preview720Path || video?.preview1080Path || video?.preview2160Path)
+  const hasPreviewStreams = Boolean(video?.streamUrl720p || video?.streamUrl1080p || video?.streamUrl2160p)
   const hasPreview = hasPreviewPaths || hasPreviewStreams
-  const hasHls = Boolean(video.hlsUrl720p)
+  const hasHls = Boolean(video?.hlsUrl720p)
 
   let playbackLabel: string
   if (isVideoApproved) {
@@ -69,14 +74,14 @@ export default function ReviewInfoPanel({
         <div className="min-w-0">
           <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
             <Info className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-            {t('videoInformation')}
+            {photo ? tp('versionInfo') : t('videoInformation')}
           </h3>
-          <p className="mt-0.5 text-xs text-muted-foreground">{t('videoInfoDescription')}</p>
+          {!photo && <p className="mt-0.5 text-xs text-muted-foreground">{t('videoInfoDescription')}</p>}
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
-          {video.versionLabel && (
+          {media.versionLabel && (
             <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-              {video.versionLabel}
+              {media.versionLabel}
             </span>
           )}
           <span className={cn(
@@ -120,26 +125,28 @@ export default function ReviewInfoPanel({
         <dl className="mt-2 space-y-2">
           <div className="flex flex-col gap-0.5">
             <dt className="text-xs text-muted-foreground">{t('filename')}</dt>
-            <dd className="break-all font-medium text-foreground">{video.originalFileName || '—'}</dd>
+            <dd className="break-all font-medium text-foreground">{(photo?.fileName ?? video?.originalFileName) || '—'}</dd>
           </div>
-          <InfoRow label={t('resolution')} value={video.width && video.height ? `${video.width}×${video.height}` : '—'} />
+          <InfoRow label={t('resolution')} value={media.width && media.height ? `${media.width}×${media.height}` : '—'} />
+          {!photo && <>
           <InfoRow label={t('codec')} value={video.codec || 'N/A'} />
           <InfoRow label={t('duration')} value={video.duration ? formatTimestamp(video.duration) : '—'} />
           <InfoRow label={t('fps')} value={video.fps ? video.fps.toFixed(2) : 'N/A'} />
+          </>}
           <InfoRow
             label={t('fileSize')}
-            value={video.originalFileSize ? formatFileSize(Number(video.originalFileSize)) : '—'}
+            value={(photo?.fileSize ?? video?.originalFileSize) ? formatFileSize(Number(photo?.fileSize ?? video?.originalFileSize)) : '—'}
           />
-          <InfoRow label={t('uploadDate')} value={video.createdAt ? formatDate(video.createdAt) : '—'} />
+          <InfoRow label={t('uploadDate')} value={media.createdAt ? formatDate(media.createdAt) : '—'} />
         </dl>
       </section>
 
-      <section className="border-t border-border/70 pt-3">
+      {!photo && <section className="border-t border-border/70 pt-3">
         <div className="flex items-start justify-between gap-3">
           <span className="text-muted-foreground">{t('playbackStatus')}</span>
           <span className="text-right font-medium text-foreground">{playbackLabel}</span>
         </div>
-      </section>
+      </section>}
     </div>
   )
 }

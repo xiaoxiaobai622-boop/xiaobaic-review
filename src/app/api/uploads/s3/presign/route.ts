@@ -12,6 +12,7 @@ import { verifyS3UploadAccess, getUploadTargetProjectId } from '@/lib/s3-upload-
 import { requireProjectWritable } from '@/lib/team-writeable'
 import { isCommentAttachmentTooLarge, MAX_COMMENT_ATTACHMENT_LABEL } from '@/lib/comment-attachment-limits'
 import { logError } from '@/lib/logging'
+import { checkTeamStorageQuota } from '@/lib/platform-access'
 import { rateLimit } from '@/lib/rate-limit'
 
 export const runtime = 'nodejs'
@@ -133,6 +134,13 @@ export async function POST(request: NextRequest) {
         return badRequest(`Invalid video format: ${ext}. Allowed: ${FILE_LIMITS.ALLOWED_EXTENSIONS.join(', ')}`)
       }
     } else if (photoId) {
+      const photo = await prisma.photo.findUnique({
+        where: { id: photoId },
+        select: { status: true, fileSize: true, project: { select: { status: true, teamId: true } } },
+      })
+      if (!photo || photo.status !== 'UPLOADING' || photo.fileSize !== BigInt(fileSize)) return badRequest('Invalid photo upload')
+      if (photo.project.status === 'APPROVED') return NextResponse.json({ error: 'Project is approved' }, { status: 409 })
+      if (!(await checkTeamStorageQuota(photo.project.teamId, fileSize)).allowed) return NextResponse.json({ error: 'Storage quota exceeded' }, { status: 403 })
       if (!ALLOWED_PHOTO_TYPES.extensions.includes(ext)) {
         return badRequest(`Invalid photo format: ${ext}. Allowed: ${ALLOWED_PHOTO_TYPES.extensions.join(', ')}`)
       }

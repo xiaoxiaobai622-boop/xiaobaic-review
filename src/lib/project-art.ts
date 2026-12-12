@@ -11,6 +11,13 @@ const CARD_ART_BY_CODE: Record<string, number> = {
   '001': 0, '006': 1, '004': 2, '005': 3, '003': 4, '002': 5,
 }
 
+export const ONBOARDING_PROJECT_COVER = '/brand/onboarding-tutorial.webp'
+
+// Keep the tutorial artwork out of the per-project upload and deletion lifecycle.
+export function projectCoverFor(project: { coverImageUrl?: string | null; isSystemSample?: boolean }) {
+  return project.coverImageUrl || (project.isSystemSample ? ONBOARDING_PROJECT_COVER : null)
+}
+
 export function cardArtFor(project: { id: string; projectCode?: string | null }) {
   const known = project.projectCode ? CARD_ART_BY_CODE[project.projectCode] : undefined
   if (known !== undefined) return CARD_ART_PALETTES[known]

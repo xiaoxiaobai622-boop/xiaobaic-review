@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { hasWebsiteLoginSession, parseBearerToken, peekShareToken, verifyAdminAccessToken, verifyShareTokenResult } from '@/lib/auth'
 import { isShareLinkActive, resolveShareMetadata, shareAllowsUploads } from '@/lib/share-links'
+import { getProjectAccessContext } from '@/lib/project-authorization'
+import { canProject } from '@/lib/project-policy'
 import { SHARE_ERROR_CODES } from '@/lib/share-error-codes'
 import { logShareDenial, requestEndpoint } from '@/lib/share-auth'
 
@@ -57,9 +59,9 @@ async function resolveProjectId(target: S3UploadTarget): Promise<string | null> 
   if (target.photoId) {
     const photo = await prisma.photo.findUnique({
       where: { id: target.photoId },
-      select: { album: { select: { projectId: true } } },
+      select: { projectId: true },
     })
-    return photo?.album.projectId || null
+    return photo?.projectId || null
   }
   return null
 }
@@ -72,6 +74,10 @@ export async function getUploadTargetProjectId(target: S3UploadTarget): Promise<
 export async function canUserAdministerUploadTarget(userId: string, target: S3UploadTarget): Promise<boolean> {
   const projectId = await resolveProjectId(target)
   if (!projectId) return false
+  if (target.photoId) {
+    const access = await getProjectAccessContext(userId, projectId)
+    return Boolean(access && canProject(access.role, 'edit') && canProject(access.role, 'upload'))
+  }
 
   const project = await prisma.project.findFirst({
     where: {

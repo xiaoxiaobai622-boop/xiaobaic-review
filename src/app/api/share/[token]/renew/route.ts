@@ -13,6 +13,7 @@ import { revokeShareSession } from '@/lib/session-invalidation'
 import { revokeToken } from '@/lib/token-revocation'
 import {
   isShareLinkActive,
+  isPhotoGuestShare,
   linkPermissions,
   resolveShareMetadata,
   shareAuthFingerprint,
@@ -100,7 +101,7 @@ export async function POST(
     )
   }
 
-  if (payload.guest && !resolved.project.guestMode) {
+  if (Boolean(payload.guest) !== isPhotoGuestShare(resolved.policy, resolved.project)) {
     return NextResponse.json(
       { error: shareMessages?.sessionExpiredRefresh || 'Session expired. Please refresh the page.', code: SHARE_ERROR_CODES.TOKEN_REVOKED },
       { status: 401 },

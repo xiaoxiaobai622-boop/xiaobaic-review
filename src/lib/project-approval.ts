@@ -1,54 +1,47 @@
 import { prisma } from './db'
 import { getAutoApproveProject } from './settings'
+import { LIVE_PROJECT } from './project-recycle-policy'
 
-/**
- * Re-derive `Project.status` from the video versions that are actually live.
- *
- * A project is APPROVED when every name-group has at least one approved version,
- * so the answer only depends on the current rows — which is also why every
- * mutation that changes those rows has to run this. Deleting the only approved
- * version of a group used to leave the project flagged APPROVED forever, and the
- * client kept showing 已批准 for a cut nobody signed off.
- *
- * A project with no videos left is not "all approved", it has nothing to review;
- * its status is left alone.
- */
+type ReviewVersion = { name: string; approved: boolean; approvedAt: Date | null }
+
+function groupsApproved(versions: ReviewVersion[]) {
+  const approvedNames = new Set(versions.filter(version => version.approved).map(version => version.name))
+  return versions.every(version => approvedNames.has(version.name))
+}
+
+/** Recompute the project flag from the live version groups of both media types. */
 export async function recomputeProjectApprovalStatus(projectId: string): Promise<void> {
-  const [project, videos] = await Promise.all([
-    prisma.project.findUnique({ where: { id: projectId }, select: { status: true } }),
-    prisma.video.findMany({
-      where: { projectId },
-      select: { id: true, name: true, approved: true, approvedAt: true },
-    }),
-  ])
-  if (!project || videos.length === 0) return
-
-  const approvedGroupNames = new Set<string>()
-  for (const video of videos) {
-    if (video.approved) approvedGroupNames.add(video.name)
-  }
-  const allGroupsApproved = videos.every((video) => approvedGroupNames.has(video.name))
-
-  if (allGroupsApproved) {
-    // Promotion stays behind the platform switch: a project is only auto-certified
-    // when the team opted into it, same as the explicit approve route.
-    if (!(await getAutoApproveProject()) || project.status === 'APPROVED') return
-    const newest = videos
-      .filter((video) => video.approved)
-      .reduce((best, video) => (
-        best?.approvedAt && video.approvedAt && best.approvedAt >= video.approvedAt ? best : video
-      ))
-    await prisma.project.update({
-      where: { id: projectId },
-      data: { status: 'APPROVED', approvedAt: newest.approvedAt ?? new Date(), approvedVideoId: newest.id },
-    })
-    return
-  }
-
-  if (project.status === 'APPROVED') {
-    await prisma.project.update({
-      where: { id: projectId },
-      data: { status: 'IN_REVIEW', approvedAt: null, approvedVideoId: null },
-    })
-  }
+  if (!(await getAutoApproveProject())) return
+  await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Project" WHERE id = ${projectId} FOR UPDATE`
+    const project = await tx.project.findUnique({ where: { id: projectId, ...LIVE_PROJECT }, select: { status: true } })
+    if (!project) return
+    const [videos, photos] = await Promise.all([
+      tx.video.findMany({
+        where: { projectId, status: { not: 'ROLLED_BACK' } },
+        select: { id: true, name: true, approved: true, approvedAt: true },
+      }),
+      tx.photo.findMany({
+        where: { projectId, status: { not: 'ROLLED_BACK' } },
+        select: { name: true, approved: true, approvedAt: true },
+      }),
+    ])
+    const allApproved = videos.length + photos.length > 0 && groupsApproved(videos) && groupsApproved(photos)
+    if (allApproved && project.status !== 'APPROVED') {
+      const byApprovalTime = (a: ReviewVersion, b: ReviewVersion) => Number(b.approvedAt) - Number(a.approvedAt)
+      const newestVideo = videos.filter(item => item.approved).sort(byApprovalTime)[0]
+      const newestPhoto = photos.filter(item => item.approved).sort(byApprovalTime)[0]
+      const photoIsNewest = newestPhoto && (!newestVideo || Number(newestPhoto.approvedAt) >= Number(newestVideo.approvedAt))
+      const newest = photoIsNewest ? newestPhoto : newestVideo
+      await tx.project.update({
+        where: { id: projectId },
+        data: { status: 'APPROVED', approvedAt: newest?.approvedAt ?? new Date(), approvedVideoId: photoIsNewest ? null : newestVideo?.id },
+      })
+    } else if (!allApproved && project.status === 'APPROVED') {
+      await tx.project.update({
+        where: { id: projectId },
+        data: { status: 'IN_REVIEW', approvedAt: null, approvedVideoId: null },
+      })
+    }
+  })
 }

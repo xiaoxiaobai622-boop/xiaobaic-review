@@ -71,11 +71,12 @@ export async function GET(
           },
         },
         photoAlbums: {
-          select: {
-            id: true,
-            name: true,
-            photos: { select: { id: true, fileName: true, originalFileName: true } },
-          },
+          where: { deletedAt: null },
+          select: { id: true, name: true },
+        },
+        photos: {
+          where: { deletedAt: null, uploadCompletedAt: { not: null }, status: { not: 'ROLLED_BACK' } },
+          select: { id: true, fileName: true, originalFileName: true, name: true },
         },
         projectUploads: {
           where: { uploadCompletedAt: { not: null } },
@@ -189,7 +190,7 @@ export async function GET(
 
     // Photo download events (albumId null = whole-project zip)
     const photosById = new Map(
-      project.photoAlbums.flatMap(album => album.photos.map(photo => [photo.id, photo.originalFileName || photo.fileName] as const))
+      project.photos.map(photo => [photo.id, photo.originalFileName || photo.fileName] as const)
     )
     const albumsById = new Map(project.photoAlbums.map(album => [album.id, album.name]))
 
@@ -238,7 +239,7 @@ export async function GET(
         accessByMethod,
         totalDownloads,
         videoCount: project.videos.length,
-        photoCount: project.photoAlbums.reduce((sum, album) => sum + album.photos.length, 0),
+        photoCount: new Set(project.photos.map(photo => photo.name)).size,
         photoDownloads: photoAnalyticsRows.length,
         clientUploads: project.projectUploads.length,
       },

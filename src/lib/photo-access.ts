@@ -5,67 +5,83 @@ import { getClientIpAddress } from './utils'
 import { getClientSessionTimeoutSeconds } from './settings'
 import { getRedis } from './redis'
 import { getSecuritySettings } from './video-access'
-import { logError, logMessage } from './logging'
+import { logError } from './logging'
+import { isShareLinkActive, resolveShareMetadata, sharePolicyFingerprint } from './share-links'
+import { isShareSessionRevoked, isShareLinkRevoked } from './session-invalidation'
+import { isAdminSessionRevoked } from './studio-session-registry'
+import { latestReadyPhotoIds, photoScopeWhere, type PhotoScope, type photoProjectAccess } from './photo-policy'
+import type { Prisma } from '@prisma/client'
+import { LIVE_PROJECT } from './project-recycle-policy'
 
-export interface AlbumAccessToken {
-  albumId: string
+export interface PhotoAccessToken extends PhotoScope {
   projectId: string
   sessionId: string
   ipAddress: string
-  createdAt: number
   isAdmin: boolean
-  isGuest?: boolean
-  // Photo download is a link permission; the album token must carry it so the
-  // content route can tell a view-only link from a download-enabled one.
-  permissions?: string[]
+  isGuest: boolean
+  guestLatestOnly: boolean
+  permissions: string[]
+  shareId?: string
+  policyFingerprint?: string | null
 }
 
-function permissionsFingerprint(permissions: string[]): string {
-  return permissions.length ? permissions.toSorted().join('+') : 'none'
-}
+type PhotoAuthorization = Exclude<Awaited<ReturnType<typeof photoProjectAccess>>, Response>
 
-/**
- * Generate a time-limited album access token with session binding.
- * One token covers all photos in an album; cached per session to
- * prevent token proliferation (mirrors generateVideoAccessToken).
- */
-export async function generateAlbumAccessToken(
-  albumId: string,
-  projectId: string,
-  request: NextRequest,
-  sessionId: string,
-  isGuest = false,
-  permissions: string[] = []
-): Promise<string> {
+export async function generatePhotoAccessToken(auth: PhotoAuthorization, request: NextRequest) {
   const redis = getRedis()
-
-  const cacheKey = `album_token_cache:${sessionId}:${isGuest ? 'guest' : 'full'}:${albumId}:${permissionsFingerprint(permissions)}`
-  const cachedToken = await redis.get(cacheKey)
-
-  if (cachedToken && await redis.get(`album_access:${cachedToken}`)) {
-    return cachedToken
+  const metadata = auth.context ? await resolveShareMetadata(auth.context.shareId) : null
+  const data: PhotoAccessToken = {
+    ...auth.scope,
+    projectId: auth.project.id,
+    sessionId: auth.access.shareTokenSessionId ?? auth.project.id,
+    ipAddress: getClientIpAddress(request),
+    isAdmin: auth.access.isAdmin,
+    isGuest: Boolean(auth.access.isGuest),
+    guestLatestOnly: auth.guestLatestOnly,
+    permissions: auth.access.permissions ?? [],
+    shareId: auth.context?.shareId,
+    policyFingerprint: sharePolicyFingerprint(metadata?.policy ?? null, metadata?.project ?? null),
   }
+  const fingerprint = crypto.createHash('sha256').update(JSON.stringify(data)).digest('base64url')
+  const cacheKey = `photo_token_cache:${fingerprint}`
+  const cached = await redis.get(cacheKey)
+  if (cached && await redis.exists(`photo_access:${cached}`)) return cached
 
-  const token = crypto.randomBytes(16).toString('base64url')
-  const ipAddress = getClientIpAddress(request)
-
-  const tokenData: AlbumAccessToken = {
-    albumId,
-    projectId,
-    sessionId,
-    ipAddress,
-    createdAt: Date.now(),
-    isAdmin: sessionId.startsWith('admin:'),
-    isGuest,
-    permissions,
-  }
-
-  const ttlSeconds = await getClientSessionTimeoutSeconds()
-
-  await redis.setex(`album_access:${token}`, ttlSeconds, JSON.stringify(tokenData))
-  await redis.setex(cacheKey, ttlSeconds, token)
-
+  const token = crypto.randomBytes(24).toString('base64url')
+  const ttl = await getClientSessionTimeoutSeconds()
+  await redis.multi().setex(`photo_access:${token}`, ttl, JSON.stringify(data)).setex(cacheKey, ttl, token).exec()
   return token
+}
+
+export async function photoTokenWhere(data: PhotoAccessToken): Promise<Prisma.PhotoWhereInput | null> {
+  if (data.shareId) {
+    if (await isShareSessionRevoked(data.sessionId) || await isShareLinkRevoked(data.shareId)) return null
+    const { project, policy } = await resolveShareMetadata(data.shareId)
+    if (project?.id !== data.projectId || !policy || !isShareLinkActive(policy) ||
+      sharePolicyFingerprint(policy, project) !== data.policyFingerprint ||
+      (data.isGuest && !project.guestShowPhotos)) return null
+  } else if (!data.isAdmin || (data.sessionId.startsWith('admin:') && await isAdminSessionRevoked(data.sessionId.slice(6)))) {
+    return null
+  }
+
+  const scope = { AND: [await photoScopeWhere(data.projectId, data), { project: LIVE_PROJECT }] }
+  if (data.guestLatestOnly) {
+    const ids = await latestReadyPhotoIds(data.projectId, scope)
+    return { AND: [scope, { id: { in: ids } }] }
+  }
+  return { AND: [scope, { uploadCompletedAt: { not: null } }, ...(data.isAdmin ? [] : [{ status: { not: 'ROLLED_BACK' as const } }])] }
+}
+
+export async function verifyPhotoAccessToken(token: string, request: NextRequest) {
+  const raw = await getRedis().get(`photo_access:${token}`)
+  if (!raw) return null
+  try {
+    const data = JSON.parse(raw) as PhotoAccessToken
+    return data.ipAddress === getClientIpAddress(request) ? data : null
+  } catch (error) {
+    logError('[PHOTO CONTENT] Invalid content token payload', error)
+    return null
+  }
 }
 
 /**
@@ -98,30 +114,4 @@ export async function trackPhotoDownload(params: {
       photoIds: JSON.stringify(photoIds),
     },
   })
-}
-
-/**
- * Verify album access token and validate session binding.
- */
-export async function verifyAlbumAccessToken(token: string): Promise<AlbumAccessToken | null> {
-  const redis = getRedis()
-  const data = await redis.get(`album_access:${token}`)
-
-  if (!data) {
-    return null
-  }
-
-  try {
-    const tokenData: AlbumAccessToken = JSON.parse(data)
-
-    if (!tokenData.albumId || !tokenData.projectId || !tokenData.sessionId) {
-      logMessage(`[SECURITY] Invalid album token data structure (tokenPrefix=${token.substring(0, 10)})`)
-      return null
-    }
-
-    return tokenData
-  } catch (error) {
-    logError(`[SECURITY] Failed to parse album access token data (tokenPrefix=${token.substring(0, 10)})`, error)
-    return null
-  }
 }

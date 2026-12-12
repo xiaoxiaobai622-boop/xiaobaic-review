@@ -1,5 +1,7 @@
 'use client'
 
+import { useTranslations } from 'next-intl'
+
 import { useEffect, useId, useRef, useState } from 'react'
 import Image from 'next/image'
 import QRCode from 'qrcode'
@@ -16,7 +18,7 @@ export type SharePreset = 'REVIEW' | 'DELIVERY' | 'COLLECT'
 /** A version row: `VIDEO` shares every version of the file, `VIDEO_VERSION` only one. */
 export type ShareVersionOption = { id: string; version: number; versionLabel: string | null }
 /** `PROJECT` covers the whole project, which is what 收录 uses; `scopeId` is then unused. */
-export type ShareTarget = { scopeType: 'PROJECT' | 'FOLDER' | 'VIDEO' | 'VIDEO_VERSION'; scopeId: string; name: string; versions?: ShareVersionOption[] }
+export type ShareTarget = { scopeType: 'PROJECT' | 'FOLDER' | 'VIDEO' | 'VIDEO_VERSION' | 'PHOTO_ALBUM' | 'PHOTO' | 'PHOTO_VERSION'; scopeId: string; name: string; versions?: ShareVersionOption[] }
 
 interface CreateShareDialogProps {
   projectId: string
@@ -44,6 +46,8 @@ function ToggleRow({ checked, onChange, icon: Icon, title, description, disabled
 }
 
 export default function CreateShareDialog({ projectId, open, preset, target, initialMode = 'create', hideFeedback = false, onOpenChange, onCreated }: CreateShareDialogProps) {
+  const t = useTranslations('photoReview')
+  const [allowApproval, setAllowApproval] = useState(true)
   const [name, setName] = useState('')
   const [copied, setCopied] = useState(false)
   const [versionScope, setVersionScope] = useState('all')
@@ -74,6 +78,7 @@ export default function CreateShareDialog({ projectId, open, preset, target, ini
     const collect = preset === 'COLLECT'
     setName(`${target.name}${collect ? '收录' : delivery ? '交付' : '审阅'}`.slice(0, 100))
     setVersionScope('all')
+    setAllowApproval(preset === 'REVIEW')
     setAllowDownload(preset === 'DELIVERY')
     setAllowAttach(!delivery && !collect && !hideFeedback)
     setAllowComment(!delivery && !collect && !hideFeedback)
@@ -129,9 +134,10 @@ export default function CreateShareDialog({ projectId, open, preset, target, ini
     setError('')
     try {
       const collect = preset === 'COLLECT'
-      const permissions = collect ? ['upload'] : ['view', ...(!hideFeedback && allowComment ? ['comment'] : []), ...(allowDownload ? ['download'] : []), ...(!hideFeedback && allowAttach ? ['attach'] : [])]
+      const photoTarget = target.scopeType.startsWith('PHOTO')
+      const permissions = collect ? ['upload'] : ['view', ...(!hideFeedback && allowComment ? ['comment'] : []), ...(photoTarget && preset === 'REVIEW' && allowApproval ? ['approve'] : []), ...(allowDownload ? ['download'] : []), ...(!hideFeedback && allowAttach ? ['attach'] : [])]
       const onlyVersion = target.versions?.find(item => item.id === versionScope)
-      const scopeType = onlyVersion ? 'VIDEO_VERSION' : target.scopeType
+      const scopeType = onlyVersion ? (photoTarget ? 'PHOTO_VERSION' : 'VIDEO_VERSION') : target.scopeType
       const scopeId = onlyVersion ? onlyVersion.id : target.scopeId
       const effectivePassword = passwordEnabled ? (password.trim() || generateSharePasscode()) : ''
       if (passwordEnabled && !password.trim()) setPassword(effectivePassword)
@@ -222,13 +228,15 @@ export default function CreateShareDialog({ projectId, open, preset, target, ini
             )
           ) : (<>
             <label className="block text-sm font-medium">分享名称 <span className="text-destructive">*</span><input value={name} maxLength={100} onChange={event => setName(event.target.value)} className="mt-2 h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring" /></label>
-            {versions.length > 1 && <label className="mt-4 block text-sm font-medium">分享范围<select value={versionScope} onChange={event => setVersionScope(event.target.value)} className="mt-2 h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring"><option value="all">全部 {versions.length} 个版本（以后上传的新版本也算在内）</option>{versions.map((item, index) => <option key={item.id} value={item.id}>仅 {versionName(item)}{index === 0 ? '（最新）' : ''}</option>)}</select></label>}
+            {(versions.length > 1 || (target?.scopeType === 'PHOTO' && versions.length > 0)) && <label className="mt-4 block text-sm font-medium">分享范围<select value={versionScope} onChange={event => setVersionScope(event.target.value)} className="mt-2 h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring"><option value="all">全部 {versions.length} 个版本（以后上传的新版本也算在内）</option>{versions.map((item, index) => <option key={item.id} value={item.id}>仅 {versionName(item)}{index === 0 ? '（最新）' : ''}</option>)}</select></label>}
             <div className="mt-5 divide-y divide-border border-y border-border">
               {/* 收录链接只带 upload 一条权限，服务端也会这样落库，所以这两个开关不能出现。 */}
               {preset !== 'COLLECT' && <>
                 <ToggleRow checked={allowDownload} onChange={setAllowDownload} icon={Download} title="允许下载" description={preset === 'DELIVERY' ? '接收方可以下载交付文件' : '审阅者可以下载视频文件'} />
                 <ToggleRow checked={!hideFeedback && allowAttach} disabled={hideFeedback} onChange={(value) => { setAllowAttach(value); if (value) setAllowComment(true) }} icon={Paperclip} title="允许添加附件" description={hideFeedback ? '当前项目已开启「隐藏反馈区」，如需允许批注请先在项目设置中关闭' : '审阅者可以在评论中上传图片、文档等附件'} />
                 <ToggleRow checked={!hideFeedback && allowComment} disabled={hideFeedback} onChange={(value) => { setAllowComment(value); if (!value) setAllowAttach(false) }} icon={MessageSquare} title="允许批注" description={hideFeedback ? '当前项目已开启「隐藏反馈区」，如需允许批注请先在项目设置中关闭' : '接收方可以添加时间点和画面批注'} />
+                {target?.scopeType.startsWith('PHOTO') && preset === 'REVIEW' &&
+                  <ToggleRow checked={allowApproval} onChange={setAllowApproval} icon={ShieldCheck} title={t('allowApproval')} description={t('allowApprovalDescription')} />}
               </>}
               <ToggleRow checked={passwordEnabled} onChange={(value) => { setPasswordEnabled(value); setPassword(value ? (password || generateSharePasscode()) : '') }} icon={ShieldCheck} title="密码保护" description="打开链接时需要输入访问密码" />
             </div>

@@ -53,6 +53,7 @@ export async function GET(request: NextRequest) {
       select: {
         id: true,
         projectCode: true,
+        isSystemSample: true,
         title: true,
         slug: true,
         status: true,

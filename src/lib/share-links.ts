@@ -2,6 +2,7 @@ import crypto from 'crypto'
 import { prisma } from '@/lib/db'
 import { allocateShareToken } from '@/lib/share-tokens'
 import { beijingDayKey } from '@/lib/announcements/time'
+import { LIVE_PROJECT } from '@/lib/project-recycle-policy'
 
 export const SHARE_LINK_STATUSES = ['ACTIVE', 'REVOKED', 'EXPIRED'] as const
 
@@ -108,7 +109,7 @@ function toPolicy(link: ShareLinkRecord, project: any | null): SharePolicy {
 /** Resolve only link/project metadata; no videos or folders are loaded. */
 export async function resolveShareMetadata(token: string): Promise<ResolvedShareMetadata> {
   const link = await prisma.shareLink.findUnique({
-    where: { token },
+    where: { token, project: LIVE_PROJECT },
     select: { ...SHARE_LINK_POLICY_FIELDS, project: { select: SHARE_PROJECT_METADATA_SELECT } },
   })
   // Legacy master rows may still exist in the database; they are no longer an
@@ -153,7 +154,7 @@ export type HandoffShare = {
  */
 export async function resolveHandoffShare(token: string): Promise<HandoffShare | null> {
   const link = await prisma.shareLink.findUnique({
-    where: { token },
+    where: { token, project: LIVE_PROJECT },
     select: {
       token: true,
       projectId: true,
@@ -360,7 +361,7 @@ function digest(value: string): string {
  */
 export function sharePolicyFingerprint(
   policy: SharePolicy | null,
-  project: { allowReverseShare?: boolean | null } | null,
+  project: { allowReverseShare?: boolean | null; guestMode?: boolean; guestShowPhotos?: boolean } | null,
 ): string | null {
   if (!policy) return null
   return digest(JSON.stringify({
@@ -373,6 +374,7 @@ export function sharePolicyFingerprint(
     expiresAt: policy.expiresAt ? new Date(policy.expiresAt).getTime() : null,
     status: policy.status,
     allowReverseShare: Boolean(project?.allowReverseShare),
+    ...(isPhotoGuestShare(policy, project) ? { photoGuestOnly: true } : {}),
   }))
 }
 
@@ -401,9 +403,25 @@ export function shareAllowsUploads(
 /** Photos are project-level content: only a whole-project review/delivery link
  *  carries them. Folder/video/version links and collect links must not expose
  *  the project's photo albums alongside their scoped videos. */
+export const PHOTO_SHARE_SCOPES = ['PHOTO_ALBUM', 'PHOTO', 'PHOTO_VERSION'] as const
+
+export function isPhotoShareScope(scopeType?: string | null): boolean {
+  return PHOTO_SHARE_SCOPES.some(scope => scope === scopeType)
+}
+
+/** An open, explicitly scoped photo review may opt into the restricted viewer session. */
+export function isPhotoGuestShare(
+  policy: SharePolicy | null,
+  project: { guestMode?: boolean; guestShowPhotos?: boolean } | null,
+): boolean {
+  return Boolean(policy?.type === 'REVIEW' && policy.authMode === 'NONE' && policy.scopeId &&
+    isPhotoShareScope(policy.scopeType) && project?.guestMode && project.guestShowPhotos &&
+    linkPermissions(policy).includes('view'))
+}
+
 export function shareAllowsProjectPhotos(policy: SharePolicy | null): boolean {
   if (!policy) return true
-  return policy.type !== 'COLLECT' && policy.scopeType === 'PROJECT'
+  return policy.type !== 'COLLECT' && (policy.scopeType === 'PROJECT' || isPhotoShareScope(policy.scopeType))
 }
 
 /** No share token means an admin session; otherwise judge the link's scope. */

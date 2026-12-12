@@ -1,178 +1,55 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { prisma } from '@/lib/db'
-import { getShareContext } from '@/lib/auth'
-import { requireProjectAction } from '@/lib/project-authorization'
-import { rateLimit } from '@/lib/rate-limit'
-import { verifyProjectAccess } from '@/lib/project-access'
-import { generateAlbumAccessToken } from '@/lib/photo-access'
-import { shareTokenAllowsProjectPhotos } from '@/lib/share-links'
 import { z } from 'zod'
-import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
-import { logError } from '@/lib/logging'
+import { prisma, LIVE_PHOTO } from '@/lib/db'
+import { photoProjectAccess } from '@/lib/photo-policy'
+import { generatePhotoAccessToken } from '@/lib/photo-access'
+import { requireProjectAction } from '@/lib/project-authorization'
+import { lockPhotoProject } from '@/lib/photo-mutations'
 
-export const runtime = 'nodejs'
+type Context = { params: Promise<{ id: string }> }
+const nameSchema = z.object({ name: z.string().trim().min(1).max(100) })
 
-const createAlbumSchema = z.object({
-  name: z.string().trim().min(1).max(100),
-})
-
-// GET /api/projects/[id]/photo-albums - List albums with photo counts
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const locale = await getConfiguredLocale().catch(() => 'en')
-  const messages = await loadLocaleMessages(locale).catch(() => null)
-  const photoMessages = messages?.photos || {}
-
+export async function GET(request: NextRequest, { params }: Context) {
   const { id: projectId } = await params
-
-  const rateLimitResult = await rateLimit(request, {
-    windowMs: 60 * 1000,
-    maxRequests: 60,
-    message: photoMessages.tooManyRequests || 'Too many requests. Please slow down.',
-  }, 'photo-albums-list')
-  if (rateLimitResult) return rateLimitResult
-
-  try {
-    const project = await prisma.project.findUnique({
-      where: { id: projectId },
-      select: { id: true, sharePassword: true, authMode: true, guestShowPhotos: true },
-    })
-
-    if (!project) {
-      return NextResponse.json({ error: photoMessages.projectNotFound || 'Project not found' }, { status: 404 })
-    }
-
-    const accessCheck = await verifyProjectAccess(request, project.id, project.sharePassword, project.authMode, {
-      allowGuest: project.guestShowPhotos,
-      requiredPermission: 'view',
-    })
-    if (!accessCheck.authorized) {
-      return NextResponse.json({ error: photoMessages.unauthorized || 'Unauthorized' }, { status: 403 })
-    }
-    const shareContext = await getShareContext(request)
-    if (!accessCheck.isAdmin && !shareContext) {
-      return NextResponse.json({ error: photoMessages.unauthorized || 'Unauthorized' }, { status: 403 })
-    }
-    if (!(await shareTokenAllowsProjectPhotos(shareContext?.shareId))) {
-      return NextResponse.json({ error: photoMessages.unauthorized || 'Unauthorized' }, { status: 403 })
-    }
-
-    const albums = await prisma.photoAlbum.findMany({
-      where: { projectId },
-      orderBy: { createdAt: 'asc' },
-      include: {
-        coverPhoto: { select: { id: true, thumbnailPath: true } },
-        photos: {
-          where: {
-            uploadCompletedAt: { not: null },
-            thumbnailPath: { not: null },
-            // An uploaded-but-undecodable photo keeps its original bytes and can
-            // still be downloaded, so it must not become the album cover.
-            NOT: { fileType: { startsWith: 'INVALID' } },
-          },
-          orderBy: { createdAt: 'asc' },
-          take: 1,
-          select: { id: true },
-        },
-        _count: {
-          select: { photos: { where: { uploadCompletedAt: { not: null } } } },
-        },
-      },
-    })
-
-    // verifyProjectAccess already hands back a stable per-session bucket. The
-    // old `guest:${Date.now()}` fallback missed the album token cache on every
-    // request and graded an admin caller as a guest (photo-access derives
-    // isAdmin from the `admin:` prefix).
-    const sessionId = accessCheck.shareTokenSessionId
-      || `${accessCheck.isAdmin ? 'admin' : 'guest'}:${projectId}`
-
-    // Mint a content token per album so covers can render (cached per session).
-    // Cover: admin-selected photo when set (and processed), else first photo.
-    const serializedAlbums = await Promise.all(albums.map(async album => {
-      const coverId = (album.coverPhoto?.thumbnailPath ? album.coverPhoto.id : null) ?? album.photos[0]?.id ?? null
-      return {
-        id: album.id,
-        name: album.name,
-        photoCount: album._count.photos,
-        coverPhotoId: coverId,
-        contentToken: coverId
-          ? await generateAlbumAccessToken(album.id, projectId, request, sessionId, accessCheck.isGuest === true, shareContext?.permissions ?? [])
-          : null,
-        createdAt: album.createdAt,
-      }
-    }))
-
-    return NextResponse.json({ albums: serializedAlbums })
-  } catch (error) {
-    logError('Error fetching photo albums:', error)
-    return NextResponse.json(
-      { error: photoMessages.failedToFetchAlbums || 'Failed to fetch photo albums' },
-      { status: 500 }
-    )
-  }
+  const auth = await photoProjectAccess(request, projectId)
+  if (auth instanceof Response) return auth
+  const { scope, where } = auth
+  const contentToken = await generatePhotoAccessToken(auth, request)
+  if (scope.scopeType === 'PHOTO' || scope.scopeType === 'PHOTO_VERSION') return NextResponse.json({ albums: [], contentToken })
+  const albums = await prisma.photoAlbum.findMany({
+    where: { projectId, ...(scope.scopeType === 'PHOTO_ALBUM' ? { id: scope.scopeId ?? '' } : {}) },
+    orderBy: { name: 'asc' },
+    include: { photos: {
+      where: { AND: [where, LIVE_PHOTO, { status: { not: 'ROLLED_BACK' } }] },
+      orderBy: [{ name: 'asc' }, { version: 'desc' }],
+      select: { id: true, name: true, thumbnailPath: true, status: true },
+    } },
+  })
+  return NextResponse.json({
+    contentToken,
+    albums: albums.map(({ photos, ...album }) => {
+      const ready = photos.filter(photo => photo.status === 'READY' && photo.thumbnailPath)
+      const cover = ready.find(photo => photo.id === album.coverPhotoId)
+      const unique = new Map<string, string>()
+      for (const photo of ready) if (!unique.has(photo.name)) unique.set(photo.name, photo.id)
+      if (cover) unique.delete(cover.name)
+      const coverPhotoIds = [...(cover ? [cover.id] : []), ...unique.values()].slice(0, 3)
+      return { ...album, photoCount: new Set(photos.map(photo => photo.name)).size, coverPhotoIds, coverPhotoId: coverPhotoIds[0] ?? null, contentToken }
+    }),
+  })
 }
 
-// POST /api/projects/[id]/photo-albums - Create album (admin only)
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const locale = await getConfiguredLocale().catch(() => 'en')
-  const messages = await loadLocaleMessages(locale).catch(() => null)
-  const photoMessages = messages?.photos || {}
-
+export async function POST(request: NextRequest, { params }: Context) {
   const { id: projectId } = await params
-
-  const rateLimitResult = await rateLimit(request, {
-    windowMs: 60 * 1000,
-    maxRequests: 20,
-    message: photoMessages.tooManyRequests || 'Too many requests. Please slow down.',
-  }, 'photo-albums-create')
-  if (rateLimitResult) return rateLimitResult
-
-  try {
-    const access = await requireProjectAction(request, projectId, 'edit')
-    if (access instanceof Response) return access
-
-    const project = await prisma.project.findUnique({
-      where: { id: projectId },
-      select: { id: true },
-    })
-
-    if (!project) {
-      return NextResponse.json({ error: photoMessages.projectNotFound || 'Project not found' }, { status: 404 })
-    }
-
-    const body = await request.json()
-    const parsed = createAlbumSchema.safeParse(body)
-    if (!parsed.success) {
-      return NextResponse.json({ error: photoMessages.invalidAlbumName || 'Invalid album name' }, { status: 400 })
-    }
-
-    const album = await prisma.photoAlbum.create({
-      data: {
-        projectId,
-        name: parsed.data.name,
-      },
-    })
-
-    return NextResponse.json({
-      album: {
-        id: album.id,
-        name: album.name,
-        photoCount: 0,
-        coverPhotoId: null,
-        createdAt: album.createdAt,
-      },
-    })
-  } catch (error) {
-    logError('Error creating photo album:', error)
-    return NextResponse.json(
-      { error: photoMessages.failedToCreateAlbum || 'Failed to create photo album' },
-      { status: 500 }
-    )
-  }
+  const access = await requireProjectAction(request, projectId, 'edit')
+  if (access instanceof Response) return access
+  const parsed = nameSchema.safeParse(await request.json().catch(() => null))
+  if (!parsed.success) return NextResponse.json({ error: 'Invalid album name' }, { status: 400 })
+  return prisma.$transaction(async tx => {
+    await lockPhotoProject(tx, projectId)
+    const { name } = parsed.data
+    if (await tx.photoAlbum.count({ where: { projectId, name } })) return NextResponse.json({ error: 'Album name already exists' }, { status: 409 })
+    const album = await tx.photoAlbum.create({ data: { projectId, name } })
+    return NextResponse.json({ album: { ...album, photoCount: 0, coverPhotoIds: [] } }, { status: 201 })
+  })
 }

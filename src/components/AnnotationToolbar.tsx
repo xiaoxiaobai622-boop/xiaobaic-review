@@ -21,7 +21,7 @@ interface AnnotationToolbarProps {
   onOpacityChange: (opacity: number) => void
   onUndo: () => void
   onCancel: () => void
-  placement?: 'overlay' | 'composer'
+  placement?: 'overlay' | 'composer' | 'photo'
 }
 
 // Tailwind ring classes for color swatches
@@ -68,6 +68,7 @@ export default function AnnotationToolbar({
   const t = useTranslations('controls')
   const tCommon = useTranslations('common')
   const [minimized, setMinimized] = useState(false)
+  const photoOverlay = placement === 'photo'
   const currentStepIndex = closestStepIndex(strokeWidth)
 
   const decreaseWidth = () => {
@@ -112,7 +113,7 @@ export default function AnnotationToolbar({
             'flex h-8 w-max max-w-full origin-top items-center gap-0.5 overflow-x-auto rounded-md border border-border/70 bg-popover px-0.5 text-popover-foreground shadow-sm',
           )}
         >
-          <div className="flex shrink-0 items-center gap-1 px-0.5" aria-label="批注颜色">
+          <div className="flex shrink-0 items-center gap-1 px-0.5" aria-label={t('drawingColors')}>
             {ANNOTATION_COLORS.map((color) => (
               <button
                 key={color}
@@ -124,7 +125,7 @@ export default function AnnotationToolbar({
                 )}
                 style={{ backgroundColor: color }}
                 title={color}
-                aria-label={`选择颜色 ${color}`}
+                aria-label={t('selectDrawingColor', { color })}
                 aria-pressed={activeColor === color}
               />
             ))}
@@ -137,12 +138,12 @@ export default function AnnotationToolbar({
               type="button"
               onClick={decreaseWidth}
               disabled={currentStepIndex === 0}
-              aria-label="减小笔刷粗细"
+              aria-label={t('decreaseStrokeThickness')}
               className="inline-flex h-6 w-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
             >
               <Minus className="h-3.5 w-3.5" />
             </button>
-            <span className="flex h-5 w-5 items-center justify-center rounded bg-muted" aria-label={`笔刷粗细 ${currentStepIndex + 1}`}>
+            <span className="flex h-5 w-5 items-center justify-center rounded bg-muted" aria-label={t('strokeThicknessStep', { step: currentStepIndex + 1, total: STROKE_STEPS.length })}>
               <span
                 className="rounded-full bg-foreground"
                 style={{
@@ -155,7 +156,7 @@ export default function AnnotationToolbar({
               type="button"
               onClick={increaseWidth}
               disabled={currentStepIndex === STROKE_STEPS.length - 1}
-              aria-label="增大笔刷粗细"
+              aria-label={t('increaseStrokeThickness')}
               className="inline-flex h-6 w-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -169,7 +170,7 @@ export default function AnnotationToolbar({
               type="button"
               onClick={decreaseOpacity}
               disabled={currentOpacityIndex === 0}
-              aria-label="降低透明度"
+              aria-label={t('decreaseDrawingOpacity')}
               className="inline-flex h-6 w-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
             >
               <Minus className="h-3.5 w-3.5" />
@@ -181,7 +182,7 @@ export default function AnnotationToolbar({
               type="button"
               onClick={increaseOpacity}
               disabled={currentOpacityIndex === OPACITY_STEPS.length - 1}
-              aria-label="提高透明度"
+              aria-label={t('increaseDrawingOpacity')}
               className="inline-flex h-6 w-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -226,7 +227,7 @@ export default function AnnotationToolbar({
           motion.surface,
           motion.anchored,
           'z-30 flex shrink-0 origin-top items-center gap-1.5 rounded-lg border border-white/10 bg-black/85 px-2.5 py-1.5 text-white/80 shadow-2xl backdrop-blur-sm transition-colors hover:text-white',
-          placement === 'overlay' && 'absolute left-3 top-3'
+          'absolute left-3 top-3'
         )}
         title={t('showDrawingTools')}
       >
@@ -242,21 +243,23 @@ export default function AnnotationToolbar({
       data-side="bottom"
       aria-hidden={!open || undefined}
       inert={!open || undefined}
+      style={photoOverlay ? { maxWidth: 'calc(100% - 1.5rem)' } : undefined}
       className={cn(
         motion.surface,
         motion.anchored,
         'z-30 flex w-max origin-top items-center gap-1.5 rounded-xl border border-white/10 bg-black/85 px-2.5 py-2 shadow-2xl backdrop-blur-sm sm:px-3',
-        placement === 'overlay'
-          ? 'absolute left-1/2 top-3 max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-col'
-          : 'relative flex-row'
+        photoOverlay
+          ? 'absolute inset-x-3 top-3 mx-auto flex-col'
+          : 'absolute left-1/2 top-3 max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-col'
       )}
     >
       {/* Row 1: Drawing tools */}
-      <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+      <div className={cn('flex shrink-0 items-center gap-1 sm:gap-1.5',
+        photoOverlay && 'w-full min-w-0 flex-wrap justify-center [&>[aria-hidden=true]]:hidden')}>
         {([
-          ['freehand', Pencil, '画笔'],
-          ['arrow', ArrowUpRight, '箭头'],
-          ['rectangle', Square, '矩形'],
+          ['freehand', Pencil, t('drawFreehand')],
+          ['arrow', ArrowUpRight, t('drawArrow')],
+          ['rectangle', Square, t('drawRectangle')],
         ] as const).map(([tool, Icon, label]) => (
           <button
             key={tool}
@@ -272,7 +275,7 @@ export default function AnnotationToolbar({
         ))}
 
         {/* Separator */}
-        <div className="w-px h-5 sm:h-6 bg-white/20 mx-0.5 sm:mx-1" />
+        <div aria-hidden="true" className="w-px h-5 sm:h-6 bg-white/20 mx-0.5 sm:mx-1" />
 
         {/* Color Swatches */}
         {ANNOTATION_COLORS.map((color) => (
@@ -285,13 +288,13 @@ export default function AnnotationToolbar({
             } ${activeColor === color ? 'scale-125 ring-offset-1 ring-offset-black/80' : 'hover:scale-110'}`}
             style={{ backgroundColor: color }}
             title={color}
-            aria-label={`选择颜色 ${color}`}
+            aria-label={t('selectDrawingColor', { color })}
             aria-pressed={activeColor === color}
           />
         ))}
 
         {/* Separator */}
-        <div className="w-px h-5 sm:h-6 bg-white/20 mx-0.5 sm:mx-1" />
+        <div aria-hidden="true" className="w-px h-5 sm:h-6 bg-white/20 mx-0.5 sm:mx-1" />
 
         {/* Stroke Width */}
         <div className="flex items-center gap-0.5" title={t('strokeThickness')}>
@@ -299,7 +302,7 @@ export default function AnnotationToolbar({
             type="button"
             onClick={decreaseWidth}
             disabled={currentStepIndex === 0}
-            aria-label="减小笔刷粗细"
+            aria-label={t('decreaseStrokeThickness')}
             className={`p-1 sm:p-1.5 rounded-lg transition-colors ${
               currentStepIndex > 0
                 ? 'text-white/60 hover:text-white hover:bg-white/10'
@@ -308,7 +311,7 @@ export default function AnnotationToolbar({
           >
             <Minus className="w-3 h-3" />
           </button>
-          <div className="w-5 sm:w-6 flex items-center justify-center" title={`Thickness ${currentStepIndex + 1}/${STROKE_STEPS.length}`}>
+          <div className="w-5 sm:w-6 flex items-center justify-center" title={t('strokeThicknessStep', { step: currentStepIndex + 1, total: STROKE_STEPS.length })}>
             <div
               className="rounded-full bg-white"
               style={{
@@ -321,7 +324,7 @@ export default function AnnotationToolbar({
             type="button"
             onClick={increaseWidth}
             disabled={currentStepIndex === STROKE_STEPS.length - 1}
-            aria-label="增大笔刷粗细"
+            aria-label={t('increaseStrokeThickness')}
             className={`p-1 sm:p-1.5 rounded-lg transition-colors ${
               currentStepIndex < STROKE_STEPS.length - 1
                 ? 'text-white/60 hover:text-white hover:bg-white/10'
@@ -333,7 +336,7 @@ export default function AnnotationToolbar({
         </div>
 
         {/* Separator */}
-        <div className="w-px h-5 sm:h-6 bg-white/20 mx-0.5 sm:mx-1" />
+        <div aria-hidden="true" className="w-px h-5 sm:h-6 bg-white/20 mx-0.5 sm:mx-1" />
 
         {/* Opacity */}
         <div className="flex items-center gap-0.5" title={t('opacity')}>
@@ -341,7 +344,7 @@ export default function AnnotationToolbar({
             type="button"
             onClick={decreaseOpacity}
             disabled={currentOpacityIndex === 0}
-            aria-label="降低透明度"
+            aria-label={t('decreaseDrawingOpacity')}
             className={`p-1 sm:p-1.5 rounded-lg transition-colors ${
               currentOpacityIndex > 0
                 ? 'text-white/60 hover:text-white hover:bg-white/10'
@@ -357,7 +360,7 @@ export default function AnnotationToolbar({
             type="button"
             onClick={increaseOpacity}
             disabled={currentOpacityIndex === OPACITY_STEPS.length - 1}
-            aria-label="提高透明度"
+            aria-label={t('increaseDrawingOpacity')}
             className={`p-1 sm:p-1.5 rounded-lg transition-colors ${
               currentOpacityIndex < OPACITY_STEPS.length - 1
                 ? 'text-white/60 hover:text-white hover:bg-white/10'
@@ -369,7 +372,7 @@ export default function AnnotationToolbar({
         </div>
 
         {/* Separator */}
-        <div className="w-px h-5 sm:h-6 bg-white/20 mx-0.5 sm:mx-1" />
+        <div aria-hidden="true" className="w-px h-5 sm:h-6 bg-white/20 mx-0.5 sm:mx-1" />
 
         {/* Hide toolbar */}
         <button
@@ -384,7 +387,8 @@ export default function AnnotationToolbar({
       </div>
 
       {/* Row 2: Actions */}
-      <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+      <div className={cn('flex shrink-0 items-center gap-1 sm:gap-1.5',
+        photoOverlay && 'max-w-full flex-wrap justify-center')}>
         {/* Undo */}
         <button
           type="button"

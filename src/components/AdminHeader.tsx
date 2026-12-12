@@ -108,8 +108,8 @@ export default function AdminHeader() {
           <div className="flex items-center gap-2 sm:gap-3">
             <TeamExpiryBadge />
             <ThemeToggle className="h-11 shrink-0 rounded-lg px-3 shadow-sm sm:[&>select]:text-sm" />
-            <a
-              href="https://scnqe74t5owc.feishu.cn/wiki/UOxownMcRiBLeekZwcEc3BBAnc2?from=from_copylink"
+            <Link
+              href="/help"
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border bg-background shadow-sm transition-colors hover:bg-accent"
@@ -117,7 +117,7 @@ export default function AdminHeader() {
               title="帮助文档"
             >
               <CircleHelp className="h-5 w-5 text-foreground" />
-            </a>
+            </Link>
             <div ref={userMenuRef} className="relative">
               <button
                 onClick={() => setShowUserMenu(!showUserMenu)}

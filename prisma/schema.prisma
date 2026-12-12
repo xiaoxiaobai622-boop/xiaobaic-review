@@ -391,6 +391,7 @@ enum JoinRequestStatus {
 model Project {
   id              String  @id @default(cuid())
   projectCode     String
+  isSystemSample  Boolean @default(false)
   title           String
   slug            String  @unique
   shareSlug       String
@@ -482,6 +483,7 @@ model Project {
   shareLinks        ShareLink[] // Independent share records and scopes
   projectUploads    ProjectUpload[] // Client-submitted files via reverse share
   photoAlbums       PhotoAlbum[] // Photo gallery albums
+  photos            Photo[]
   recycleBinItems   RecycleBinItem[]
   members           ProjectMember[]
   inviteProjects    TeamInviteProject[]
@@ -493,6 +495,7 @@ model Project {
   @@index([groupId])
   @@index([teamId])
   @@index([teamId, createdAt])
+  @@index([teamId, isSystemSample])
 }
 
 enum ProjectStatus {
@@ -755,15 +758,32 @@ model PhotoAlbum {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  deletedAt DateTime?
   photos Photo[]
 
   @@index([projectId])
+  @@index([projectId, deletedAt])
 }
 
 model Photo {
   id      String     @id @default(cuid())
-  albumId String
-  album   PhotoAlbum @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  projectId String
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  albumId String?
+  album   PhotoAlbum? @relation(fields: [albumId], references: [id], onDelete: SetNull)
+
+  name String
+  version Int @default(1)
+  versionLabel String @default("v1")
+  status PhotoStatus @default(UPLOADING)
+  uploadProgress Int @default(0)
+  processingError String?
+  approved Boolean @default(false)
+  approvedAt DateTime?
+  reviewStatus VideoReviewStatus?
+  deletedAt DateTime?
+  thumbnailSize BigInt @default(0)
+  previewSize BigInt @default(0)
 
   fileName         String // ASCII storage name, matches the object key
   originalFileName String? // What the uploader named the file, Unicode preserved
@@ -784,6 +804,13 @@ model Photo {
   updatedAt DateTime @updatedAt
 
   coverOf PhotoAlbum[] @relation("AlbumCover")
+  assets PhotoAsset[]
+  comments Comment[]
+
+  @@unique([projectId, name, version])
+  @@index([projectId, deletedAt])
+  @@index([projectId, albumId, deletedAt])
+  @@index([projectId, name])
 
   @@index([albumId])
   @@index([albumId, uploadCompletedAt])
@@ -812,6 +839,38 @@ enum VideoReviewStatus {
   APPROVED
 }
 
+enum PhotoStatus {
+  UPLOADING
+  PROCESSING
+  READY
+  ERROR
+  ROLLED_BACK
+}
+
+model PhotoAsset {
+  id String @id @default(cuid())
+  photoId String
+  photo Photo @relation(fields: [photoId], references: [id], onDelete: Cascade)
+  fileName String
+  originalFileName String?
+  fileSize BigInt
+  fileType String
+  storagePath String
+  category String?
+  uploadedBy String?
+  uploadedByName String?
+  uploadedBySessionId String?
+  uploadCompletedAt DateTime?
+  commentId String?
+  comment Comment? @relation(fields: [commentId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([photoId])
+  @@index([commentId])
+  @@index([storagePath])
+}
+
 enum VideoStatus {
   UPLOADING
   PROCESSING
@@ -823,7 +882,9 @@ enum VideoStatus {
 model Comment {
   id           String   @id @default(cuid())
   projectId    String
-  videoId      String // All comments must be video-specific
+  videoId      String?
+  photoId      String?
+  photoVersion Int?
   videoVersion Int? // track which version this comment was for
   timecode     String // HH:MM:SS:FF format (e.g., "00:00:32:15" for 32 seconds 15 frames at given FPS)
   content      String
@@ -849,12 +910,15 @@ model Comment {
   replies  Comment[] @relation("CommentReplies")
 
   project Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  video   Video        @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  video   Video?       @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  photo   Photo?       @relation(fields: [photoId], references: [id], onDelete: Cascade)
   assets  VideoAsset[]
+  photoAssets PhotoAsset[]
   mentions CommentMention[]
 
   @@index([projectId])
   @@index([videoId])
+  @@index([photoId])
   @@index([parentId])
   @@index([userId])
   @@index([projectId, createdAt])
@@ -1202,7 +1266,7 @@ model ShareLink {
   token       String   @unique
   name        String
   type        String   @default("REVIEW") // REVIEW, DELIVERY, or COLLECT
-  scopeType   String   @default("PROJECT") // PROJECT, FOLDER, VIDEO, VIDEO_VERSION
+  scopeType   String   @default("PROJECT") // PROJECT, FOLDER, VIDEO, VIDEO_VERSION, PHOTO_ALBUM, PHOTO, PHOTO_VERSION
   scopeId     String?
   permissions String[] @default(["view", "comment"])
 

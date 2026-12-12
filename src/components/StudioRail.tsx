@@ -8,6 +8,7 @@ import { RailHomeGlyph } from '@/components/RailGlyphs'
 import RailSearch from '@/components/RailSearch'
 import RailFeedback from '@/components/RailFeedback'
 import RailSupport from '@/components/RailSupport'
+import RailHelp from '@/components/RailHelp'
 import RailWhatsNew from '@/components/RailWhatsNew'
 import RailNotifications from '@/components/RailNotifications'
 import RailAccountMenu from '@/components/RailAccountMenu'
@@ -60,6 +61,8 @@ export default function StudioRail() {
       <div className="flex-1" aria-hidden />
 
       <RailWhatsNew className={RAIL_ICON_BUTTON} />
+
+      <RailHelp className={RAIL_ICON_BUTTON} />
 
       <RailSupport className={RAIL_ICON_BUTTON} />
 

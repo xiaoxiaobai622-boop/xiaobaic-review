@@ -24,6 +24,7 @@ import {
   fetchProjectComments
 
 } from '@/lib/comment-helpers'
+import { createPhotoComment, listPhotoComments } from '@/lib/photo-comments-api'
 import { logError } from '@/lib/logging'
 import { emitCommentInAppNotifications, logInAppEmitResult } from '@/lib/in-app-notifications/emit'
 import { intersectMentionedViewers, resolveProjectViewers } from '@/lib/in-app-notifications/recipients'
@@ -51,6 +52,8 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
     const projectId = searchParams.get('projectId') ?? ''
+    const photoId = searchParams.get('photoId')
+    if (photoId) return listPhotoComments(request, photoId, projectId || undefined)
 
     const project = await prisma.project.findUnique({
       where: { id: projectId },
@@ -139,6 +142,7 @@ export async function GET(request: NextRequest) {
         projectId,
         parentId: null, // Only get top-level comments
         ...LIVE_COMMENT,
+        photoId: null,
         ...(scopedVideoIds ? { videoId: { in: Array.from(scopedVideoIds) } } : {}),
       },
       include: {
@@ -224,6 +228,10 @@ export async function POST(request: NextRequest) {
     const parsed = await safeParseBody(request, { maxBytes: 5_000_000 })
     if (!parsed.success) return parsed.response
     const body = parsed.data
+    if (body && typeof body === 'object' && !Array.isArray(body) && body.photoId) {
+      if (body.videoId) return NextResponse.json({ error: 'Select one media host' }, { status: 400 })
+      return createPhotoComment(request, body)
+    }
 
     // Older/stale share-page bundles may omit projectId for guest sessions.
     // Recover it only from the verified signed share token; normal validation
@@ -541,7 +549,7 @@ export async function POST(request: NextRequest) {
       comment: {
         id: comment.id,
         projectId: comment.projectId,
-        videoId: comment.videoId,
+        videoId,
         videoVersion: comment.videoVersion,
         parentId: comment.parentId,
         userId: comment.userId,

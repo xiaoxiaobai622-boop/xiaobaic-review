@@ -1,3 +1,4 @@
+import { checkTeamStorageQuota } from '@/lib/platform-access'
 import { Server } from '@tus/server'
 import { FileStore } from '@tus/file-store'
 import { prisma } from '@/lib/db'
@@ -232,10 +233,13 @@ const tusServer: Server = new Server({
 
         const photo = await prisma.photo.findUnique({
           where: { id: photoId },
-          select: { id: true },
+          select: { id: true, status: true, fileSize: true, project: { select: { status: true, teamId: true } } },
         })
 
         if (!photo) throw tusError(404, 'Photo record not found')
+        if (photo.status !== 'UPLOADING' || BigInt(upload.size ?? 0) !== photo.fileSize) throw tusError(400, 'Invalid photo upload')
+        if (photo.project.status === 'APPROVED') throw tusError(409, 'Project is approved')
+        if (!(await checkTeamStorageQuota(photo.project.teamId, photo.fileSize)).allowed) throw tusError(403, 'Storage quota exceeded')
       }
 
       return { metadata: upload.metadata }
@@ -422,7 +426,7 @@ async function handlePhotoUploadFinish(tusFilePath: string, upload: any, photoId
   const task = await prisma.$transaction(async (tx) => {
     await tx.photo.update({
       where: { id: photoId },
-      data: { fileType: actualFileType, fileSize: BigInt(fileSize), uploadCompletedAt: new Date() },
+      data: { fileType: actualFileType, fileSize: BigInt(fileSize), uploadCompletedAt: new Date(), status: 'PROCESSING', uploadProgress: 100 },
     })
     return recordDurableTask(tx, 'PROCESS_PHOTO', `process-photo:${photo.id}`, {
       photoId: photo.id,

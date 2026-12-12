@@ -7,13 +7,13 @@ import { decryptPhoneValue, encryptPhoneValue, hashPhone } from './phone-field'
  * expires. Missing a filter would show a client a video the team threw away, so
  * tombstones are hidden by default.
  */
-const VIDEO_READ_OPERATIONS = new Set([
+const TOMBSTONE_READ_OPERATIONS = new Set([
   'findMany', 'findFirst', 'findFirstOrThrow',
   'findUnique', 'findUniqueOrThrow',
   'count', 'aggregate', 'groupBy',
 ])
 
-const INCLUDE_DELETED_MARK = Symbol('includeDeletedVideos')
+const INCLUDE_DELETED_MARK = Symbol('includeDeletedMedia')
 
 /**
  * Pass as `where.deletedAt` on a Video read to include tombstones as well. Done this
@@ -21,8 +21,8 @@ const INCLUDE_DELETED_MARK = Symbol('includeDeletedVideos')
  * where version allocation needs a tombstone-aware max and a tombstone-blind
  * revision count in the same transaction.
  */
-export const INCLUDE_DELETED: Prisma.DateTimeNullableFilter<'Video'> =
-  Object.freeze({ [INCLUDE_DELETED_MARK]: true }) as Prisma.DateTimeNullableFilter<'Video'>
+export const INCLUDE_DELETED: Prisma.DateTimeNullableFilter =
+  Object.freeze({ [INCLUDE_DELETED_MARK]: true }) as Prisma.DateTimeNullableFilter
 
 /**
  * Spread into a nested `videos`/`_count.videos` read. Relation loads are not routed
@@ -36,11 +36,12 @@ export const LIVE_VIDEO = { deletedAt: null } as const
  * filter has to live in `where.video`, and Prisma rebuilds nested relation filters
  * from its schema, which drops the marker symbol this file's opt-out relies on.
  */
-export const LIVE_COMMENT = { video: LIVE_VIDEO } as const
+export const LIVE_PHOTO = { deletedAt: null } as const
+export const LIVE_PHOTO_ALBUM = { deletedAt: null } as const
+export const LIVE_COMMENT = { AND: [{ OR: [{ video: LIVE_VIDEO }, { photo: LIVE_PHOTO }] }] }
 
-function withoutTombstones(args: any) {
-  const where = args?.where
-  if (!where || typeof where !== 'object') return args
+function withoutTombstones<T>(args: T): T {
+  const where = (args as { where?: Record<string, unknown> } | undefined)?.where ?? {}
   if (where.deletedAt === INCLUDE_DELETED) {
     const { deletedAt: _ignored, ...rest } = where
     return { ...args, where: rest }
@@ -141,9 +142,9 @@ function phoneColumnModel(model?: string): boolean {
 function createClient() {
   return new PrismaClient().$extends({
     query: {
-      video: {
-        $allOperations({ args, query, operation }) {
-          if (!VIDEO_READ_OPERATIONS.has(operation)) return query(args)
+      $allModels: {
+        $allOperations({ model, args, query, operation }) {
+          if (!model || !['Video', 'Photo', 'PhotoAlbum'].includes(model) || !TOMBSTONE_READ_OPERATIONS.has(operation)) return query(args)
           return query(withoutTombstones(args))
         },
       },

@@ -3,7 +3,7 @@ import { prisma } from '@/lib/db'
 import { requireProjectAction } from '@/lib/project-authorization'
 import { encrypt } from '@/lib/encryption'
 import { getAppUrl } from '@/lib/url'
-import { sanitizeSharePermissions, formatShareLinkUrl } from '@/lib/share-links'
+import { sanitizeSharePermissions, formatShareLinkUrl, PHOTO_SHARE_SCOPES, isPhotoShareScope } from '@/lib/share-links'
 import { allocateShareToken } from '@/lib/share-tokens'
 import { logError } from '@/lib/logging'
 
@@ -11,7 +11,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 function cleanScopeType(value: unknown) {
-  return ['PROJECT', 'FOLDER', 'VIDEO', 'VIDEO_VERSION'].includes(String(value)) ? String(value) : null
+  return ['PROJECT', 'FOLDER', 'VIDEO', 'VIDEO_VERSION', ...PHOTO_SHARE_SCOPES].includes(String(value)) ? String(value) : null
 }
 
 function cleanType(value: unknown) {
@@ -22,6 +22,8 @@ async function assertScope(projectId: string, scopeType: string, scopeId: string
   if (scopeType === 'PROJECT') return true
   if (!scopeId) return false
   if (scopeType === 'FOLDER') return Boolean(await prisma.projectFolder.findFirst({ where: { id: scopeId, projectId }, select: { id: true } }))
+  if (scopeType === 'PHOTO_ALBUM') return Boolean(await prisma.photoAlbum.findFirst({ where: { id: scopeId, projectId } }))
+  if (isPhotoShareScope(scopeType)) return Boolean(await prisma.photo.findFirst({ where: { id: scopeId, projectId, status: { not: 'ROLLED_BACK' } } }))
   return Boolean(await prisma.video.findFirst({ where: { id: scopeId, projectId }, select: { id: true } }))
 }
 
@@ -67,7 +69,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     const body = await request.json()
     const type = cleanType(body.type)
-    const scopeType = cleanScopeType(body.scopeType) || 'PROJECT'
+    const scopeType = body.scopeType === undefined ? 'PROJECT' : cleanScopeType(body.scopeType)
+    if (!scopeType || (type === 'COLLECT' && isPhotoShareScope(scopeType))) return NextResponse.json({ error: 'Invalid share scope' }, { status: 400 })
     const scopeId = scopeType === 'PROJECT' ? null : (typeof body.scopeId === 'string' ? body.scopeId : null)
     if (!(await assertScope(id, scopeType, scopeId))) return NextResponse.json({ error: '分享范围不存在' }, { status: 400 })
     const authMode = ['NONE', 'PASSWORD', 'OTP', 'BOTH'].includes(body.authMode) ? body.authMode : 'PASSWORD'

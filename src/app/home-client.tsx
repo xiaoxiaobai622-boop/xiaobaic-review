@@ -133,7 +133,6 @@ const footerGroups = [
   },
 ]
 
-const HELP_URL = 'https://scnqe74t5owc.feishu.cn/wiki/UOxownMcRiBLeekZwcEc3BBAnc2'
 
 function PointColumns({ items }: { items: { icon: typeof History; title: string; detail: string; href?: string }[] }) {
   return (
@@ -416,7 +415,8 @@ export default function HomeClient() {
                 <div className={styles.navDrop} id="home-drop-resources">
                   <Link href="/whats-new">产品更新</Link>
                   <Link href="/news/beta">内测公告</Link>
-                  <a href={HELP_URL} target="_blank" rel="noopener noreferrer">帮助文档</a>
+                  {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Help serves its own document shell and client messages. */}
+                  <a href="/help">帮助文档</a>
                   <a href="#workflow">使用流程</a>
                   <Link href="/terms">服务条款</Link>
                   <Link href="/privacy">隐私政策</Link>
@@ -424,7 +424,8 @@ export default function HomeClient() {
               </div>
             </nav>
             <div className={styles.headerRight}>
-              <a className={styles.headerLink} href={HELP_URL} target="_blank" rel="noopener noreferrer">联系我们</a>
+              {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Help serves its own document shell and client messages. */}
+              <a className={styles.headerLink} href="/help#support">联系我们</a>
               {authChecked && !user && (
                 <Link className={styles.loginLink} href="/login">登录</Link>
               )}

@@ -35,6 +35,7 @@ export function parseSortKey(value: string | null | undefined): SortKey {
 export interface ProjectListItem {
   id: string
   projectCode: string
+  isSystemSample?: boolean
   slug: string
   /** The project's own short share code; null until that address has been minted. */
   shareCode?: string | null

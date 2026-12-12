@@ -1,5 +1,6 @@
 import type { MetadataRoute } from 'next'
 import { listPublicReleaseArticles } from '@/lib/announcements/public-whats-new'
+import { loadHelp } from '@/lib/help/content'
 import { loadDocs } from '@/lib/marketing/content'
 import { getSiteUrlFromRequest } from '@/lib/marketing/site-url'
 
@@ -50,5 +51,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       : undefined,
   }))
 
-  return [...statics, ...docs, ...news, ...releases]
+  const helpDocs = loadHelp().docs
+  const help: MetadataRoute.Sitemap = [
+    { url: `${site}/help`, lastModified: helpDocs.map(doc => doc.updatedOn).sort().at(-1) },
+    ...helpDocs.map(doc => ({ url: `${site}/help/${doc.slug}`, lastModified: doc.updatedOn })),
+  ]
+  return [...statics, ...docs, ...news, ...releases, ...help]
 }

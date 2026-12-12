@@ -428,7 +428,7 @@ const shapeSchema = z.discriminatedUnion('type', [
   rectangleShapeSchema,
 ])
 
-const annotationDataSchema = z.object({
+export const annotationDataSchema = z.object({
   version: z.literal(1),
   shapes: z.array(shapeSchema).min(1).max(200),
 })

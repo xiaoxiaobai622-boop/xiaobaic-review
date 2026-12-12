@@ -136,6 +136,7 @@ export async function proxy(request: NextRequest) {
 
   const requestHeaders = new Headers(request.headers)
   requestHeaders.set('x-nonce', nonce)
+  requestHeaders.set('x-vidx-route-path', url.pathname)
 
   // `/whats-new/category` has no category to render; rewrite to an ungenerated slug so
   // Next returns its real 404 status instead of a streamed 200 shell.

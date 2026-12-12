@@ -1,7 +1,8 @@
 import { Job } from 'bullmq'
 import sharp from 'sharp'
-import { prisma } from '../lib/db'
-import { downloadFile, uploadFile } from '../lib/storage'
+import { INCLUDE_DELETED, prisma } from '../lib/db'
+import { lockPhotoProject } from '../lib/photo-mutations'
+import { downloadFile, getStoredFileSize, uploadFile } from '../lib/storage'
 import { ALLOWED_PHOTO_TYPES, markInvalidFileType } from '../lib/file-validation'
 import { PhotoProcessingJob } from '../lib/queue'
 import fs from 'fs'
@@ -61,12 +62,20 @@ export async function processPhoto(job: Job<PhotoProcessingJob>) {
 
   try {
     const photo = await prisma.photo.findUnique({
-      where: { id: photoId },
-      include: { album: { select: { id: true, projectId: true } } },
+      where: { id: photoId, deletedAt: INCLUDE_DELETED },
+      select: { id: true, projectId: true, albumId: true, storagePath: true, thumbnailPath: true, previewPath: true, status: true },
     })
 
-    if (!photo) {
-      throw new Error(`Photo record not found: ${photoId}`)
+    if (!photo || photo.status === 'ROLLED_BACK') return
+    if (job.data.measureOnly && photo.thumbnailPath && photo.previewPath) {
+      const [thumbnailSize, previewSize] = await Promise.all([
+        getStoredFileSize(photo.thumbnailPath),
+        getStoredFileSize(photo.previewPath),
+      ])
+      if (thumbnailSize && previewSize) {
+        await prisma.photo.update({ where: { id: photo.id }, data: { thumbnailSize: BigInt(thumbnailSize), previewSize: BigInt(previewSize) } })
+        return
+      }
     }
 
     tempFilePath = path.join(TEMP_DIR, `${photoId}-photo`)
@@ -86,7 +95,7 @@ export async function processPhoto(job: Job<PhotoProcessingJob>) {
       const detected = fileType?.mime || 'unknown'
       await prisma.photo.update({
         where: { id: photoId },
-        data: { fileType: markInvalidFileType(detected) },
+        data: { fileType: markInvalidFileType(detected), status: 'ERROR', processingError: detected },
       })
       throw new Error(`File content is not an allowed photo type. Detected: ${detected}`)
     }
@@ -101,38 +110,49 @@ export async function processPhoto(job: Job<PhotoProcessingJob>) {
     } catch (error) {
       await prisma.photo.update({
         where: { id: photoId },
-        data: { fileType: markInvalidFileType(fileType.mime) },
+        data: { fileType: markInvalidFileType(fileType.mime), status: 'ERROR', processingError: 'Cannot decode image' },
       })
       const detail = error instanceof Error ? error.message : String(error)
       throw new Error(`Photo content cannot be decoded. Detected: ${fileType.mime}. ${detail}`, { cause: error })
     }
 
-    const project = await prisma.project.findUnique({ where: { id: photo.album.projectId }, select: { teamId: true } })
-    if (!project) throw new Error(`Project not found: ${photo.album.projectId}`)
-    const thumbnailPath = teamProjectStorageKey(project.teamId, photo.album.projectId, 'photos', photo.album.id, 'thumbs', `${photoId}.webp`)
-    await uploadFile(thumbnailPath, renditions.thumbnail, renditions.thumbnail.length, 'image/webp')
+    await prisma.$transaction(async tx => {
+      await lockPhotoProject(tx, photo.projectId)
+      const latest = await tx.photo.findUnique({ where: { id: photoId, deletedAt: INCLUDE_DELETED }, select: { status: true } })
+      if (!latest || latest.status === 'ROLLED_BACK') return
+      const project = await tx.project.findUniqueOrThrow({ where: { id: photo.projectId }, select: { teamId: true } })
+      const albumStorageSegment = photo.storagePath.split('/').at(-2) ?? photo.albumId ?? '_root'
+      const thumbnailPath = photo.thumbnailPath ?? teamProjectStorageKey(project.teamId, photo.projectId, 'photos', albumStorageSegment, 'thumbs', `${photoId}.webp`)
+      const previewPath = photo.previewPath ?? teamProjectStorageKey(project.teamId, photo.projectId, 'photos', albumStorageSegment, 'previews', `${photoId}.webp`)
+      await uploadFile(thumbnailPath, renditions.thumbnail, renditions.thumbnail.length, 'image/webp')
+      await uploadFile(previewPath, renditions.preview, renditions.preview.length, 'image/webp')
 
-    // Web-sized preview for the lightbox — large originals (25-90 MB PNGs)
-    // are far too slow to view inline; they remain available for download
-    const previewPath = teamProjectStorageKey(project.teamId, photo.album.projectId, 'photos', photo.album.id, 'previews', `${photoId}.webp`)
-    await uploadFile(previewPath, renditions.preview, renditions.preview.length, 'image/webp')
-
-    // EXIF orientation 5-8 swaps width/height for display
-    const orientationSwaps = (metadata.orientation || 1) >= 5
-    await prisma.photo.update({
-      where: { id: photoId },
-      data: {
-        fileType: fileType.mime,
-        thumbnailPath,
-        previewPath,
-        width: (orientationSwaps ? metadata.height : metadata.width) ?? null,
-        height: (orientationSwaps ? metadata.width : metadata.height) ?? null,
-      },
-    })
+      const orientationSwaps = (metadata.orientation || 1) >= 5
+      await tx.photo.update({
+        where: { id: photoId },
+        data: {
+          fileType: fileType.mime,
+          status: 'READY',
+          processingError: null,
+          uploadProgress: 100,
+          thumbnailSize: BigInt(renditions.thumbnail.length),
+          previewSize: BigInt(renditions.preview.length),
+          thumbnailPath,
+          previewPath,
+          width: (orientationSwaps ? metadata.height : metadata.width) ?? null,
+          height: (orientationSwaps ? metadata.width : metadata.height) ?? null,
+        },
+      })
+    }, { timeout: 60_000 })
 
     logMessage(`[WORKER] Photo ${photoId} processed successfully (${fileType.mime}, ${metadata.width}x${metadata.height})`)
   } catch (error) {
     logError(`[WORKER ERROR] Photo processing failed for ${photoId}`, error)
+    if (!job.data.measureOnly && job.attemptsMade + 1 >= (job.opts.attempts ?? 1)) {
+      await prisma.photo.updateMany({ where: { id: photoId, status: 'PROCESSING' }, data: {
+        status: 'ERROR', processingError: 'Photo processing did not finish',
+      } }).catch(() => {})
+    }
     throw error
   } finally {
     if (tempFilePath && fs.existsSync(tempFilePath)) {

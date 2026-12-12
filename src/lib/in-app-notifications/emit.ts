@@ -236,7 +236,9 @@ export interface CommentNotificationInput {
   comment: {
     id: string
     projectId: string
-    videoId: string
+    videoId: string | null
+    photoId?: string | null
+    photoVersion?: number | null
     videoVersion?: number | null
     parentId?: string | null
     userId?: string | null
@@ -259,10 +261,13 @@ export async function emitCommentInAppNotifications(
     if (!project) return { insertedEvents: 0, writtenNotifications: 0, recipients: 0 }
 
     const [video, parent] = await Promise.all([
-      prisma.video.findUnique({
+      comment.videoId ? prisma.video.findUnique({
         where: { id: comment.videoId },
         select: { name: true, version: true, versionLabel: true, fps: true },
-      }),
+      }) : comment.photoId ? prisma.photo.findUnique({
+        where: { id: comment.photoId },
+        select: { name: true, version: true, versionLabel: true },
+      }).then(photo => photo ? { ...photo, fps: null } : null) : Promise.resolve(null),
       comment.parentId
         ? prisma.comment.findUnique({
             where: { id: comment.parentId },
@@ -276,9 +281,11 @@ export async function emitCommentInAppNotifications(
       .filter((viewer) => !actorEmail || viewer.email?.trim().toLowerCase() !== actorEmail)
 
     const actorName = comment.authorName?.trim() || '团队成员'
-    const videoName = video?.name || '视频'
+    const videoName = video?.name || (comment.photoId ? '照片' : '视频')
     const versionLabel = video ? versionLabelOf(video.version, video.versionLabel) : ''
-    const deepLink = commentReviewLink({
+    const deepLink = comment.photoId
+      ? `/studio/projects/${comment.projectId}/share?photo=${encodeURIComponent(comment.photoId)}&comment=${encodeURIComponent(comment.id)}`
+      : commentReviewLink({
       projectId: comment.projectId,
       videoName: video?.name,
       version: comment.videoVersion ?? video?.version ?? undefined,
@@ -289,7 +296,7 @@ export async function emitCommentInAppNotifications(
     const basePayload: InAppPayload = {
       projectTitle: project.title,
       videoName,
-      timecode: comment.timecode,
+      ...(comment.photoId ? {} : { timecode: comment.timecode }),
       versionLabel,
       content: excerpt(comment.content),
       visibility: comment.visibility === 'INTERNAL' ? 'INTERNAL' : 'PUBLIC',
@@ -329,7 +336,7 @@ export async function emitCommentInAppNotifications(
           category: 'TEAM',
           teamId: project.teamId,
           projectId: comment.projectId,
-          videoId: comment.videoId,
+          videoId: comment.videoId ?? undefined,
           commentId: comment.id,
           actorUserId: comment.userId ?? null,
           actorName,
@@ -337,7 +344,7 @@ export async function emitCommentInAppNotifications(
           title: `${actorName} 在《${videoName}》新增了批注`,
           body: excerpt(comment.content),
           deepLink,
-          aggregateKey: `comment_batch:${comment.projectId}:${comment.videoId}:${actor}:${bucket}`,
+          aggregateKey: `comment_batch:${comment.projectId}:${comment.photoId ?? comment.videoId}:${actor}:${bucket}`,
           aggregateTitle: (count) => count === 1
             ? `${actorName} 在《${videoName}》新增了批注`
             : `${actorName} 在《${videoName}》新增了 ${count} 条批注`,
@@ -352,7 +359,7 @@ export async function emitCommentInAppNotifications(
           category: 'MENTION',
           teamId: project.teamId,
           projectId: comment.projectId,
-          videoId: comment.videoId,
+          videoId: comment.videoId ?? undefined,
           commentId: comment.id,
           actorUserId: comment.userId ?? null,
           actorName,
@@ -370,7 +377,7 @@ export async function emitCommentInAppNotifications(
           category: 'MENTION',
           teamId: project.teamId,
           projectId: comment.projectId,
-          videoId: comment.videoId,
+          videoId: comment.videoId ?? undefined,
           commentId: comment.id,
           actorUserId: comment.userId ?? null,
           actorName,
@@ -554,6 +561,7 @@ export async function emitVideoReadyInAppNotification(videoId: string): Promise<
 export interface ApprovalNotificationInput {
   projectId: string
   videoId?: string | null
+  photoId?: string | null
   approved: boolean
   isComplete?: boolean
   actorUserId?: string | null
@@ -573,7 +581,10 @@ export async function emitApprovalInAppNotification(
           where: { id: input.videoId },
           select: { id: true, name: true, version: true, versionLabel: true, fps: true },
         })
-      : null
+      : input.photoId ? await prisma.photo.findUnique({
+          where: { id: input.photoId },
+          select: { id: true, name: true, version: true, versionLabel: true },
+        }).then(photo => photo ? { ...photo, fps: null } : null) : null
 
     const recipients = await resolveProjectLeads(input.projectId, { excludeUserId: input.actorUserId })
     if (recipients.length === 0) {
@@ -597,8 +608,9 @@ export async function emitApprovalInAppNotification(
       : video
         ? `${actorName} 取消了《${video.name}》的通过状态`
         : `${actorName} 将《${project.title}》退回审阅`
-    const deepLink = video
-      ? commentReviewLink({
+    const deepLink = input.photoId
+      ? `/studio/projects/${project.id}/share?photo=${encodeURIComponent(input.photoId)}`
+      : video ? commentReviewLink({
           projectId: project.id,
           videoName: video.name,
           version: video.version,
@@ -616,7 +628,7 @@ export async function emitApprovalInAppNotification(
       category: 'TEAM',
       teamId: project.teamId,
       projectId: project.id,
-      videoId: video?.id ?? null,
+      videoId: input.photoId ? null : video?.id ?? null,
       actorUserId: input.actorUserId ?? null,
       actorName,
       recipient,

@@ -30,6 +30,7 @@ export interface ProjectUploadProcessingJob {
 export interface PhotoProcessingJob {
   photoId: string
   storagePath: string
+  measureOnly?: boolean
 }
 
 export interface ExternalNotificationJob {

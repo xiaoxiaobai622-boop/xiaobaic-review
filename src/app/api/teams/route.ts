@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db'
 import { getCurrentUserFromRequest } from '@/lib/auth'
 import { randomBytes } from 'crypto'
 import { BETA_PLAN, BETA_QUOTA } from '@/lib/platform-access'
+import { seedTeamOnboardingProject } from '@/lib/team-onboarding-project'
 import { allocateTeamId, nextTeamIdentifier } from '@/lib/team-id'
 import {
   checkWechatText,
@@ -117,6 +118,7 @@ export async function POST(request: NextRequest) {
       },
     })
 
+    await seedTeamOnboardingProject(tx, { teamId: created.id, creatorUserId: authResult.id })
     return created
   })
 

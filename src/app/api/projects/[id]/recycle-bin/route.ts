@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { requireProjectAction } from '@/lib/project-authorization'
-import { permanentlyDeleteRecycleBinItem, purgeExpiredRecycleBinItems, restoreRecycleBinItem } from '@/lib/recycle-bin'
+import { isRestorablePhotoItem, permanentlyDeleteRecycleBinItem, purgeExpiredRecycleBinItems, restoreRecycleBinItem } from '@/lib/recycle-bin'
 
 export const runtime = 'nodejs'
 
@@ -34,7 +34,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         metadata: item.metadata,
         deletedAt: item.deletedAt,
         expiresAt: item.expiresAt,
-        restorable: videoId !== null && restorableVideoIds.has(videoId),
+        restorable: isRestorablePhotoItem(item) || (videoId !== null && restorableVideoIds.has(videoId)),
         daysRemaining: Math.max(0, Math.ceil((item.expiresAt.getTime() - now) / (24 * 60 * 60 * 1000))),
       }
     }),

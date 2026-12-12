@@ -23,11 +23,12 @@ type TooltipSide = 'top' | 'bottom'
 
 interface FrameioMetaTooltipProps {
   title: string
+  alwaysShow?: boolean
   className?: string
   children: ReactNode
 }
 
-export default function FrameioMetaTooltip({ title, className, children }: FrameioMetaTooltipProps) {
+export default function FrameioMetaTooltip({ title, alwaysShow = false, className, children }: FrameioMetaTooltipProps) {
   const id = useId().replace(/:/g, '')
   const triggerRef = useRef<HTMLElement | null>(null)
   const tooltipRef = useRef<HTMLDivElement | null>(null)
@@ -87,14 +88,14 @@ export default function FrameioMetaTooltip({ title, className, children }: Frame
       const trigger = triggerRef.current
       if (!trigger) return
       const isTruncated = trigger.scrollWidth > trigger.clientWidth || trigger.scrollHeight > trigger.clientHeight
-      if (!isTruncated) return
+      if (!alwaysShow && !isTruncated) return
       openRef.current = true
       exitingRef.current = false
       setEntering(true)
       setExiting(false)
       setOpen(true)
     }, SHOW_DELAY_MS)
-  }, [clearHide, clearShow])
+  }, [alwaysShow, clearHide, clearShow])
 
   useLayoutEffect(() => {
     if (!open) return

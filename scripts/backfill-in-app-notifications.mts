@@ -50,7 +50,7 @@ async function viewersFor(projectId: string) {
 
 async function buildCommentRows() {
   const comments = await prisma.comment.findMany({
-    where: { createdAt: { gte: since } },
+    where: { createdAt: { gte: since }, videoId: { not: null } },
     orderBy: { createdAt: 'asc' },
     take: limit,
     select: {
@@ -72,6 +72,7 @@ async function buildCommentRows() {
   })
 
   for (const comment of comments) {
+    if (!comment.videoId) continue
     const viewers = await viewersFor(comment.projectId)
     const actorEmail = comment.authorEmail?.trim().toLowerCase()
     const eligible = viewers.filter(

@@ -15,7 +15,8 @@ import { UnapproveModal } from './UnapproveModal'
 import { FeishuPushButton } from './FeishuPushButton'
 import { apiPost, apiPatch, apiDelete, apiFetch } from '@/lib/api-client'
 import { groupBy } from '@/lib/array-compat'
-import { cardArtFor } from '@/lib/project-art'
+import { cardArtFor, ONBOARDING_PROJECT_COVER, projectCoverFor } from '@/lib/project-art'
+import { cn } from '@/lib/utils'
 
 interface ProjectCapabilities {
   canManageSettings: boolean
@@ -57,6 +58,7 @@ interface ProjectActionsProps {
 
 export default function ProjectActions({ project, videos, onRefresh, bare = false, onShareReview, onCreateCollectLink, onCopyCollectLink, onOpenSettings, onOpenMembers, shares, capabilities, canArchiveProject, canDeleteProject }: ProjectActionsProps) {
   const t = useTranslations('projects')
+  const trash = useTranslations('projects.projectRecycle')
   const tc = useTranslations('common')
   const locale = useLocale()
   const router = useRouter()
@@ -187,12 +189,17 @@ export default function ProjectActions({ project, videos, onRefresh, bare = fals
     // Prevent double-clicks during deletion
     if (isDeleting) return
 
-    if (!await appConfirm(t('deleteConfirm'))) {
+    if (!await appConfirm(project.isSystemSample ? {
+      title: trash('move'),
+      message: trash('moveConfirm', { title: project.title }),
+      confirmLabel: trash('move'),
+      tone: 'destructive',
+    } : t('deleteConfirm'))) {
       return
     }
 
     // Double confirmation for safety
-    if (!await appConfirm(t('deleteLastWarning'))) {
+    if (!project.isSystemSample && !await appConfirm(t('deleteLastWarning'))) {
       return
     }
 
@@ -254,6 +261,8 @@ export default function ProjectActions({ project, videos, onRefresh, bare = fals
   const ShellHeader: ElementType = bare ? 'div' : CardHeader
   const ShellContent: ElementType = bare ? 'div' : CardContent
   const ShellTitle: ElementType = bare ? 'span' : CardTitle
+  const cover = projectCoverFor(project)
+  const isTutorialCover = cover === ONBOARDING_PROJECT_COVER
   const titleClass = bare ? 'block min-w-0 truncate text-[20px] font-semibold leading-none tracking-tight' : 'truncate text-[20px]'
 
   return (
@@ -281,7 +290,10 @@ export default function ProjectActions({ project, videos, onRefresh, bare = fals
               onClick={() => setProjectMenuOpen((open) => !open)}
               className="flex w-full min-w-0 items-center gap-[16px] rounded-[8px] text-left outline-none transition-colors hover:bg-foreground/[0.04] dark:hover:bg-foreground/[0.08] focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <span className="relative h-[48px] w-[48px] shrink-0 overflow-hidden rounded-[8px]">
+              <span className={cn(
+                'relative h-[48px] w-[48px] shrink-0 rounded-[8px]',
+                isTutorialCover ? 'overflow-clip' : 'overflow-hidden',
+              )}>
                 <span
                   data-project-art
                   aria-hidden="true"
@@ -291,9 +303,19 @@ export default function ProjectActions({ project, videos, onRefresh, bare = fals
                   <i className="art-l2" />
                   <i className="art-l3" />
                 </span>
-                {project.coverImageUrl && (
+                {cover && (
                   // eslint-disable-next-line @next/next/no-img-element -- same cover layer as the project card.
-                  <img src={project.coverImageUrl} alt="" className="absolute inset-0 z-[4] h-full w-full object-cover" />
+                  <img
+                    key={cover}
+                    src={cover}
+                    alt=""
+                    className={cn(
+                      'absolute inset-0 z-[4] h-full w-full object-cover',
+                      // Frame the clapperboard above the title area in the 48px square.
+                      isTutorialCover && 'origin-top translate-x-px -translate-y-[2px] scale-[1.9]',
+                    )}
+                    onError={(event) => { event.currentTarget.style.display = 'none' }}
+                  />
                 )}
               </span>
               <span className="flex min-w-0 flex-1 flex-col">
@@ -510,7 +532,7 @@ export default function ProjectActions({ project, videos, onRefresh, bare = fals
               className={ACTION_ROW_DESTRUCTIVE}
             >
               <Trash2 className="h-4 w-4 shrink-0" strokeWidth={2.5} />
-              {isDeleting ? tc('deleting') : t('deleteProject')}
+              {isDeleting ? tc('deleting') : project.isSystemSample ? trash('move') : t('deleteProject')}
             </button>
             </>)}
           </SharedHover>

@@ -6,12 +6,14 @@ import type { AuthUser, ShareTokenFailure } from '@/lib/auth'
 import { SHARE_ERROR_CODES } from '@/lib/share-error-codes'
 import { logShareDenial, requestEndpoint, shareTokenFromPath } from '@/lib/share-auth'
 import type { Prisma, PrismaClient } from '@prisma/client'
+import { LIVE_PROJECT } from './project-recycle-policy'
 
 type DbClient = PrismaClient | Prisma.TransactionClient
 
 export function projectAccessWhere(user: AuthUser, teamId?: string | null): Prisma.ProjectWhereInput {
   const scopedTeamId = teamId || user.authorizedTeamId
   return {
+    ...LIVE_PROJECT,
     team: {
       members: {
         some: {
@@ -130,6 +132,7 @@ function projectAccessWhereForUser(user: AuthUser, projectId: string): Prisma.Pr
 
   return {
     id: projectId,
+    ...LIVE_PROJECT,
     ...(user.authorizedTeamId ? { teamId: user.authorizedTeamId } : {}),
     team: {
       members: {
@@ -318,10 +321,11 @@ export async function findAccessibleVideo(
   return video
 }
 
-export async function canAdministerProject(db: DbClient, user: AuthUser, projectId: string) {
+export async function canAdministerProject(db: DbClient, user: AuthUser, projectId: string, options?: { includeRecycled?: boolean }) {
   const project = await db.project.findFirst({
     where: {
       id: projectId,
+      ...(options?.includeRecycled ? {} : LIVE_PROJECT),
       ...(user.authorizedTeamId ? { teamId: user.authorizedTeamId } : {}),
       team: {
         status: 'ACTIVE',
@@ -343,6 +347,7 @@ export async function canManageProjectApproval(db: DbClient, user: AuthUser, pro
   const project = await db.project.findFirst({
     where: {
       id: projectId,
+      ...LIVE_PROJECT,
       ...(user.authorizedTeamId ? { teamId: user.authorizedTeamId } : {}),
       team: {
         status: 'ACTIVE',

@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db'
+import { SYSTEM_SHARED_STORAGE_PREFIX } from '@/lib/storage-keys'
 
 export const BETA_PLAN = 'BETA'
 
@@ -51,8 +52,11 @@ export async function getTeamQuota(teamId: string) {
 export async function getTeamUsage(teamId: string) {
   const [members, projects, videos] = await Promise.all([
     prisma.teamMember.count({ where: { teamId, status: 'ACTIVE' } }),
-    prisma.project.count({ where: { teamId } }),
-    prisma.video.count({ where: { project: { teamId } } }),
+    prisma.project.count({ where: { teamId, isSystemSample: false } }),
+    prisma.video.count({ where: {
+      project: { teamId },
+      originalStoragePath: { not: { startsWith: SYSTEM_SHARED_STORAGE_PREFIX } },
+    } }),
   ])
   return { members, projects, videos }
 }
@@ -93,12 +97,20 @@ function teamStorageUsageRows(teamIds: string[] | null) {
       FROM "ProjectUpload" u JOIN "Project" p ON p.id = u."projectId"
       WHERE (${teamIds}::text[] IS NULL OR p."teamId" = ANY(${teamIds}::text[])) AND u."uploadCompletedAt" IS NOT NULL AND u."fileSize" > 0
       UNION ALL
-      SELECT p."teamId", al."projectId", ph."storagePath", ph."fileSize", false, 'photo', 4
-      FROM "Photo" ph JOIN "PhotoAlbum" al ON al.id = ph."albumId" JOIN "Project" p ON p.id = al."projectId"
-      WHERE (${teamIds}::text[] IS NULL OR p."teamId" = ANY(${teamIds}::text[])) AND ph."uploadCompletedAt" IS NOT NULL AND ph."fileSize" > 0
+      SELECT p."teamId", ph."projectId", obj.path, obj.bytes, (ph."deletedAt" IS NOT NULL), 'photo', 4
+      FROM "Photo" ph JOIN "Project" p ON p.id = ph."projectId"
+      CROSS JOIN LATERAL (VALUES (ph."storagePath", ph."fileSize"), (ph."thumbnailPath", ph."thumbnailSize"), (ph."previewPath", ph."previewSize")) AS obj(path, bytes)
+      WHERE (${teamIds}::text[] IS NULL OR p."teamId" = ANY(${teamIds}::text[]))
+        AND ph."uploadCompletedAt" IS NOT NULL AND obj.path IS NOT NULL AND obj.bytes > 0
+      UNION ALL
+      SELECT p."teamId", ph."projectId", a."storagePath", a."fileSize", (ph."deletedAt" IS NOT NULL), 'photo', 5
+      FROM "PhotoAsset" a JOIN "Photo" ph ON ph.id = a."photoId" JOIN "Project" p ON p.id = ph."projectId"
+      WHERE (${teamIds}::text[] IS NULL OR p."teamId" = ANY(${teamIds}::text[]))
+        AND a."uploadCompletedAt" IS NOT NULL AND a."fileSize" > 0
     ), deduped AS (
       SELECT DISTINCT ON ("teamId", path) "teamId", "projectId", bytes, "inBin", source
-      FROM named ORDER BY "teamId", path, "inBin" ASC, bytes DESC, rank ASC
+      FROM named WHERE path NOT LIKE 'system/%'
+      ORDER BY "teamId", path, "inBin" ASC, bytes DESC, rank ASC
     )
     SELECT "teamId", "projectId", source, "inBin", sum(bytes)::bigint AS bytes
     FROM deduped GROUP BY "teamId", "projectId", source, "inBin"

@@ -13,6 +13,8 @@ interface ProjectFolderCardProps {
   showInfo?: boolean
   titleLines?: 1 | 2
   selected?: boolean
+  showSelection?: boolean
+  hideMenu?: boolean
   onToggleSelected?: () => void
   maxWidth?: string
   menuOpen: boolean
@@ -27,7 +29,7 @@ interface ProjectFolderCardProps {
 }
 
 export default function ProjectFolderCard({
-  folder, coverUrls, count, showInfo = true, titleLines = 1, selected = false, onToggleSelected, maxWidth, menuOpen, menuButtonRef, dropTarget,
+  folder, coverUrls, count, showInfo = true, titleLines = 1, selected = false, showSelection, hideMenu = false, onToggleSelected, maxWidth, menuOpen, menuButtonRef, dropTarget,
   onOpen, onMenuClick, onDragEnter, onDragOver, onDragLeave, onDrop,
 }: ProjectFolderCardProps) {
   const t = useTranslations('projects')
@@ -38,6 +40,7 @@ export default function ProjectFolderCard({
       data-project-folder={folder.id}
       data-drop-target={dropTarget ? 'true' : undefined}
       data-selected={selected ? 'true' : undefined}
+      data-photo-selection={showSelection === undefined ? undefined : showSelection ? 'active' : 'available'}
       className={styles.card}
       style={{ maxWidth }}
       onDragEnter={onDragEnter}
@@ -49,7 +52,7 @@ export default function ProjectFolderCard({
         <button
           type="button"
           className={`${styles.checkbox} ${selected ? styles.checkboxSelected : ''}`}
-          aria-label="选择文件夹"
+          aria-label={t('selectFolder', { name: folder.name })}
           aria-pressed={selected}
           onClick={(event) => {
             event.stopPropagation()
@@ -102,7 +105,7 @@ export default function ProjectFolderCard({
           )}
         </div>
       </div>
-      {showInfo && (
+      {showInfo && !hideMenu && (
         <button
           ref={menuButtonRef}
           type="button"

@@ -1,7 +1,7 @@
 'use client'
 /* eslint-disable @next/next/no-img-element -- 封面已由服务端转成 WebP，按 16:9 固定裁切，不需要 next/image 再优化 */
 
-import { cardArtFor } from '@/lib/project-art'
+import { cardArtFor, projectCoverFor } from '@/lib/project-art'
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import Link from 'next/link'
@@ -427,7 +427,7 @@ function ProjectCard({
       )}
       <button type="button" role="menuitem" data-hover-item className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[13px] text-destructive text-left" onClick={() => onDeleteRequest(project)}>
         <Trash2 className="w-3.5 h-3.5" />
-        {tc('delete')}
+        {project.isSystemSample ? t('projectRecycle.move') : tc('delete')}
       </button>
     </SharedHover>
   )
@@ -463,6 +463,7 @@ function ProjectCard({
   }
 
   const art = cardArtFor(project)
+  const cover = projectCoverFor(project)
 
   return (
     /* eslint-disable-next-line jsx-a11y/role-supports-aria-props -- option-b 的选中托盘按 aria-selected 着色 */
@@ -506,10 +507,11 @@ function ProjectCard({
             <i className="art-l2" />
             <i className="art-l3" />
           </div>
-          {project.coverImageUrl && (
+          {cover && (
             <img
+              key={cover}
               data-project-cover-image
-              src={project.coverImageUrl}
+              src={cover}
               alt=""
               draggable={false}
               loading="lazy"
@@ -690,6 +692,7 @@ export default function ProjectsDashboard({
   const archPresence = usePresence(archOpen, 210)
   const retainedSettingsProject = useRetainedValue(settingsProject, 150)
   const retainedDeleteTarget = useRetainedValue(deleteTarget, 150)
+  const recyclingSample = retainedDeleteTarget.value?.isSystemSample
 
   useEffect(() => {
     if (!batchBarPresence.mounted) return
@@ -1386,16 +1389,18 @@ export default function ProjectsDashboard({
       <Dialog open={retainedDeleteTarget.open} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>{t('deleteConfirmTitle')}</DialogTitle>
+            <DialogTitle>{t(recyclingSample ? 'projectRecycle.move' : 'deleteConfirmTitle')}</DialogTitle>
             <DialogDescription>
-              {t('deleteConfirmBody', { title: retainedDeleteTarget.value?.title || '' })}
+              {t(recyclingSample ? 'projectRecycle.moveConfirm' : 'deleteConfirmBody', { title: retainedDeleteTarget.value?.title || '' })}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <DialogClose asChild>
               <Button variant="outline" disabled={busy}>{tc('cancel')}</Button>
             </DialogClose>
-            <Button variant="destructive" onClick={handleDelete} disabled={busy}>{tc('delete')}</Button>
+            <Button variant="destructive" onClick={handleDelete} disabled={busy}>
+              {recyclingSample ? t('projectRecycle.move') : tc('delete')}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

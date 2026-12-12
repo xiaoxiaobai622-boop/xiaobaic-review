@@ -15,8 +15,9 @@ import { syncCompanyToDirectory } from '@/lib/client-directory-sync'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import { logError, logMessage } from '@/lib/logging'
 import { recordTeamAuditEvent } from '@/lib/team-audit'
-import { dispatchDurableTask, recordDurableTask } from '@/lib/durable-tasks'
-import { teamProjectStorageKey } from '@/lib/storage-keys'
+import { dispatchDurableTask } from '@/lib/durable-tasks'
+import { stageProjectDeletion } from '@/lib/project-deletion'
+import { recycleSystemSample } from '@/lib/recycle-bin'
 import { hasProgressivePlayback, canPlaySourceQuality } from '@/lib/video-playback'
 import {
   checkWechatText,
@@ -102,7 +103,7 @@ export async function GET(
         },
         ...(includeComments ? {
           comments: {
-            where: { parentId: null, ...LIVE_COMMENT },
+            where: { parentId: null, photoId: null, ...LIVE_COMMENT },
             include: {
               user: { select: COMMENT_USER_SELECT },
               replies: {
@@ -628,84 +629,46 @@ export async function DELETE(
 
   try {
     const { id } = await params
-    if (!(await canAdministerProject(prisma, authResult, id))) {
+    if (!(await canAdministerProject(prisma, authResult, id, { includeRecycled: true }))) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 })
     }
-    const project = await prisma.project.findUnique({
-      where: { id },
-      include: {
-        // Tombstones included: a video still sitting in the recycle bin belongs to
-        // this project, so its files have to be reclaimed with everything else.
-        videos: { include: { assets: true } },
-        projectUploads: true,
-      },
-    })
+    const projectType = await prisma.project.findUnique({ where: { id }, select: { isSystemSample: true } })
+    const invalidateSessions = async () => {
+      try {
+        const count = await invalidateShareTokensByProject(id)
+        logMessage(`[SECURITY] Project removal invalidated ${count} share sessions`)
+      } catch (error) {
+        logError('[SECURITY] Failed to invalidate sessions during project removal:', error)
+      }
+    }
+    // Ordinary project deletion cascades the records used to find share sessions.
+    if (projectType && !projectType.isSystemSample) await invalidateSessions()
 
-    if (!project) {
+    const result = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM "Project" WHERE id = ${id} FOR UPDATE`
+      const project = await tx.project.findUnique({
+        where: { id, teamId: authResult.authorizedTeamId },
+        select: { id: true, title: true, status: true, isSystemSample: true },
+      })
+      if (!project) return null
+      if (project.isSystemSample) {
+        const item = await recycleSystemSample(tx, project)
+        return { softDeleted: true, itemId: item.id } as const
+      }
+      return { softDeleted: false, taskId: await stageProjectDeletion(tx, id) } as const
+    })
+    if (!result) {
       return NextResponse.json({ error: projectMessages.projectNotFoundApi || 'Project not found' }, { status: 404 })
     }
 
-    // Collect every stored file referenced by this project's videos, their
-    // assets, and reverse-share uploads. Deleting each explicitly (rather than
-    // relying solely on the directory sweep below) ensures files are removed
-    // even when the recursive/prefix delete can't run — e.g. S3 without
-    // ListBucket, or a flaky network-backed mount.
-    const filePaths: (string | null)[] = []
-    for (const video of project.videos) {
-      filePaths.push(
-        video.originalStoragePath,
-        video.preview2160Path,
-        video.preview1080Path,
-        video.preview720Path,
-        (video as any).hlsPath,
-        video.sourceQualityPath,
-        video.cleanPreview2160Path,
-        video.cleanPreview1080Path,
-        video.cleanPreview720Path,
-        video.thumbnailPath,
-        ...video.assets.map((asset) => asset.storagePath),
-      )
+    if (result.softDeleted) {
+      await invalidateSessions()
+      return NextResponse.json({ success: true, softDeleted: true, recycleItemId: result.itemId })
     }
-    filePaths.push(...project.projectUploads.map((upload) => upload.storagePath))
-
-    // SECURITY: Invalidate all share sessions for this project before deletion
-    try {
-      const invalidatedCount = await invalidateShareTokensByProject(id)
-      logMessage(`[SECURITY] Project deleted - invalidated ${invalidatedCount} share sessions`)
-    } catch (error) {
-      logError('[SECURITY] Failed to invalidate sessions during project deletion:', error)
-      // Continue with deletion even if session invalidation fails
-    }
-
-    const task = await prisma.$transaction(async (tx) => {
-      const durableTask = await recordDurableTask(tx, 'DELETE_STORAGE', `delete-project-storage:${id}`, {
-        paths: [...new Set(filePaths.filter((path): path is string => Boolean(path)))],
-        // Storage keys are team-scoped; a bare `projects/<id>` prefix matches nothing,
-        // which used to leave the whole project tree — including the MPS segment
-        // directories that no row names — behind in COS forever.
-        directories: [teamProjectStorageKey(project.teamId, id)],
-      })
-      // Audit rows have to outlive the project that produced them, but the rows that
-      // survive may not keep personal data. The old CASCADE deleted them outright, which
-      // solved the second half by destroying the first half.
-      await tx.securityEvent.updateMany({
-        where: { projectId: id },
-        data: {
-          ipAddress: null,
-          referer: null,
-          videoId: null,
-          sessionId: null,
-          details: { scrubbed: 'PROJECT_DELETED' },
-        },
-      })
-      await tx.project.delete({ where: { id } })
-      return durableTask
-    })
-    await dispatchDurableTask(task.id)
-
+    await dispatchDurableTask(result.taskId)
     return NextResponse.json({
       success: true,
-      message: projectMessages.projectDeletedSuccessfully || 'Project and all related files deleted successfully'
+      message: projectMessages.projectDeletedSuccessfully || 'Project and all related files deleted successfully',
     })
   } catch (error) {
     return NextResponse.json(

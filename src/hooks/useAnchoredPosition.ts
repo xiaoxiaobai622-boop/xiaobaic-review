@@ -43,6 +43,7 @@ export function useAnchoredPosition({
   open,
   anchorRef,
   anchorPoint,
+  cursorOrigin,
   content,
   placement,
   onDismiss,
@@ -50,6 +51,7 @@ export function useAnchoredPosition({
   open: boolean
   anchorRef?: RefObject<HTMLElement | null>
   anchorPoint?: AnchorPoint
+  cursorOrigin?: HTMLElement | null
   content: HTMLElement | null
   placement?: AnchoredPlacement
   onDismiss?: () => void
@@ -71,6 +73,8 @@ export function useAnchoredPosition({
 
     let frame = 0
     let dismissed = false
+    const cursorOriginRect = cursorOrigin?.getBoundingClientRect()
+    const viewportOffset = [window.visualViewport?.offsetLeft ?? 0, window.visualViewport?.offsetTop ?? 0]
 
     const dismiss = () => {
       if (dismissed) return
@@ -127,14 +131,22 @@ export function useAnchoredPosition({
       })
     }
 
-    const onScroll = () => {
-      // A pointer-anchored context menu has nothing that can follow the scroll,
-      // so it closes instead of drifting away from the click position.
-      if (pointX !== undefined && pointY !== undefined) {
-        dismiss()
+    const onScroll = (event: Event) => {
+      if (pointX === undefined || pointY === undefined) {
+        schedule()
         return
       }
-      schedule()
+      if (cursorOrigin && cursorOriginRect) {
+        // A queued scroll event from before opening, or a scroll inside the menu,
+        // does not move the card away from the point that opened the menu.
+        if (event.target instanceof Node && content.contains(event.target)) return
+        const rect = cursorOrigin.getBoundingClientRect()
+        if (cursorOrigin.isConnected &&
+          Math.abs(rect.x - cursorOriginRect.x) <= 0.5 && Math.abs(rect.y - cursorOriginRect.y) <= 0.5 &&
+          (window.visualViewport?.offsetLeft ?? 0) === viewportOffset[0] &&
+          (window.visualViewport?.offsetTop ?? 0) === viewportOffset[1]) return
+      }
+      dismiss()
     }
 
     measure()
@@ -159,7 +171,7 @@ export function useAnchoredPosition({
       window.visualViewport?.removeEventListener('resize', schedule)
       window.visualViewport?.removeEventListener('scroll', onScroll)
     }
-  }, [open, content, anchorRef, pointX, pointY])
+  }, [open, content, anchorRef, pointX, pointY, cursorOrigin])
 
   return position
 }

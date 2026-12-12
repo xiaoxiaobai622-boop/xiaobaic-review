@@ -6,12 +6,13 @@ import { logError, logMessage } from '../lib/logging'
 // One-time flag per backfill generation — reprocessing is idempotent, the flag
 // just avoids re-enqueuing on every worker restart. Bump the version when a
 // release adds new derived data so the backfill runs again.
-const BACKFILL_FLAG_KEY = 'backfill:v1.2.2:preview-thumbnails'
+const BACKFILL_FLAG_KEY = 'backfill:photo-review:preview-thumbnails'
 
 /**
  * Backfill worker-generated renditions:
  * - 1.2.1: client uploads gained preview thumbnails (image/video/audio)
- * - 1.2.2: photos gained 2048px lightbox previews
+ * - 1.2.2: photos gained 2048px previews
+ * - Photo review: count legacy renditions toward team storage
  * Re-enqueue processing for rows that predate these changes or whose
  * generation failed.
  */
@@ -48,7 +49,8 @@ export async function runPreviewThumbnailBackfill() {
     const photos = await prisma.photo.findMany({
       where: {
         uploadCompletedAt: { not: null },
-        OR: [{ thumbnailPath: null }, { previewPath: null }],
+        status: { not: 'ROLLED_BACK' },
+        OR: [{ thumbnailPath: null }, { previewPath: null }, { thumbnailSize: BigInt(0) }, { previewSize: BigInt(0) }],
         NOT: { fileType: { startsWith: 'INVALID' } },
       },
       select: { id: true, storagePath: true },
@@ -59,6 +61,7 @@ export async function runPreviewThumbnailBackfill() {
       await photoQueue.add('process-photo', {
         photoId: photo.id,
         storagePath: photo.storagePath,
+        measureOnly: true,
       })
     }
 

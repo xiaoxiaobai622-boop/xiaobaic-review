@@ -1,0 +1,75 @@
+'use client'
+
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { usePresence } from '@/hooks/usePresence'
+
+export default function ReviewLayout({
+  mediaKind, header, player, discussion, showDiscussion = false,
+  drawerOpen = false, railOffset = false, stageRevision, composerHost = false, empty,
+}: {
+  mediaKind: 'photo' | 'video'
+  header: ReactNode
+  player?: ReactNode
+  discussion?: ReactNode
+  showDiscussion?: boolean
+  drawerOpen?: boolean
+  railOffset?: boolean
+  stageRevision: string | number
+  composerHost?: boolean
+  empty?: ReactNode
+}) {
+  const columnRef = useRef<HTMLDivElement>(null)
+  const discussionPresence = usePresence(showDiscussion, 200)
+  useLayoutEffect(() => {
+    const column = columnRef.current
+    if (!column) return
+    const stage = column.querySelector('[data-review-video-stage]')
+    const sync = () => {
+      const width = column.getBoundingClientRect().width
+      if (width > 0) {
+        const maxStageWidth = Math.round(width * 0.82)
+        const drawerPadding = Math.min(275, Math.max(0, Math.floor(width - maxStageWidth)))
+        column.style.setProperty('--review-stage-max-w', `${maxStageWidth}px`)
+        column.style.setProperty('--review-drawer-pl', `${drawerPadding}px`)
+      }
+      const stageWidth = stage?.getBoundingClientRect().width
+      if (stageWidth) column.style.setProperty('--review-video-width', `${stageWidth}px`)
+    }
+    sync()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(sync)
+    observer.observe(column)
+    if (stage) observer.observe(stage)
+    return () => observer.disconnect()
+  }, [stageRevision, showDiscussion, drawerOpen])
+
+  return <div data-review-surface data-review-shell data-review-media={mediaKind} className={`flex flex-col bg-background ${
+    railOffset
+      ? 'min-h-0 flex-1 overflow-y-auto lg:fixed lg:inset-0 lg:overflow-hidden'
+      : 'min-h-screen sm:fixed sm:inset-0 sm:overflow-hidden'
+  }`}>
+    {header}
+    <div data-review-body className={`flex min-h-0 flex-1 flex-col gap-2 p-2 sm:flex-row sm:gap-4 sm:py-0 sm:pr-0 sm:pl-4 ${railOffset ? 'lg:ml-[56px]' : ''}`}>
+      {empty ?? <>
+        <div ref={columnRef} data-review-player-column data-tutorial="video-player" data-video-menu-open={drawerOpen || undefined}
+          className={`flex min-w-0 flex-col rounded-[8px] bg-[hsl(var(--review-gutter))] sm:h-full sm:min-h-0 sm:flex-1 sm:pt-[10px] sm:pb-[10px] ${drawerOpen ? 'sm:px-[2px] lg:pl-[var(--review-drawer-pl,275px)] lg:pr-0' : 'sm:px-[2px] lg:px-0'} ${showDiscussion ? 'sm:flex-[2] 2xl:flex-[2.5]' : ''}`}>
+          {player}
+          {composerHost && <div id="review-comment-composer" className={`pt-[2px] lg:mx-auto lg:mt-auto lg:w-[var(--review-video-width,var(--review-stage-max-w,82%))] ${showDiscussion ? 'min-h-[90px]' : ''}`} />}
+        </div>
+        {discussion && <div data-comment-panel data-tutorial="comments" aria-hidden={!showDiscussion || undefined} inert={!showDiscussion || undefined}
+          className={`max-h-[calc(100vh-56px)] overflow-hidden rounded-[8px] bg-card sm:h-full sm:max-h-full sm:flex-none ${
+            showDiscussion
+              ? 'flex w-full opacity-100 sm:w-[350px] lg:w-[390px]'
+              : discussionPresence.mounted
+                ? 'flex w-full opacity-0 pointer-events-none sm:w-0'
+                : 'hidden opacity-0 sm:flex sm:w-0'
+          }`}>
+          <div className="flex h-full w-full min-w-0 flex-col sm:w-[350px] sm:min-w-[350px] lg:w-[390px] lg:min-w-[390px]">
+            <div aria-hidden="true" className="hidden h-[2px] shrink-0 bg-[hsl(var(--review-gutter))] sm:block" />
+            {discussion}
+          </div>
+        </div>}
+      </>}
+    </div>
+  </div>
+}

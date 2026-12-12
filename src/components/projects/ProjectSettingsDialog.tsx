@@ -11,6 +11,8 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { apiFetch, apiPatch } from '@/lib/api-client'
 import { logError } from '@/lib/logging'
+import { ONBOARDING_PROJECT_COVER, projectCoverFor } from '@/lib/project-art'
+import { cn } from '@/lib/utils'
 import type { ProjectListItem } from '@/lib/projects-filter'
 
 interface ProjectSettingsDialogProps {
@@ -32,7 +34,8 @@ export default function ProjectSettingsDialog({
   const [title, setTitle] = useState(project.title)
   const [restricted, setRestricted] = useState(Boolean(project.restricted))
   const [coverFile, setCoverFile] = useState<File | null>(null)
-  const [preview, setPreview] = useState<string | null>(project.coverImageUrl ?? null)
+  const cover = projectCoverFor(project)
+  const [preview, setPreview] = useState(cover)
   const [previewError, setPreviewError] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -44,14 +47,14 @@ export default function ProjectSettingsDialog({
     setTitle(project.title)
     setRestricted(Boolean(project.restricted))
     setCoverFile(null)
-    setPreview(project.coverImageUrl ?? null)
+    setPreview(cover)
     setPreviewError(false)
     setError('')
     if (objectUrlRef.current) {
       URL.revokeObjectURL(objectUrlRef.current)
       objectUrlRef.current = null
     }
-  }, [open, project.id, project.title, project.restricted, project.coverImageUrl])
+  }, [open, project.id, project.title, project.restricted, cover])
 
   useEffect(() => () => {
     if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current)
@@ -155,7 +158,10 @@ export default function ProjectSettingsDialog({
                 disabled={saving}
                 aria-label={t('changeCover')}
                 title={t('changeCover')}
-                className="absolute left-1/2 top-1/2 z-10 grid h-12 w-12 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                className={cn(
+                  'absolute z-10 grid h-12 w-12 place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                  cover === ONBOARDING_PROJECT_COVER ? 'left-3 top-3' : 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2',
+                )}
               >
                 <ImagePlus className="h-5 w-5" aria-hidden />
               </button>

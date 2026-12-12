@@ -141,7 +141,7 @@ function MessageBubble({
 
   const handleTimestampClick = () => {
     if (comment.timecode && onSeekToTimecode) {
-      onSeekToTimecode(comment.timecode, comment.videoId, comment.videoVersion)
+      onSeekToTimecode(comment.timecode, comment.videoId ?? '', comment.videoVersion)
     }
   }
 
@@ -295,7 +295,7 @@ function MessageBubble({
             {(comment as any).assets && (comment as any).assets.length > 0 && (
               <CommentAttachments
                 assets={(comment as any).assets}
-                videoId={comment.videoId}
+                videoId={comment.videoId ?? ''}
                 shareToken={shareToken}
               />
             )}
@@ -402,7 +402,7 @@ function MessageBubble({
                   {(reply as any).assets && (reply as any).assets.length > 0 && (
                     <CommentAttachments
                       assets={(reply as any).assets}
-                      videoId={reply.videoId}
+                      videoId={reply.videoId ?? ''}
                       shareToken={shareToken}
                     />
                   )}

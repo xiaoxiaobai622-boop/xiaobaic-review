@@ -1,140 +1,52 @@
 import { NextRequest, NextResponse } from 'next/server'
-import type { Prisma } from '@prisma/client'
-import { prisma } from '@/lib/db'
-import { verifyProjectAccess } from '@/lib/project-access'
-import { getShareContext } from '@/lib/auth'
-import { shareTokenAllowsProjectPhotos } from '@/lib/share-links'
-import { rateLimit } from '@/lib/rate-limit'
-import { getRedis } from '@/lib/redis'
-import { getClientIpAddress } from '@/lib/utils'
-import crypto from 'crypto'
+import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
-import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
-import { logError } from '@/lib/logging'
+import { prisma } from '@/lib/db'
+import { photoProjectAccess, photoForbidden } from '@/lib/photo-policy'
+import { generatePhotoAccessToken } from '@/lib/photo-access'
+import { getRedis } from '@/lib/redis'
+import { rateLimit } from '@/lib/rate-limit'
 
-export const runtime = 'nodejs'
+const payload = z.object({ includeAssets: z.boolean().optional() }).and(z.discriminatedUnion('scope', [
+  z.object({ scope: z.literal('selection'), albumId: z.string().optional(), photoIds: z.array(z.string().min(1)).min(1).max(200) }),
+  z.object({ scope: z.literal('album'), albumId: z.string().min(1) }),
+  z.object({ scope: z.literal('project') }),
+]))
 
-const downloadZipTokenSchema = z.discriminatedUnion('scope', [
-  z.object({
-    scope: z.literal('selection'),
-    albumId: z.string().min(1),
-    photoIds: z.array(z.string().min(1)).min(1, 'No photos selected').max(200, 'Too many photos requested'),
-  }),
-  z.object({
-    scope: z.literal('album'),
-    albumId: z.string().min(1),
-  }),
-  z.object({
-    scope: z.literal('project'),
-  }),
-])
+export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  const limited = await rateLimit(request, { windowMs: 60_000, maxRequests: 30, message: 'Too many downloads' }, 'photo-zip')
+  if (limited) return limited
+  const parsed = payload.safeParse(await request.json().catch(() => null))
+  if (!parsed.success) return NextResponse.json({ error: 'Invalid ZIP selection' }, { status: 400 })
+  const auth = await photoProjectAccess(request, id, 'download')
+  if (auth instanceof Response) return auth
+  if (!auth.project.allowPhotoDownload) return photoForbidden()
+  const input = parsed.data
+  const albumId = input.scope === 'project' ? undefined : input.albumId
+  if (input.scope === 'project' && auth.scope.scopeType !== 'PROJECT') return photoForbidden()
+  if (input.scope === 'album' && auth.scope.scopeType !== 'PROJECT' && (
+    auth.scope.scopeType !== 'PHOTO_ALBUM' || auth.scope.scopeId !== albumId
+  )) return photoForbidden()
 
-/**
- * Generate a temporary download token for photo ZIP downloads
- * (selection, whole album, or whole project).
- */
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const locale = await getConfiguredLocale().catch(() => 'en')
-  const messages = await loadLocaleMessages(locale).catch(() => null)
-  const photoMessages = messages?.photos || {}
-
-  const { id: projectId } = await params
-
-  const rateLimitResult = await rateLimit(request, {
-    windowMs: 60 * 1000,
-    maxRequests: 10,
-    message: photoMessages.tooManyDownloadRequests || 'Too many download requests. Please slow down.',
-  }, `photo-zip-token:${projectId}`)
-  if (rateLimitResult) return rateLimitResult
-
-  try {
-    const body = await request.json()
-    const parsed = downloadZipTokenSchema.safeParse(body)
-    if (!parsed.success) {
-      return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 })
-    }
-
-    const project = await prisma.project.findUnique({
-      where: { id: projectId },
-      select: { id: true, sharePassword: true, authMode: true, allowPhotoDownload: true },
-    })
-
-    if (!project) {
-      return NextResponse.json({ error: photoMessages.projectNotFound || 'Project not found' }, { status: 404 })
-    }
-
-    const accessCheck = await verifyProjectAccess(request, project.id, project.sharePassword, project.authMode, {
-      allowGuest: false,
-      requiredPermission: 'download',
-    })
-    if (!accessCheck.authorized) {
-      return NextResponse.json({ error: photoMessages.unauthorized || 'Unauthorized' }, { status: 403 })
-    }
-
-    const shareContext = await getShareContext(request)
-    if (!accessCheck.isAdmin && !shareContext) {
-      return NextResponse.json({ error: photoMessages.unauthorized || 'Unauthorized' }, { status: 403 })
-    }
-    if (!(await shareTokenAllowsProjectPhotos(shareContext?.shareId))) {
-      return NextResponse.json({ error: photoMessages.unauthorized || 'Unauthorized' }, { status: 403 })
-    }
-
-    // Verify the requested scope resolves to at least one completed photo
-    const completedPhotos: Prisma.PhotoWhereInput = {
-      album: { projectId },
-      uploadCompletedAt: { not: null },
-    }
-    if (parsed.data.scope !== 'project') completedPhotos.albumId = parsed.data.albumId
-    if (parsed.data.scope === 'selection') completedPhotos.id = { in: parsed.data.photoIds }
-
-    const count = await prisma.photo.count({ where: completedPhotos })
-    if (count === 0) {
-      return NextResponse.json({ error: photoMessages.noPhotosFound || 'No photos found' }, { status: 404 })
-    }
-    if (parsed.data.scope === 'selection' && count !== parsed.data.photoIds.length) {
-      return NextResponse.json({ error: photoMessages.somePhotosInvalid || 'Some photos are invalid' }, { status: 400 })
-    }
-
-    const token = crypto.randomBytes(32).toString('base64url')
-
-    const redis = getRedis()
-    // Stable admin session id so repeated downloads reuse the cached token
-    const sessionId = accessCheck.shareTokenSessionId || (accessCheck.isAdmin ? `admin:${projectId}` : `guest:${Date.now()}`)
-    const ipAddress = getClientIpAddress(request)
-    const userAgentHash = crypto
-      .createHash('sha256')
-      .update(request.headers.get('user-agent') || 'unknown')
-      .digest('hex')
-
-    const tokenData = {
-      projectId,
-      scope: parsed.data.scope,
-      albumId: parsed.data.scope !== 'project' ? parsed.data.albumId : undefined,
-      photoIds: parsed.data.scope === 'selection' ? parsed.data.photoIds : undefined,
-      sessionId,
-      ipAddress,
-      userAgentHash,
-      createdAt: Date.now(),
-      isAdmin: accessCheck.isAdmin || false,
-    }
-
-    await redis.setex(
-      `photo_zip:${token}`,
-      15 * 60, // 15 minutes
-      JSON.stringify(tokenData)
-    )
-
-    return NextResponse.json({
-      url: `/api/content/photos-zip/${token}`,
-    })
-  } catch (error) {
-    logError('Photo ZIP download token generation error:', error)
-    return NextResponse.json(
-      { error: photoMessages.failedToGenerateDownloadLink || 'Failed to generate download link' },
-      { status: 500 }
-    )
-  }
+  const requestedIds = input.scope === 'selection' ? [...new Set(input.photoIds)] : null
+  const photos = await prisma.photo.findMany({
+    where: { AND: [
+      auth.where,
+      { uploadCompletedAt: { not: null } },
+      ...(albumId ? [{ albumId }] : []),
+      ...(requestedIds ? [{ id: { in: requestedIds } }] : [{ status: { not: 'ROLLED_BACK' as const } }]),
+    ] },
+    orderBy: [{ name: 'asc' }, { version: 'desc' }],
+    ...(requestedIds ? {} : { distinct: ['name' as const] }),
+    select: { id: true },
+  })
+  if (requestedIds && requestedIds.length !== photos.length) return photoForbidden()
+  if (!photos.length) return NextResponse.json({ error: 'No photos found' }, { status: 404 })
+  const token = randomBytes(24).toString('base64url')
+  const accessToken = await generatePhotoAccessToken(auth, request)
+  await getRedis().setex(`photo_zip:${token}`, 15 * 60, JSON.stringify({
+    projectId: id, scope: input.scope, photoIds: photos.map(photo => photo.id), albumId, includeAssets: input.includeAssets, accessToken,
+  }))
+  return NextResponse.json({ url: `/api/content/photos-zip/${token}` })
 }

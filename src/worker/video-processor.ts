@@ -1,3 +1,4 @@
+import { isSystemSharedStorageKey } from '../lib/storage-keys'
 import { Job } from 'bullmq'
 import { VideoProcessingJob } from '../lib/queue'
 import { logError, logMessage } from '../lib/logging'
@@ -31,6 +32,7 @@ import {
 
 export async function processVideo(job: Job<VideoProcessingJob>) {
   const { videoId, originalStoragePath, projectId } = job.data
+  if (isSystemSharedStorageKey(originalStoragePath)) return
 
   logMessage(`[WORKER] Processing video ${videoId}`)
 

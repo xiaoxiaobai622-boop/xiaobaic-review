@@ -21,6 +21,13 @@ interface ThumbnailReelProps {
   thumbnailsByName: Map<string, string>
   activeVideoName: string
   onVideoSelect: (videoName: string) => void
+  versionSelection?: {
+    id: string
+    label: string
+    options: Array<{ id: string; version: number; versionLabel: string }>
+    onChange: (id: string) => void
+  }
+  adjacentLabels?: { previous: string; next: string }
   onBackToGrid?: () => void
   showBackButton?: boolean
   backButtonLabel?: string
@@ -58,6 +65,8 @@ export default function ThumbnailReel({
   thumbnailsByName,
   activeVideoName,
   onVideoSelect,
+  versionSelection,
+  adjacentLabels,
   onBackToGrid,
   showBackButton = true,
   backButtonLabel,
@@ -187,9 +196,12 @@ export default function ThumbnailReel({
     () => currentVideos.filter((video: any) => video.status === 'READY'),
     [currentVideos]
   )
+  const controlledVersion = versionSelection !== undefined
+  const versionId = versionSelection?.id ?? selectedVersionId
+  const versionOptions = versionSelection?.options ?? playableVideos
   const selectedVersion = useMemo(
-    () => playableVideos.find((video: any) => video.id === selectedVersionId) ?? playableVideos[0] ?? null,
-    [playableVideos, selectedVersionId]
+    () => versionOptions.find((video: {id: string}) => video.id === versionId) ?? versionOptions[0] ?? null,
+    [versionOptions, versionId]
   )
   const latestVersion = useMemo(
     () => playableVideos.reduce((best: any, video: any) => (
@@ -204,25 +216,36 @@ export default function ThumbnailReel({
     : null
 
   useEffect(() => {
+    if (controlledVersion) return
     if (playableVideos.length === 0) {
       if (selectedVersionId) setSelectedVersionId('')
       return
     }
     const available = playableVideos.some((video: any) => video.id === selectedVersionId)
     if (!available) setSelectedVersionId(playableVideos[0].id)
-  }, [playableVideos, selectedVersionId])
+  }, [controlledVersion, playableVideos, selectedVersionId])
 
   useEffect(() => {
+    if (controlledVersion) return
     const handleVersionChanged = (event: Event) => {
       const videoId = (event as CustomEvent).detail?.videoId
       if (videoId) setSelectedVersionId(videoId)
     }
     window.addEventListener('reviewVersionChanged', handleVersionChanged)
     return () => window.removeEventListener('reviewVersionChanged', handleVersionChanged)
-  }, [])
+  }, [controlledVersion])
+
+  function selectVersion(id: string) {
+    if (versionSelection) {
+      versionSelection.onChange(id)
+      return
+    }
+    setSelectedVersionId(id)
+    window.dispatchEvent(new CustomEvent('selectReviewVersion', { detail: { videoId: id } }))
+  }
 
   return (
-    <div className="relative z-20 shrink-0">
+    <header data-review-header className="relative z-20 shrink-0">
       {/* Compact Control Bar - Always visible */}
       <div
         className="rounded-[8px] px-2 py-1.5 sm:h-[50px] sm:px-4 sm:py-0"
@@ -262,17 +285,14 @@ export default function ThumbnailReel({
             >
               {activeVideoName}
             </button>
-            {playableVideos.length > 1 && (
+            {versionOptions.length > 1 && (
               <select
-                aria-label="切换版本"
-                value={selectedVersionId || playableVideos[0]?.id}
-                onChange={(event) => {
-                  setSelectedVersionId(event.target.value)
-                  window.dispatchEvent(new CustomEvent('selectReviewVersion', { detail: { videoId: event.target.value } }))
-                }}
+                aria-label={versionSelection?.label ?? '切换版本'}
+                value={selectedVersion?.id ?? ''}
+                onChange={event => selectVersion(event.target.value)}
                 className="h-[28px] min-w-[46px] max-w-[72px] shrink-0 rounded-[6px] border border-border bg-background px-1.5 text-xs font-medium tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring sm:rounded-[8px] sm:text-[13px]"
               >
-                {playableVideos.map((video: any) => (
+                {versionOptions.map((video: { id: string; versionLabel?: string; version: number }) => (
                   <option key={video.id} value={video.id}>{video.versionLabel || `v${video.version}`}</option>
                 ))}
               </select>
@@ -280,10 +300,7 @@ export default function ThumbnailReel({
             {newerVersion && (
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedVersionId(newerVersion.id)
-                  window.dispatchEvent(new CustomEvent('selectReviewVersion', { detail: { videoId: newerVersion.id } }))
-                }}
+                onClick={() => selectVersion(newerVersion.id)}
                 className="flex h-[28px] shrink-0 items-center gap-1 rounded-[6px] border border-border bg-background px-1.5 text-xs font-medium tabular-nums text-foreground outline-none hover:border-primary focus-visible:ring-2 focus-visible:ring-ring sm:rounded-[8px] sm:text-[13px]"
                 title={`${tc('version')} ${newerVersion.versionLabel || `v${newerVersion.version}`}`}
               >
@@ -292,9 +309,9 @@ export default function ThumbnailReel({
               </button>
             )}
             <div className="hidden items-center gap-0.5 sm:flex sm:gap-0 sm:rounded-[6px] sm:bg-[hsl(var(--muted))]">
-              <Button variant="ghost" size="icon" onClick={handlePrevVideo} disabled={activeIndex <= 0} className="h-[28px] w-[28px] sm:rounded-[8px]" title={tShare('previousVideo')}><ChevronLeft className="h-4 w-4" /></Button>
+              <Button variant="ghost" size="icon" onClick={handlePrevVideo} disabled={activeIndex <= 0} className="h-[28px] w-[28px] sm:rounded-[8px]" title={adjacentLabels?.previous ?? tShare('previousVideo')}><ChevronLeft className="h-4 w-4" /></Button>
               <span className="min-w-9 text-center text-xs text-muted-foreground tabular-nums sm:min-w-[26px] sm:text-[12px] sm:text-foreground">{activeIndex + 1}/{totalVideos}</span>
-              <Button variant="ghost" size="icon" onClick={handleNextVideo} disabled={activeIndex >= totalVideos - 1} className="h-[28px] w-[28px] sm:rounded-[8px]" title={tShare('nextVideo')}><ChevronRight className="h-4 w-4" /></Button>
+              <Button variant="ghost" size="icon" onClick={handleNextVideo} disabled={activeIndex >= totalVideos - 1} className="h-[28px] w-[28px] sm:rounded-[8px]" title={adjacentLabels?.next ?? tShare('nextVideo')}><ChevronRight className="h-4 w-4" /></Button>
             </div>
           </div>
 
@@ -461,6 +478,6 @@ export default function ThumbnailReel({
           </SharedHover>
         )}
       </div>
-    </div>
+    </header>
   )
 }

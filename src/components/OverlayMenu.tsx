@@ -20,16 +20,19 @@ interface OverlayMenuProps {
   anchorRef?: RefObject<HTMLElement | null>
   /** Pointer anchor for context menus. */
   anchorPoint?: { x: number; y: number } | null
+  cursorOrigin?: HTMLElement | null
   placement?: AnchoredPlacement
   triggerRef?: RefObject<HTMLElement | null>
   returnFocusRef?: RefObject<HTMLElement | null>
+  returnFocusElement?: HTMLElement | null
   menuRef?: RefObject<HTMLDivElement | null>
   onKeyDown?: (event: React.KeyboardEvent<HTMLDivElement>) => void
   onClick?: React.MouseEventHandler<HTMLDivElement>
   /** Return true when the Escape key was consumed (e.g. a submenu closed instead of the root). */
   onEscape?: () => boolean
+  keepSubmenuOverflow?: boolean
   className?: string
-  children: ReactNode
+  children: ReactNode | ((submenuSide: 'left' | 'right') => ReactNode)
 }
 
 /**
@@ -38,7 +41,7 @@ interface OverlayMenuProps {
  */
 export default function OverlayMenu({
   open, onOpenChange, label, left, top, width = 208, side = 'bottom',
-  anchorRef, anchorPoint, placement, triggerRef, returnFocusRef, menuRef, onKeyDown, onClick, onEscape, className, children,
+  anchorRef, anchorPoint, cursorOrigin, placement, triggerRef, returnFocusRef, returnFocusElement, menuRef, onKeyDown, onClick, onEscape, keepSubmenuOverflow, className, children,
 }: OverlayMenuProps) {
   const contentRef = useRef<HTMLDivElement | null>(null)
   const [content, setContent] = useState<HTMLDivElement | null>(null)
@@ -48,6 +51,7 @@ export default function OverlayMenu({
     open,
     anchorRef: anchorRef ?? triggerRef,
     anchorPoint,
+    cursorOrigin,
     content,
     placement: {
       side,
@@ -63,7 +67,7 @@ export default function OverlayMenu({
     },
   })
 
-  const focusOwner = () => (returnFocusRef?.current ?? triggerRef?.current) ?? null
+  const focusOwner = () => returnFocusElement ?? returnFocusRef?.current ?? triggerRef?.current ?? null
   const attachContent = useCallback((node: HTMLDivElement | null) => {
     contentRef.current = node
     setContent(node)
@@ -96,6 +100,8 @@ export default function OverlayMenu({
           role="menu"
           aria-label={label}
           aria-describedby={undefined}
+          aria-hidden={!open || undefined}
+          inert={!open}
           onOpenAutoFocus={(event) => event.preventDefault()}
           onCloseAutoFocus={(event) => event.preventDefault()}
           onEscapeKeyDown={(event) => {
@@ -125,12 +131,12 @@ export default function OverlayMenu({
             width: anchored ? (placement?.anchorWidth ? (position.ready ? position.width : undefined) : (position.ready ? position.width : width)) : width,
             visibility: anchored && !position.ready ? 'hidden' : undefined,
             maxHeight: anchored && position.ready ? position.maxHeight : undefined,
-            overflowY: anchored && position.ready && position.height >= position.maxHeight ? 'auto' : undefined,
+            overflowY: anchored && position.ready && position.height >= position.maxHeight && !keepSubmenuOverflow ? 'auto' : undefined,
             ['--surface-y' as string]: (anchored ? position.side : side) === 'bottom' ? '-8px' : '8px',
           }}
         >
           <Dialog.Title className="sr-only">{label}</Dialog.Title>
-          {children}
+          {typeof children === 'function' ? children(position.submenuSide) : children}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

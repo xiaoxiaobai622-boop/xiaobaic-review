@@ -19,7 +19,8 @@ import PanelToggleButton from '@/components/PanelToggleButton'
 import VideoPlayer from '@/components/VideoPlayer'
 import CommentSection from '@/components/CommentSection'
 import ProjectUploadsBlock from '@/components/ProjectUploadsBlock'
-import PhotoAlbumsBlock from '@/components/PhotoAlbumsBlock'
+import type { PhotoAlbumRecord } from '@/lib/photo-library-types'
+import AdminPhotoManager, { type PhotoWorkspaceActions } from '@/components/AdminPhotoManager'
 import RecycleBinBlock from '@/components/RecycleBinBlock'
 import ShareLinksPanel from '@/components/ShareLinksPanel'
 import { ProjectSettingsPanel, type ProjectSettingsSection } from '@/components/ProjectSettingsPanel'
@@ -44,7 +45,7 @@ import {
   VIDEO_GRID_TEMPLATE,
   VIDEO_CARD_MAX_WIDTH,
 } from '@/lib/video-view-prefs'
-import { ArrowLeft, ArrowUpDown, Settings, Video, FolderUp, Images, Trash2, Check, ExternalLink, Upload, Clock3, Layers3, X, RotateCcw, Loader2, TriangleAlert, Plus, Users, Link2, Share2, Download, Package, Pencil, ChevronRight, MessageSquare, PackageCheck, PanelRight, MonitorPlay, Search, FileText } from 'lucide-react'
+import { ArrowLeft, Settings, Video, FolderUp, Images, Trash2, Check, ExternalLink, Upload, Clock3, Layers3, X, RotateCcw, Loader2, TriangleAlert, Plus, Users, Link2, Share2, Download, Package, Pencil, ChevronRight, MessageSquare, PackageCheck, PanelRight, MonitorPlay, Search, FileText } from 'lucide-react'
 import { apiFetch } from '@/lib/api-client'
 import { useTranslations } from 'next-intl'
 import { logError } from '@/lib/logging'
@@ -388,7 +389,18 @@ function ProjectWorkspace({ id }: { id: string }) {
   const [videoQuery, setVideoQuery] = useState('')
   const [videoSearchOpen, setVideoSearchOpen] = useState(false)
   const [videoStatuses, setVideoStatuses] = useState<Set<VideoReviewStatus>>(new Set())
-  const [albumSortMode, setAlbumSortMode] = useState<'date' | 'alphabetical'>('date')
+  const photoText = useTranslations('photoReview')
+  const [photoAlbumId, setPhotoAlbumId] = useState<string | null>(searchParams?.get('photoAlbum') ?? null)
+  const [photoAlbumName, setPhotoAlbumName] = useState('')
+  const [photoAlbums, setPhotoAlbums] = useState<PhotoAlbumRecord[]>([])
+  const [photoViewer, setPhotoViewer] = useState(false)
+  const [photoComments, setPhotoComments] = useState(false)
+  const [photoInspector, setPhotoInspector] = useState(false)
+  const openPhotoViewer = useCallback(() => setPhotoViewer(true), [])
+  const changePhotoAlbum = useCallback((albumId: string | null, name?: string) => {
+    setPhotoAlbumId(albumId)
+    setPhotoAlbumName(name ?? '')
+  }, [])
   const [activeWorkspace, setActiveWorkspace] = useState<'videos' | 'documents' | 'photos' | 'uploads' | 'shares' | 'trash'>('videos')
   const [docsResetKey, setDocsResetKey] = useState(0)
   const [photoCounts, setPhotoCounts] = useState<{ albums: number; photos: number } | null>(null)
@@ -426,6 +438,7 @@ function ProjectWorkspace({ id }: { id: string }) {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
   const [contextMenuOpen, setContextMenuOpen] = useState(false)
   const workspaceRef = useRef<HTMLElement | null>(null)
+  const photoActionsRef = useRef<PhotoWorkspaceActions>(null)
   const selectionBarHostRef = useRef<HTMLDivElement | null>(null)
   const contextMenuRef = useRef<HTMLDivElement | null>(null)
 
@@ -1039,10 +1052,10 @@ function ProjectWorkspace({ id }: { id: string }) {
     return data.token as string
   }, [id])
 
-  const reviewPaneMounted = reviewPaneVisible && activeWorkspace === 'videos'
+  const reviewPaneMounted = (reviewPaneVisible && activeWorkspace === 'videos') || (photoViewer && activeWorkspace === 'photos')
   // 批注这条竖栏自己成立，不需要播放器陪着。但评论要挂在带帧号的时间码上，所以仍然要求
   // 当前工作区真的有素材（照片/上传/分享/回收站里没有可批的线程），且项目开着「接受反馈」。
-  const reviewCommentsMounted = reviewCommentsVisible && activeWorkspace === 'videos' && !project?.hideFeedback
+  const reviewCommentsMounted = !project?.hideFeedback && ((reviewCommentsVisible && activeWorkspace === 'videos') || (photoComments && activeWorkspace === 'photos'))
 
   // 宽屏列模板：四档状态各一套，见文件头 SHELL_GRID_COLS 的注释。
   const shellGridCols = (sidebarCollapsed ? SHELL_GRID_COLS.collapsed : SHELL_GRID_COLS.withSidebar)[
@@ -1137,6 +1150,7 @@ function ProjectWorkspace({ id }: { id: string }) {
   useEffect(() => {
     // 批注栏可以单独开着：评论要挂在带帧号的时间码上，没有播放器也得有这一份版本令牌才能取到流地址。
     if (!(reviewPaneMounted || reviewCommentsMounted) || reviewVersions.length === 0) {
+      reviewStreamSignatureRef.current = ''
       setReviewStreams([])
       setReviewStreamStatus('idle')
       return
@@ -1145,7 +1159,9 @@ function ProjectWorkspace({ id }: { id: string }) {
     // local1080Status 也进签名：转码状态一变就要重签 1080 流（READY 才有流，其他状态清空）。
     const signature = `${selectedVideoGroupName}|${reviewVersions.map((video: any) => `${video.id}@${video.version}@${video.local1080Status ?? 'NONE'}`).join('')}|${reviewStreamAttempt}`
     if (signature === reviewStreamSignatureRef.current) return
-    reviewStreamSignatureRef.current = signature
+    // A project refresh can cancel this attempt before its tokens arrive.
+    // Cache only the signature whose result the player actually receives.
+    reviewStreamSignatureRef.current = ''
 
     let cancelled = false
     setReviewStreamStatus('loading')
@@ -1174,6 +1190,7 @@ function ProjectWorkspace({ id }: { id: string }) {
       }))
       if (cancelled) return
       const minted = settled.filter((result): result is PromiseFulfilledResult<any> => result.status === 'fulfilled').map(result => result.value)
+      reviewStreamSignatureRef.current = signature
       setReviewStreams(minted)
       setReviewStreamStatus(minted.length > 0 ? 'ready' : 'failed')
     })()
@@ -1312,6 +1329,7 @@ function ProjectWorkspace({ id }: { id: string }) {
     canViewStats: false,
   }
   const canUpload = Boolean(capabilities.canUpload)
+  const canUploadPhotos = canUpload && project?.status !== 'APPROVED'
   const canEdit = Boolean(capabilities.canEdit)
   const canDeleteContent = Boolean(capabilities.canDeleteContent)
   const canManageSettings = Boolean(capabilities.canManageSettings)
@@ -1897,14 +1915,21 @@ function ProjectWorkspace({ id }: { id: string }) {
             <ProjectSwitcher
               currentProjectId={project.id}
               currentTitle={project.title}
-              onNavigateRoot={activeFolder ? () => selectFolder(null) : undefined}
+              onNavigateRoot={activeWorkspace === 'photos' && photoAlbumId ? () => changePhotoAlbum(null) : activeFolder ? () => selectFolder(null) : undefined}
               rootDropActive={Boolean(activeFolder && folderDropTargetId === null)}
               onRootDragEnter={activeFolder ? (event) => { event.preventDefault(); setFolderDropTargetId(null) } : undefined}
               onRootDragOver={activeFolder ? (event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setFolderDropTargetId(null) } : undefined}
               onRootDragLeave={activeFolder ? () => setFolderDropTargetId(undefined) : undefined}
               onRootDrop={activeFolder ? (event) => void moveVideoToFolder(event, null) : undefined}
             />
-            {activeFolder && (
+            {activeWorkspace === 'photos' && photoAlbumId && photoAlbumName && (
+              <><ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" /><ProjectFolderBreadcrumb
+                activeFolder={{ id: photoAlbumId, name: photoAlbumName, count: 0 }}
+                folders={photoAlbums.map(album => ({ id: album.id, name: album.name, count: album.photoCount }))}
+                onSelectFolder={albumId => changePhotoAlbum(albumId, photoAlbums.find(album => album.id === albumId)?.name)}
+              /></>
+            )}
+            {activeWorkspace === 'videos' && activeFolder && (
               <>
                 <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 <ProjectFolderBreadcrumb
@@ -1927,12 +1952,13 @@ function ProjectWorkspace({ id }: { id: string }) {
               className={projectToolbarButtonClassName}
               disabled={project.status === 'APPROVED'}
               onClick={() => {
+                if (activeWorkspace === 'photos') { photoActionsRef.current?.uploadPhotos(); return }
                 changeWorkspace('videos')
                 setUploadRequestKey(current => current + 1)
               }}
             >
               <Upload className="mr-2 h-4 w-4" />
-              {t('uploadVideos')}
+              {activeWorkspace === 'photos' ? photoText('uploadPhotos') : t('uploadVideos')}
             </Button>
             )}
             {!project.allowReverseShare && (
@@ -1945,9 +1971,9 @@ function ProjectWorkspace({ id }: { id: string }) {
             )}
             {/* 面板开关：页内播放器、页内批注。亮着 = 这块还显示。 */}
             <div className="flex items-center gap-1">
-              <PanelToggleButton icon={MonitorPlay} label={t('panelReviewPlayer')} active={reviewPaneVisible} onToggle={toggleReviewPane} />
+              <PanelToggleButton icon={MonitorPlay} label={t('panelReviewPlayer')} active={activeWorkspace === 'photos' ? photoViewer : reviewPaneVisible} onToggle={activeWorkspace === 'photos' ? () => setPhotoViewer(current => !current) : toggleReviewPane} />
               {!project.hideFeedback && (
-                <PanelToggleButton icon={PanelRight} label={t('panelReviewComments')} active={reviewCommentsVisible} onToggle={toggleReviewCommentsPane} />
+                <PanelToggleButton icon={PanelRight} label={t('panelReviewComments')} active={activeWorkspace === 'photos' ? photoComments : reviewCommentsVisible} onToggle={activeWorkspace === 'photos' ? () => setPhotoComments(current => !current) : toggleReviewCommentsPane} />
               )}
             </div>
           </div>
@@ -1970,7 +1996,7 @@ function ProjectWorkspace({ id }: { id: string }) {
               {([
                 { id: 'videos' as const, label: t('videos'), count: totalProjectVideoCount, icon: Video },
                 { id: 'documents' as const, label: '文档', count: 0, icon: FileText },
-                { id: 'photos' as const, label: t('photoAlbums'), count: photoCounts?.albums || 0, icon: Images },
+                { id: 'photos' as const, label: t('photoAlbums'), count: photoCounts?.photos || 0, icon: Images },
                 ...(canShare ? [
                   { id: 'uploads' as const, label: t('collection'), count: uploadsCount || 0, icon: FolderUp },
                 ] : []),
@@ -1988,6 +2014,7 @@ function ProjectWorkspace({ id }: { id: string }) {
                     data-hover-item=""
                     data-hover-active={active ? 'true' : undefined}
                     onClick={() => {
+                      if (item.id === 'photos') changePhotoAlbum(null)
                       if (item.id === 'videos' && activeWorkspace === 'videos' && activeFolderId) {
                         selectFolder(null)
                       } else {
@@ -2022,7 +2049,8 @@ function ProjectWorkspace({ id }: { id: string }) {
                 窄屏这块不显示，项目信息与版本信息仍走主内容下方那列。 */}
             {!infoAreaCollapsed && (
               <section className="scrollbar-hidden hidden rounded-[8px] bg-popover px-2 lg:mt-[2px] lg:block lg:min-h-0 lg:overflow-y-auto" aria-label={selectedVideoGroup ? tv('versionInfo') : t('projectInfoSection')}>
-                {selectedVideoGroup ? renderVersionInspector(true) : (
+                <div id="photo-version-inspector" hidden={activeWorkspace !== 'photos' || !photoInspector} />
+                {activeWorkspace === 'photos' && photoInspector ? null : selectedVideoGroup ? renderVersionInspector(true) : (
                   <div id="project-info-panel" className="px-3 pb-3 pt-3">
                     <ProjectActions project={project} videos={workspaceVideos} onRefresh={fetchProject} bare onShareReview={shareWholeProjectReview} onCreateCollectLink={createCollectLink} onCopyCollectLink={copyCollectLink} onOpenSettings={openSettings} onOpenMembers={openMembers} shares={{ count: sharesCount || 0, active: activeWorkspace === 'shares', onOpen: () => changeWorkspace('shares') }} capabilities={capabilities} canArchiveProject={canArchiveProject} canDeleteProject={canDeleteProject} />
                   </div>
@@ -2031,7 +2059,13 @@ function ProjectWorkspace({ id }: { id: string }) {
             )}
           </aside>
 
-          <main ref={workspaceRef as React.RefObject<HTMLElement>} id="review-workspace" tabIndex={-1} className="scrollbar-hidden relative min-w-0 overscroll-contain bg-popover p-3 focus:outline-none sm:p-4 lg:min-h-0 lg:overflow-y-auto lg:rounded-[8px]" onContextMenu={(event) => { if ((event.target as HTMLElement).closest('button,a,input,img,video,[role="menu"],[data-video-card],[data-card-context]')) return; event.preventDefault(); setContextMenu({ x: event.clientX, y: event.clientY }); setContextMenuOpen(true) }}>
+          <main ref={workspaceRef as React.RefObject<HTMLElement>} id="review-workspace" tabIndex={-1} className="scrollbar-hidden relative min-w-0 overscroll-contain bg-popover p-3 focus:outline-none sm:p-4 lg:min-h-0 lg:overflow-y-auto lg:rounded-[8px]" onContextMenu={event => {
+            if (event.defaultPrevented || !(event.target instanceof Element)) return
+            if (event.target.closest('button,a,input,textarea,select,img,video,[contenteditable="true"],[role="menu"],[data-video-card],[data-card-context],[data-project-folder]')) return
+            event.preventDefault()
+            setContextMenu({ x: event.clientX, y: event.clientY })
+            setContextMenuOpen(true)
+          }}>
             <OverlayMenu
               open={contextMenuOpen}
               onOpenChange={(open) => { if (!open) setContextMenuOpen(false) }}
@@ -2043,16 +2077,25 @@ function ProjectWorkspace({ id }: { id: string }) {
               returnFocusRef={workspaceRef}
             >
                 <SharedHover radius={4} graceMs={80}>
-                {canUpload && (<>
-                <button type="button" role="menuitem" data-hover-item="" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => { setContextMenuOpen(false); setUploadRequestFiles(undefined); setUploadRequestFolderId(null); changeWorkspace('videos'); setUploadRequestKey((key) => key + 1) }}><Upload className="h-4 w-4" />上传文件</button>
-                <button type="button" role="menuitem" data-hover-item="" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => { setContextMenuOpen(false); changeWorkspace('videos'); openFolderUpload() }}><FolderUp className="h-4 w-4" />上传文件夹</button>
-                </>)}
-                <div className={MENU_SEPARATOR_CLASS_NAME} />
-                {canEdit && <button type="button" role="menuitem" data-hover-item="" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => { setContextMenuOpen(false); void createProjectFolder() }}><Plus className="h-4 w-4" />新建文件夹</button>}
-                <button type="button" role="menuitem" data-hover-item="" disabled={workspaceRefreshing} className={cn(CONTEXT_MENU_ITEM_CLASS_NAME, 'disabled:opacity-60')} onClick={() => { setContextMenuOpen(false); void refreshWorkspace() }}>{workspaceRefreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}{workspaceRefreshing ? '刷新中…' : '刷新'}</button>
-                <div className={MENU_SEPARATOR_CLASS_NAME} />
-                {canManageSettings && <button type="button" role="menuitem" data-hover-item="" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => { setContextMenuOpen(false); openSettings('project-details') }}><Settings className="h-4 w-4" />项目设置</button>}
-                <Link href="/studio/team" role="menuitem" data-hover-item="" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => setContextMenuOpen(false)}><Users className="h-4 w-4" />邀请成员</Link>
+                  {activeWorkspace === 'photos' ? <>
+                    {canUploadPhotos && <button type="button" role="menuitem" data-hover-item="" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => { setContextMenuOpen(false); photoActionsRef.current?.uploadPhotos() }}><Upload className="h-4 w-4" />{photoText('uploadPhotos')}</button>}
+                    {canUploadPhotos && (photoAlbumId || canEdit) && <button type="button" role="menuitem" data-hover-item="" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => { setContextMenuOpen(false); photoActionsRef.current?.uploadFolder() }}><FolderUp className="h-4 w-4" />{photoText('uploadFolder')}</button>}
+                    {canEdit && <button type="button" role="menuitem" data-hover-item="" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => { setContextMenuOpen(false); photoActionsRef.current?.addAlbum() }}><Plus className="h-4 w-4" />{photoText('newAlbum')}</button>}
+                    {(canUploadPhotos || canEdit) && <div className={MENU_SEPARATOR_CLASS_NAME} />}
+                  </> : <>
+                    {canUpload && <>
+                      <button type="button" role="menuitem" data-hover-item="" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => { setContextMenuOpen(false); setUploadRequestFiles(undefined); setUploadRequestFolderId(null); changeWorkspace('videos'); setUploadRequestKey((key) => key + 1) }}><Upload className="h-4 w-4" />上传文件</button>
+                      <button type="button" role="menuitem" data-hover-item="" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => { setContextMenuOpen(false); changeWorkspace('videos'); openFolderUpload() }}><FolderUp className="h-4 w-4" />上传文件夹</button>
+                    </>}
+                    <div className={MENU_SEPARATOR_CLASS_NAME} />
+                    {canEdit && <button type="button" role="menuitem" data-hover-item="" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => { setContextMenuOpen(false); void createProjectFolder() }}><Plus className="h-4 w-4" />新建文件夹</button>}
+                  </>}
+                  <button type="button" role="menuitem" data-hover-item="" disabled={workspaceRefreshing} aria-busy={workspaceRefreshing} className={cn(CONTEXT_MENU_ITEM_CLASS_NAME, 'disabled:opacity-60')} onClick={() => { setContextMenuOpen(false); void refreshWorkspace() }}>{workspaceRefreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}{tc('refresh')}</button>
+                  {activeWorkspace !== 'photos' && <>
+                    <div className={MENU_SEPARATOR_CLASS_NAME} />
+                    {canManageSettings && <button type="button" role="menuitem" data-hover-item="" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => { setContextMenuOpen(false); openSettings('project-details') }}><Settings className="h-4 w-4" />项目设置</button>}
+                    <Link href="/studio/team" role="menuitem" data-hover-item="" className={CONTEXT_MENU_ITEM_CLASS_NAME} onClick={() => setContextMenuOpen(false)}><Users className="h-4 w-4" />邀请成员</Link>
+                  </>}
                 </SharedHover>
             </OverlayMenu>
             <section className={activeWorkspace === 'videos' ? undefined : 'hidden'}>
@@ -2326,17 +2369,12 @@ function ProjectWorkspace({ id }: { id: string }) {
             )}
 
             <section className={activeWorkspace === 'photos' ? undefined : 'hidden'}>
-              <div className="mb-4 flex items-center justify-between gap-3">
-                <h2 className="flex items-center gap-2 text-lg font-semibold">
-                  <span className={iconBadgeClassName}><Images className={iconBadgeIconClassName} /></span>
-                  {t('photoAlbums')}
-                  {photoCounts !== null && <span className={countBadgeClassName}>{photoCounts.albums}</span>}
-                </h2>
-                <Button variant="ghost" size="icon" onClick={() => setAlbumSortMode(current => current === 'date' ? 'alphabetical' : 'date')} className="h-8 w-8 text-muted-foreground hover:text-foreground" title={albumSortMode === 'date' ? t('sortAlphabetically') : t('sortByDate')}>
-                  <ArrowUpDown className="h-4 w-4" />
-                </Button>
-              </div>
-              <PhotoAlbumsBlock key={`albums-${workspaceRefreshKey}`} projectId={project.id} sortMode={albumSortMode} onCountsChange={handlePhotoCounts} />
+              <AdminPhotoManager actionsRef={photoActionsRef} projectId={project.id} albumId={photoAlbumId} onAlbumChange={changePhotoAlbum}
+                onCountsChange={handlePhotoCounts} onAlbumsChange={setPhotoAlbums} active={activeWorkspace === 'photos'} canEdit={canEdit}
+                canUpload={canUpload} canDelete={canDeleteContent} canShare={canShare} enableRevisions={Boolean(project.enableRevisions)}
+                projectApproved={project.status === 'APPROVED'} refreshKey={workspaceRefreshKey}
+                viewerVisible={photoViewer} commentsVisible={photoComments && !project.hideFeedback} onOpenViewer={openPhotoViewer}
+                onInspectorChange={setPhotoInspector} onChange={() => { void fetchProject(); setRecycleBinRefreshKey(key => key + 1) }} />
             </section>
 
             {canShare && (<>
@@ -2394,7 +2432,9 @@ function ProjectWorkspace({ id }: { id: string }) {
               className="lg:flex"
             />
           )}
-          {reviewPaneMounted && renderReviewPane()}
+          {reviewPaneMounted && (activeWorkspace === 'photos'
+            ? <section id="photo-inline-viewer" aria-label={photoText('openViewer')} className="relative min-h-[300px] min-w-0 overflow-hidden rounded-lg bg-popover empty:after:grid empty:after:h-full empty:after:place-content-center empty:after:text-sm empty:after:text-muted-foreground empty:after:content-[attr(data-placeholder)] lg:min-h-0" data-placeholder={photoText('selectToReview')} />
+            : renderReviewPane())}
           {reviewCommentsMounted && reviewPaneMounted && (
             <ShellColumnSeparator
               label={t('shellResizePlayer')}
@@ -2404,7 +2444,9 @@ function ProjectWorkspace({ id }: { id: string }) {
               className="lg:hidden xl:flex"
             />
           )}
-          {reviewCommentsMounted && renderReviewCommentsPane(!reviewPaneMounted)}
+          {reviewCommentsMounted && (activeWorkspace === 'photos'
+            ? <section id="photo-inline-comments" aria-label={photoText('comments')} className="relative min-h-[260px] min-w-0 overflow-hidden rounded-lg bg-popover empty:after:grid empty:after:h-full empty:after:place-content-center empty:after:text-sm empty:after:text-muted-foreground empty:after:content-[attr(data-placeholder)] lg:min-h-0" data-placeholder={photoText('selectToReview')} />
+            : renderReviewCommentsPane(!reviewPaneMounted))}
 
           {/* 宽屏不再占右列：版本信息已搬进左侧项目侧栏的下半区，这块只服务窄屏。 */}
           <aside className="scrollbar-hidden border-t border-border p-3 lg:hidden">

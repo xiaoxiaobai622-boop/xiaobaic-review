@@ -6,10 +6,9 @@ import { rateLimit } from '@/lib/rate-limit'
 import { getRedis, consumeTokenAtomically } from '@/lib/redis'
 import { getClientIpAddress } from '@/lib/utils'
 import { logSecurityEvent } from '@/lib/video-access'
-import { trackPhotoDownload } from '@/lib/photo-access'
+import { verifyPhotoAccessToken, photoTokenWhere, trackPhotoDownload } from '@/lib/photo-access'
 import { ZipArchive } from 'archiver'
 import { Readable } from 'stream'
-import crypto from 'crypto'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import { logError, logMessage } from '@/lib/logging'
 
@@ -58,52 +57,23 @@ export async function GET(
     }
 
     const tokenData = JSON.parse(rawTokenData)
-    const { projectId, scope, albumId, photoIds, sessionId, ipAddress, userAgentHash } = tokenData
-
-    // Bind token usage to the requester fingerprint that generated it
-    const requestIp = getClientIpAddress(request)
-    const requestUaHash = crypto
-      .createHash('sha256')
-      .update(request.headers.get('user-agent') || 'unknown')
-      .digest('hex')
-
-    if (ipAddress !== requestIp || userAgentHash !== requestUaHash) {
-      await logSecurityEvent({
-        type: 'TOKEN_SESSION_MISMATCH',
-        severity: 'WARNING',
-        projectId,
-        sessionId,
-        ipAddress: requestIp,
-        details: { reason: 'photo-zip-token-fingerprint-mismatch' },
-        wasBlocked: true,
-      })
-      return NextResponse.json({ error: photoMessages.accessDenied || 'Access denied' }, { status: 403 })
+    const { projectId, scope, albumId, photoIds, includeAssets, accessToken } = tokenData
+    const access = accessToken ? await verifyPhotoAccessToken(accessToken, request) : null
+    const where = access ? await photoTokenWhere(access) : null
+    if (!access || !where || access.projectId !== projectId || access.isGuest || (!access.isAdmin && !access.permissions.includes('download'))) {
+      return NextResponse.json({ error: 'Access denied' }, { status: 403 })
     }
-
-    const project = await prisma.project.findUnique({
-      where: { id: projectId },
-      select: { id: true, title: true },
-    })
-
-    if (!project) {
-      return NextResponse.json({ error: photoMessages.accessDenied || 'Access denied' }, { status: 403 })
-    }
-
-    // Resolve photos per scope
+    const project = await prisma.project.findUnique({ where: { id: projectId }, select: { title: true, allowPhotoDownload: true } })
+    if (!project?.allowPhotoDownload) return NextResponse.json({ error: 'Access denied' }, { status: 403 })
     const photos = await prisma.photo.findMany({
-      where: {
-        ...(scope === 'selection' ? { id: { in: photoIds }, albumId } : {}),
-        ...(scope === 'album' ? { albumId } : {}),
-        album: { projectId },
-        uploadCompletedAt: { not: null },
-      },
+      where: { AND: [where, { id: { in: photoIds } }, ...(albumId ? [{ albumId }] : [])] },
       orderBy: { createdAt: 'asc' },
-      include: { album: { select: { id: true, name: true } } },
+      include: {
+        album: { select: { id: true, name: true } },
+        assets: { where: { uploadCompletedAt: { not: null }, commentId: null, uploadedBySessionId: null } },
+      },
     })
-
-    if (photos.length === 0) {
-      return NextResponse.json({ error: photoMessages.noPhotosFound || 'No photos found' }, { status: 404 })
-    }
+    if (photos.length !== photoIds.length) return NextResponse.json({ error: 'Access denied' }, { status: 403 })
 
     // Atomically consume token after all authorization checks pass
     const consumed = await consumeTokenAtomically(redis, tokenKey, rawTokenData)
@@ -116,7 +86,7 @@ export async function GET(
       projectId,
       albumId: scope === 'project' ? undefined : albumId,
       photoIds: photos.map(p => p.id),
-      isAdmin: tokenData.isAdmin === true,
+      isAdmin: access.isAdmin,
     }).catch(() => {})
 
     // Photos (JPEG/PNG/WebP) are already compressed — store mode streams faster
@@ -151,12 +121,15 @@ export async function GET(
     let appendedCount = 0
     for (const photo of photos) {
       try {
-        const folder = scope === 'project'
-          ? `${photo.album.name.replace(/[/\\:]/g, '_')}/`
-          : ''
+        const folder = scope === 'project' && photo.album ? `${zipSafeName(photo.album.name, 'album')}/` : ''
         const entryName = uniqueEntryName(`${folder}${zipSafeName(photo.originalFileName, photo.fileName)}`)
-        const fileStream = await downloadFile(photo.storagePath)
-        archive.append(fileStream, { name: entryName })
+        archive.append(await downloadFile(photo.storagePath), { name: entryName })
+        if (includeAssets) {
+          for (const asset of photo.assets) {
+            const assetName = uniqueEntryName(`${folder}${zipSafeName(photo.name, 'photo')}/${zipSafeName(asset.originalFileName, asset.fileName)}`)
+            archive.append(await downloadFile(asset.storagePath), { name: assetName })
+          }
+        }
         appendedCount += 1
       } catch (error) {
         logError(`Error adding photo ${photo.fileName} to archive:`, error)
@@ -170,7 +143,7 @@ export async function GET(
 
     void archive.finalize()
 
-    const readableStream = Readable.toWeb(archive as any) as ReadableStream
+    const readableStream = Readable.toWeb(archive) as ReadableStream
 
     const albumName = scope !== 'project' && photos[0]?.album?.name
       ? `_${photos[0].album.name}`

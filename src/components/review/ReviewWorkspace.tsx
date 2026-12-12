@@ -1,8 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Check, GitCompareArrows, Share2 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
+import PhotoReviewWorkspace, { type PhotoReviewWorkspaceProps } from '@/components/photos/PhotoReviewWorkspace'
 import ThumbnailReel from '@/components/ThumbnailReel'
 import VideoPlayer from '@/components/VideoPlayer'
 import CommentSection from '@/components/CommentSection'
@@ -13,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ReviewCapabilities } from '@/lib/review-capabilities'
-import { usePresence } from '@/hooks/usePresence'
+import ReviewLayout from '@/components/review/ReviewLayout'
 import { cn } from '@/lib/utils'
 import { getLatestVideo } from '@/lib/video-comment-counts'
 
@@ -113,6 +114,11 @@ export interface ReviewWorkspaceProps {
   drawerContent?: ReactNode
 }
 
+export default function ReviewWorkspace(props: ReviewWorkspaceProps | PhotoReviewWorkspaceProps) {
+  if ('mediaKind' in props && props.mediaKind === 'photo') return <PhotoReviewWorkspace {...props} />
+  return <VideoReviewWorkspace {...props as ReviewWorkspaceProps} />
+}
+
 function latestByName(videos: any[], name: string) {
   const group = videos.filter((video) => video.name === name)
   return getLatestVideo(group) as any ?? group[0] ?? null
@@ -124,7 +130,7 @@ function hasPlaybackUrl(video: any): boolean {
   )
 }
 
-export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
+function VideoReviewWorkspace(props: ReviewWorkspaceProps) {
   const {
     project, videos, videosByName, thumbnailsByName, activeVideoName, comments,
     capabilities, source, shareToken = null, projectSlug = null, isGuest = false, defaultQuality = '720p',
@@ -152,7 +158,6 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
   const [pinnedVideoId, setPinnedVideoId] = useState<string | null>(null)
   const [videoMenuOpen, setVideoMenuOpen] = useState(false)
   const resolvedMenuOpen = drawerOpen !== undefined ? drawerOpen : videoMenuOpen
-  const playerColumnRef = useRef<HTMLDivElement>(null)
   const stableVideos = useMemo(() => {
     return videos.map((video: any) => {
       if (hasPlaybackUrl(video)) return video
@@ -218,33 +223,6 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
     : undefined
   const selectedVideo = pinnedVideo ?? latestByName(videos, activeVideoName) ?? fallbackRawVideo
   const showCommentPanel = commentPanelAvailable && !hideComments
-  const commentPanelPresence = usePresence(showCommentPanel, 200)
-
-  // 首帧骨架阶段也提前按 16:9 舞台与左栏 82% 外框同步宽度变量，展开左侧抽屉时只向右方留白区平移、不缩小播放器。
-  useLayoutEffect(() => {
-    const column = playerColumnRef.current
-    if (!column) return
-    const sync = () => {
-      const colW = column.getBoundingClientRect().width
-      if (colW > 0) {
-        const targetMaxW = Math.round(colW * 0.82)
-        const drawerPl = Math.min(275, Math.max(0, Math.floor(colW - targetMaxW)))
-        column.style.setProperty('--review-stage-max-w', `${targetMaxW}px`)
-        column.style.setProperty('--review-drawer-pl', `${drawerPl}px`)
-      }
-      const stage = column.querySelector('[data-review-video-stage]')
-      if (!stage) return
-      const width = stage.getBoundingClientRect().width
-      if (width > 0) column.style.setProperty('--review-video-width', `${width}px`)
-    }
-    sync()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(sync)
-    observer.observe(column)
-    const stage = column.querySelector('[data-review-video-stage]')
-    if (stage) observer.observe(stage)
-    return () => observer.disconnect()
-  }, [videos.length, showCommentPanel, resolvedMenuOpen])
   const canCompare = capabilities.canCompareVersions && videos.length > 1
   const menuExtra = slots?.menuExtra ? (
     <>
@@ -253,16 +231,14 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
     </>
   ) : undefined
 
-  return (
-    <div
-      data-review-surface
-      data-review-shell
-      className={`flex flex-col bg-background ${
-        railOffset
-          ? 'min-h-0 flex-1 overflow-y-auto lg:fixed lg:inset-0 lg:overflow-hidden'
-          : 'min-h-screen sm:fixed sm:inset-0 sm:overflow-hidden'
-      }`}
-    >
+  return <ReviewLayout
+    mediaKind="video"
+    stageRevision={videos.length}
+    railOffset={railOffset}
+    drawerOpen={resolvedMenuOpen}
+    composerHost
+    showDiscussion={showCommentPanel}
+    header={
       <ThumbnailReel
         showSupport={showSupportMenu}
         videosByName={videosByName}
@@ -346,144 +322,115 @@ export default function ReviewWorkspace(props: ReviewWorkspaceProps) {
           </div>
         }
       />
-
-      <div className={`flex min-h-0 flex-1 flex-col gap-2 p-2 sm:flex-row sm:gap-4 sm:py-0 sm:pr-0 sm:pl-4 ${railOffset ? 'lg:ml-[56px]' : ''}`}>
-        {videos.length === 0 && !videosLoading ? (
-          slots?.emptyState ?? (
-            <div className="flex-1 flex items-center justify-center p-4">
-              <Card className="bg-card">
-                <CardContent className="py-12 text-center">
-                  <p className="text-muted-foreground">{t('noVideosReady')}</p>
-                </CardContent>
-              </Card>
-            </div>
-          )
-        ) : (
-          <>
-            <div ref={playerColumnRef} data-review-player-column data-tutorial="video-player" data-video-menu-open={resolvedMenuOpen ? 'true' : undefined} className={`flex min-w-0 flex-col rounded-[8px] bg-[hsl(var(--review-gutter))] sm:h-full sm:min-h-0 sm:flex-1 sm:pt-[10px] sm:pb-[10px] ${resolvedMenuOpen ? 'sm:px-[2px] lg:pl-[var(--review-drawer-pl,275px)] lg:pr-0' : 'sm:px-[2px] lg:px-0'} ${showCommentPanel ? 'sm:flex-[2] 2xl:flex-[2.5]' : ''}`}>
-              {videos.length === 0 ? (
-                <div className="skeleton-group flex min-h-0 flex-1 flex-col" role="status" aria-live="polite" aria-busy="true">
-                  <span className="sr-only">{tv('loadingVideo')}</span>
-                  <div
-                    data-review-video-stage
-                    className="skeleton mb-[76px] aspect-video w-full max-h-[56vh] rounded-[8px] lg:mb-[67px] lg:max-h-none lg:min-h-0 lg:flex-1 lg:w-auto lg:max-w-[var(--review-stage-max-w,82%)] lg:self-center"
-                  />
-                </div>
-              ) : (
-                <VideoPlayer
-                  videos={stableVideos}
-                  projectId={project.id}
-                  projectStatus={project.status as any}
-                  defaultQuality={defaultQuality}
-                  projectTitle={project.title}
-                  projectDescription={isGuest ? undefined : project.description ?? undefined}
-                  clientName={clientName}
-                  isPasswordProtected={isPasswordProtected}
-                  watermarkEnabled={project.watermarkEnabled}
-                  activeVideoName={activeVideoName}
-                  initialSeekTime={initialSeekTime}
-                  initialVideoIndex={playerVideoIndex}
-                  followLatestVersion={false}
-                  isAdmin={capabilities.canSeeInternalComments}
-                  isGuest={isGuest}
-                  allowAssetDownload={Boolean(project.allowAssetDownload)}
-                  clientCanApprove={project.clientCanApprove}
-                  shareToken={shareToken}
-                  onStreamAuthExpired={actions.onStreamAuthExpired}
-                  hideDownloadButton={hidePlayerDownload || !capabilities.canDownloadOriginal}
-                  onDownloadToken={actions.onDownloadToken}
-                  onApprove={capabilities.canApprove ? actions.onApprove : undefined}
-                  authenticatedEmail={identity?.email ?? null}
-                  authenticatedName={identity?.name ?? null}
-                  onVideoStateChange={handleVideoStateChange}
-                  hideApprovalAction={capabilities.canManageApproval || !capabilities.canApprove}
-                  allowComparison={capabilities.canCompareVersions}
-                  onPreviousVideo={previousVideoName ? () => actions.onVideoSelect(previousVideoName) : undefined}
-                  onNextVideo={nextVideoName ? () => actions.onVideoSelect(nextVideoName) : undefined}
-                  hasPreviousVideo={Boolean(previousVideoName)}
-                  hasNextVideo={Boolean(nextVideoName)}
-                  comments={showCommentPanel ? comments : []}
-                  timestampDisplayMode={timestampDisplayMode}
-                  onCommentFocus={actions.onCommentFocus}
-                  usePreviewForApprovedPlayback={usePreviewForApprovedPlayback}
-                  fillContainer={true}
-                  playerSurfaceClassName="bg-[hsl(var(--review-player-bg))]"
-                  playerSurfaceColor="hsl(var(--review-player-bg))"
-                  playerFrameClassName="lg:!max-w-[var(--review-stage-max-w,82%)]"
-                  controlsSurfaceClassName="bg-[hsl(var(--review-controls-bg))]"
-                  projectInfoClassName="mt-2 lg:order-3 xl:mt-0"
-                />
-              )}
-              <div id="review-comment-composer" className={`pt-[2px] lg:mx-auto lg:mt-auto lg:w-[var(--review-video-width,var(--review-stage-max-w,82%))] ${showCommentPanel ? 'min-h-[90px]' : ''}`} />
-            </div>
-
-            {commentPanelAvailable && (
-              <div
-                data-comment-panel
-                data-tutorial="comments"
-                aria-hidden={!showCommentPanel ? true : undefined}
-                inert={!showCommentPanel ? true : undefined}
-                className={`max-h-[calc(100vh-56px)] overflow-hidden rounded-[8px] bg-card sm:h-full sm:max-h-full sm:flex-none ${
-                  showCommentPanel
-                    ? 'flex w-full opacity-100 sm:w-[350px] lg:w-[390px]'
-                    : commentPanelPresence.mounted
-                      ? 'flex w-full opacity-0 pointer-events-none sm:w-0'
-                      : 'hidden opacity-0 sm:flex sm:w-0'
-                }`}
-              >
-                <div className="flex h-full w-full min-w-0 flex-col sm:w-[350px] sm:min-w-[350px] lg:w-[390px] lg:min-w-[390px]">
-                  <div aria-hidden="true" className="hidden h-[2px] shrink-0 bg-[hsl(var(--review-gutter))] sm:block" />
-                  <CommentSection
-                    projectId={project.id}
-                    projectSlug={projectSlug}
-                    comments={comments}
-                    focusCommentId={focusCommentId}
-                    clientName={clientName}
-                    clientEmail={clientEmail ?? undefined}
-                    isApproved={project.status === 'APPROVED'}
-                    restrictToLatestVersion={restrictCommentsToLatestVersion}
-                    videos={videos}
-                    isAdminView={source === 'admin'}
-                    adminUser={adminUser}
-                    smtpConfigured={smtpConfigured}
-                    isPasswordProtected={isPasswordProtected}
-                    recipients={recipients}
-                    shareToken={shareToken}
-                    showShortcutsButton={true}
-                    sendInsideComposer={true}
-                    timestampDisplayMode={timestampDisplayMode}
-                    mobileCollapsible={true}
-                    initialMobileCollapsed={true}
-                    authenticatedEmail={identity?.email ?? null}
-                    authenticatedName={identity?.name ?? null}
-                    allowClientAssetUpload={allowClientAssetUpload}
-                    maxCommentAttachments={project.settings?.maxCommentAttachments ?? 10}
-                    onToggleVisibility={actions.onToggleComments}
-                    showToggleButton={false}
-                    showVisibilitySelector={capabilities.canSetCommentVisibility}
-                    visibilitySelectorDisabled={!capabilities.canSetCommentVisibility}
-                    showComposer={showCommentPanel}
-                    infoContent={(
-                      <ReviewInfoPanel
-                        video={selectedVideo}
-                        projectTitle={project.title}
-                        projectDescription={project.description}
-                        clientName={clientName}
-                        isPasswordProtected={isPasswordProtected}
-                        isVideoApproved={Boolean((selectedVideo as any)?.approved)}
-                        defaultQuality={defaultQuality}
-                        usePreviewForApprovedPlayback={usePreviewForApprovedPlayback}
-                      />
-                    )}
-                    isReviewAuthenticated={identity?.isReviewAuthenticated}
-                    onRequireLogin={identity?.onRequireLogin}
-                  />
-                </div>
-              </div>
-            )}
-          </>
+    }
+    empty={videos.length === 0 && !videosLoading ? (slots?.emptyState ?? (
+     <div className="flex-1 flex items-center justify-center p-4">
+       <Card className="bg-card">
+         <CardContent className="py-12 text-center">
+           <p className="text-muted-foreground">{t('noVideosReady')}</p>
+         </CardContent>
+       </Card>
+     </div>
+          )) : undefined}
+    player={videos.length === 0 ? (
+         <div className="skeleton-group flex min-h-0 flex-1 flex-col" role="status" aria-live="polite" aria-busy="true">
+           <span className="sr-only">{tv('loadingVideo')}</span>
+           <div
+             data-review-video-stage
+             className="skeleton mb-[76px] aspect-video w-full max-h-[56vh] rounded-[8px] lg:mb-[67px] lg:max-h-none lg:min-h-0 lg:flex-1 lg:w-auto lg:max-w-[var(--review-stage-max-w,82%)] lg:self-center"
+           />
+         </div>
+       ) : (
+         <VideoPlayer
+           videos={stableVideos}
+           projectId={project.id}
+           projectStatus={project.status as any}
+           defaultQuality={defaultQuality}
+           projectTitle={project.title}
+           projectDescription={isGuest ? undefined : project.description ?? undefined}
+           clientName={clientName}
+           isPasswordProtected={isPasswordProtected}
+           watermarkEnabled={project.watermarkEnabled}
+           activeVideoName={activeVideoName}
+           initialSeekTime={initialSeekTime}
+           initialVideoIndex={playerVideoIndex}
+           followLatestVersion={false}
+           isAdmin={capabilities.canSeeInternalComments}
+           isGuest={isGuest}
+           allowAssetDownload={Boolean(project.allowAssetDownload)}
+           clientCanApprove={project.clientCanApprove}
+           shareToken={shareToken}
+           onStreamAuthExpired={actions.onStreamAuthExpired}
+           hideDownloadButton={hidePlayerDownload || !capabilities.canDownloadOriginal}
+           onDownloadToken={actions.onDownloadToken}
+           onApprove={capabilities.canApprove ? actions.onApprove : undefined}
+           authenticatedEmail={identity?.email ?? null}
+           authenticatedName={identity?.name ?? null}
+           onVideoStateChange={handleVideoStateChange}
+           hideApprovalAction={capabilities.canManageApproval || !capabilities.canApprove}
+           allowComparison={capabilities.canCompareVersions}
+           onPreviousVideo={previousVideoName ? () => actions.onVideoSelect(previousVideoName) : undefined}
+           onNextVideo={nextVideoName ? () => actions.onVideoSelect(nextVideoName) : undefined}
+           hasPreviousVideo={Boolean(previousVideoName)}
+           hasNextVideo={Boolean(nextVideoName)}
+           comments={showCommentPanel ? comments : []}
+           timestampDisplayMode={timestampDisplayMode}
+           onCommentFocus={actions.onCommentFocus}
+           usePreviewForApprovedPlayback={usePreviewForApprovedPlayback}
+           fillContainer={true}
+           playerSurfaceClassName="bg-[hsl(var(--review-player-bg))]"
+           playerSurfaceColor="hsl(var(--review-player-bg))"
+           playerFrameClassName="lg:!max-w-[var(--review-stage-max-w,82%)]"
+           controlsSurfaceClassName="bg-[hsl(var(--review-controls-bg))]"
+           projectInfoClassName="mt-2 lg:order-3 xl:mt-0"
+         />
+       )}
+    discussion={commentPanelAvailable ? (
+      <CommentSection
+        projectId={project.id}
+        projectSlug={projectSlug}
+        comments={comments}
+        focusCommentId={focusCommentId}
+        clientName={clientName}
+        clientEmail={clientEmail ?? undefined}
+        isApproved={project.status === 'APPROVED'}
+        restrictToLatestVersion={restrictCommentsToLatestVersion}
+        videos={videos}
+        isAdminView={source === 'admin'}
+        adminUser={adminUser}
+        smtpConfigured={smtpConfigured}
+        isPasswordProtected={isPasswordProtected}
+        recipients={recipients}
+        shareToken={shareToken}
+        showShortcutsButton={true}
+        sendInsideComposer={true}
+        timestampDisplayMode={timestampDisplayMode}
+        mobileCollapsible={true}
+        initialMobileCollapsed={true}
+        authenticatedEmail={identity?.email ?? null}
+        authenticatedName={identity?.name ?? null}
+        allowClientAssetUpload={allowClientAssetUpload}
+        maxCommentAttachments={project.settings?.maxCommentAttachments ?? 10}
+        onToggleVisibility={actions.onToggleComments}
+        showToggleButton={false}
+        showVisibilitySelector={capabilities.canSetCommentVisibility}
+        visibilitySelectorDisabled={!capabilities.canSetCommentVisibility}
+        showComposer={showCommentPanel}
+        infoContent={(
+          <ReviewInfoPanel
+            video={selectedVideo}
+            projectTitle={project.title}
+            projectDescription={project.description}
+            clientName={clientName}
+            isPasswordProtected={isPasswordProtected}
+            isVideoApproved={Boolean((selectedVideo as any)?.approved)}
+            defaultQuality={defaultQuality}
+            usePreviewForApprovedPlayback={usePreviewForApprovedPlayback}
+          />
         )}
-      </div>
-    </div>
-  )
+        isReviewAuthenticated={identity?.isReviewAuthenticated}
+        onRequireLogin={identity?.onRequireLogin}
+      />
+    ) : undefined}
+  />
 }

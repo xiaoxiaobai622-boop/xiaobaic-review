@@ -1,11 +1,10 @@
 'use client'
 
-import { useState, useEffect, useLayoutEffect, useRef, useMemo, useId, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { useState, useEffect, useRef, useMemo, useId, type ReactNode } from 'react'
 import { Comment, Video } from '@prisma/client'
 import { Card, CardContent, CardHeader, CardTitle } from './ui/card'
 import { Button } from './ui/button'
-import { Check, CheckCircle2, MessageSquare, MessageSquareText, MoreHorizontal, ChevronDown, ChevronUp, Filter, Info, Search, X } from 'lucide-react'
+import { Check, CheckCircle2, MessageSquare, MessageSquareText, MoreHorizontal, Filter, Info, Search, X } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { cn } from '@/lib/utils'
 import { toSorted } from '@/lib/array-compat'
@@ -13,6 +12,9 @@ import MessageBubble from './MessageBubble'
 import CommentInput from './CommentInput'
 import CommentSortMenu, { type CommentSortMode } from './CommentSortMenu'
 import ReviewPopup from './ReviewPopup'
+import ReviewDiscussionToggle from './review/ReviewDiscussionToggle'
+import ReviewCommentComposer from './review/ReviewCommentComposer'
+import ReviewPanelTabs from './review/ReviewPanelTabs'
 import { SharedHover } from './ui/SharedHover'
 import popupStyles from './review-popup.module.css'
 import { useCommentManagement } from '@/hooks/useCommentManagement'
@@ -109,8 +111,6 @@ export default function CommentSection({
   const format = useTimeFormat()
   const [isMobileCollapsed, setIsMobileCollapsed] = useState(initialMobileCollapsed)
   const [resolvedOverrides, setResolvedOverrides] = useState<Record<string, boolean>>({})
-  const [composerTarget, setComposerTarget] = useState<HTMLElement | null>(null)
-  const [composerClipped, setComposerClipped] = useState(!showComposer)
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'OPEN' | 'RESOLVED'>('ALL')
   const [commentQuery, setCommentQuery] = useState('')
   const [commentSort, setCommentSort] = useState<CommentSortMode>('timecode')
@@ -146,30 +146,7 @@ export default function CommentSection({
     }
   }, [hasReviewTabs, panelTab, searchExpanded])
 
-  useLayoutEffect(() => {
-    const resolveComposer = () => {
-      const target = document.getElementById('review-comment-composer')
-      if (target) setComposerTarget(target)
-      return Boolean(target)
-    }
 
-    if (resolveComposer()) return
-
-    // The player can mount after the comment panel. Keep the composer attached
-    // when that happens instead of dropping the input on the first render.
-    const observer = new MutationObserver(resolveComposer)
-    observer.observe(document.body, { childList: true, subtree: true })
-    return () => observer.disconnect()
-  }, [])
-
-  useEffect(() => {
-    if (!showComposer) {
-      setComposerClipped(true)
-      return
-    }
-    const timer = window.setTimeout(() => setComposerClipped(false), 320)
-    return () => window.clearTimeout(timer)
-  }, [showComposer])
   const {
     comments,
     newComment,
@@ -402,7 +379,7 @@ export default function CommentSection({
     const getTimelineSeconds = (comment: Comment) => {
       if (!comment.timecode) return Number.POSITIVE_INFINITY
 
-      const fps = videoById.get(comment.videoId)?.fps || 24
+      const fps = videoById.get(comment.videoId ?? '')?.fps || 24
       try {
         return timecodeToSeconds(comment.timecode, fps)
       } catch {
@@ -580,48 +557,7 @@ export default function CommentSection({
       )}>
         {hasReviewTabs ? (
           <>
-            <div
-              role="tablist"
-              aria-label={`${t('discussion')} / ${t('info')}`}
-              className="relative grid h-[36px] grid-cols-2 items-center rounded-[8px] bg-muted p-[3px]"
-            >
-              <span
-                aria-hidden="true"
-                data-panel-tab-thumb
-                className={cn(
-                  'pointer-events-none absolute inset-y-[3px] left-[3px] w-[calc(50%-3px)] rounded-[6px] bg-popover shadow-sm ring-1 ring-border/50',
-                  panelTab === 'info' && 'translate-x-full',
-                )}
-              />
-              <button
-                type="button"
-                role="tab"
-                id={`${panelTabId}-discussion`}
-                aria-selected={panelTab === 'discussion'}
-                aria-controls={`${panelTabId}-panel`}
-                onClick={() => selectPanelTab('discussion')}
-                className={cn(
-                  'relative z-10 inline-flex h-[30px] items-center justify-center rounded-[6px] text-[13px] font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring',
-                  panelTab === 'discussion' ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {t('discussion')}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                id={`${panelTabId}-info`}
-                aria-selected={panelTab === 'info'}
-                aria-controls={`${panelTabId}-panel`}
-                onClick={() => selectPanelTab('info')}
-                className={cn(
-                  'relative z-10 inline-flex h-[30px] items-center justify-center rounded-[6px] text-[13px] font-medium outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring',
-                  panelTab === 'info' ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {t('info')}
-              </button>
-            </div>
+            <ReviewPanelTabs id={panelTabId} selected={panelTab} onChange={selectPanelTab} />
 
             {panelTab === 'discussion' && (
               <>
@@ -974,31 +910,12 @@ export default function CommentSection({
         )}
 
         {/* Collapsible header for messages (mobile only) - NOW includes "Feedback & Discussion" title */}
-        {mobileCollapsible && (
-          <button
-            onClick={() => {
-              const newCollapsed = !isMobileCollapsed
-              setIsMobileCollapsed(newCollapsed)
-              onMobileExpandedChange?.(!newCollapsed)
-            }}
-            className="order-2 sm:hidden w-full p-3 flex items-center justify-between border-b border-border/70"
-            style={{ backgroundColor: 'hsl(var(--review-chrome, var(--card)))' }}
-          >
-            <span className="text-sm font-medium flex items-center gap-2">
-              <MessageSquare className="w-4 h-4" />
-              {isMobileCollapsed
-                ? `${t('feedbackAndDiscussion')} (${sortedComments.length}) — ${t('tapToExpand')}`
-                : `${t('feedbackAndDiscussion')} (${sortedComments.length})`
-              }
-            </span>
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">
-                {latestComment ? formatMessageTime(latestComment.createdAt) : ''}
-              </span>
-              {isMobileCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-            </div>
-          </button>
-        )}
+        {mobileCollapsible && <ReviewDiscussionToggle count={sortedComments.length} collapsed={isMobileCollapsed}
+          latestTime={latestComment ? formatMessageTime(latestComment.createdAt) : undefined}
+          onToggle={() => {
+            setIsMobileCollapsed(!isMobileCollapsed)
+            onMobileExpandedChange?.(isMobileCollapsed)
+          }} />}
 
         {/* Messages Area - Threaded Conversations */}
         <div
@@ -1028,7 +945,7 @@ export default function CommentSection({
               {sortedComments.map((comment, index) => {
                 const sequenceNumber = index + 1
                 const replies = comment.replies || []
-                const video = videoById.get(comment.videoId)
+                const video = videoById.get(comment.videoId ?? '')
                 const fps = video?.fps || 24
                 const duration = video?.duration
                 const showTimestamp =
@@ -1128,60 +1045,44 @@ export default function CommentSection({
           )}
         </div>
 
-        {/* 输入区：收起/展开用 grid 行高过渡；只在过渡窗口内临时 overflow-hidden，
-            展开后恢复可见，避免表情/提及面板从输入区上方冒出来时被剪掉。 */}
-        {composerTarget && createPortal(
-          <div
-            data-comment-composer
-            aria-hidden={!showComposer ? true : undefined}
-            inert={!showComposer ? true : undefined}
-            className={cn(
-              'grid flex-shrink-0 rounded-[8px]',
-              showComposer ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
-              composerClipped && 'overflow-hidden',
-            )}
-          >
-            <div className="min-h-0">
-              <CommentInput
-                newComment={newComment}
-                onCommentChange={handleCommentChange}
-                onSubmit={handleSubmitWithAuth}
-                loading={loading}
-                visibility={commentVisibility}
-                onVisibilityChange={setCommentVisibility}
-                showVisibilitySelector={showVisibilitySelector}
-                visibilitySelectorDisabled={visibilitySelectorDisabled}
-                sendInsideComposer={sendInsideComposer}
-                selectedTimestamp={selectedTimestamp}
-                selectedVideoFps={selectedVideoFps}
-                selectedVideoDurationSeconds={currentVideoDuration}
-                selectedTimecodeEnd={selectedTimecodeEnd}
-                isSelectingTimecodeEnd={isSelectingTimecodeEnd}
-                onSetTimecodeEnd={handleSetTimecodeEnd}
-                mentionCandidates={showVisibilitySelector ? mentionCandidates : undefined}
-                mentionedUserIds={mentionedUserIds}
-                onMentionedUserIdsChange={setMentionedUserIds}
-                currentVideoRestricted={currentVideoRestricted}
-                restrictionMessage={restrictionMessage}
-                commentsDisabled={commentsDisabled}
-                allowClientAssetUpload={allowClientAssetUpload}
-                maxCommentAttachments={maxCommentAttachments}
-                selectedVideoId={selectedVideoId}
-                pendingAttachments={pendingAttachments}
-                onAttachmentAdded={handleAttachmentAdded}
-                onRemoveAttachment={handleRemoveAttachment}
-                attachmentError={attachmentError}
-                attachmentNotice={attachmentNotice}
-                onAttachmentErrorChange={handleAttachmentErrorChange}
-                shareToken={shareToken}
-                shareSlug={projectSlug}
-                pendingAnnotation={pendingAnnotation}
-                onStartDrawing={handleStartDrawing}
-              />
-            </div>
-          </div>,
-          composerTarget,
-        )}
+        <ReviewCommentComposer shown={showComposer}>
+          <CommentInput
+            newComment={newComment}
+            onCommentChange={handleCommentChange}
+            onSubmit={handleSubmitWithAuth}
+            loading={loading}
+            visibility={commentVisibility}
+            onVisibilityChange={setCommentVisibility}
+            showVisibilitySelector={showVisibilitySelector}
+            visibilitySelectorDisabled={visibilitySelectorDisabled}
+            sendInsideComposer={sendInsideComposer}
+            selectedTimestamp={selectedTimestamp}
+            selectedVideoFps={selectedVideoFps}
+            selectedVideoDurationSeconds={currentVideoDuration}
+            selectedTimecodeEnd={selectedTimecodeEnd}
+            isSelectingTimecodeEnd={isSelectingTimecodeEnd}
+            onSetTimecodeEnd={handleSetTimecodeEnd}
+            mentionCandidates={showVisibilitySelector ? mentionCandidates : undefined}
+            mentionedUserIds={mentionedUserIds}
+            onMentionedUserIdsChange={setMentionedUserIds}
+            currentVideoRestricted={currentVideoRestricted}
+            restrictionMessage={restrictionMessage}
+            commentsDisabled={commentsDisabled}
+            allowClientAssetUpload={allowClientAssetUpload}
+            maxCommentAttachments={maxCommentAttachments}
+            selectedVideoId={selectedVideoId}
+            pendingAttachments={pendingAttachments}
+            onAttachmentAdded={handleAttachmentAdded}
+            onRemoveAttachment={handleRemoveAttachment}
+            attachmentError={attachmentError}
+            attachmentNotice={attachmentNotice}
+            onAttachmentErrorChange={handleAttachmentErrorChange}
+            shareToken={shareToken}
+            shareSlug={projectSlug}
+            pendingAnnotation={pendingAnnotation}
+            onStartDrawing={handleStartDrawing}
+          />
+        </ReviewCommentComposer>
       </CardContent>
     </Card>
   )

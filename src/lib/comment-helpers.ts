@@ -166,10 +166,11 @@ export async function handleCommentNotifications(params: {
   comment: any
   projectId: string
   videoId?: string
+  photoId?: string
   parentId?: string
   attachmentNames?: string[]
 }): Promise<void> {
-  const { comment, projectId, videoId, parentId, attachmentNames } = params
+  const { comment, projectId, videoId, photoId, parentId, attachmentNames } = params
 
   try {
     const isAdminComment = comment.isInternal
@@ -215,7 +216,10 @@ export async function handleCommentNotifications(params: {
           where: { id: videoId },
           select: { name: true, versionLabel: true, version: true, fps: true },
         })
-      : null
+      : photoId ? await prisma.photo.findUnique({
+          where: { id: photoId },
+          select: { name: true, versionLabel: true, version: true },
+        }).then(photo => photo ? { ...photo, fps: null } : null) : null
 
     logMessage('[COMMENT-NOTIFICATION] Video:', video?.name || 'None')
 
@@ -234,7 +238,7 @@ export async function handleCommentNotifications(params: {
         }
 
         const version = comment?.videoVersion ?? video?.version
-        const returnUrl = buildReviewPath({
+        const returnUrl = photoId ? `/studio/projects/${project.id}/share?photo=${encodeURIComponent(photoId)}` : buildReviewPath({
           projectId: project.id,
           videoName: video?.name,
           version: typeof version === 'number' ? version : undefined,
@@ -260,7 +264,7 @@ export async function handleCommentNotifications(params: {
         title: `New Comment on ${project.title}`,
         body: [
           `From: ${clientDisplay}`,
-          video?.name ? `Video: ${video.name}${videoLabel}` : null,
+          video?.name ? `${photoId ? 'Photo' : 'Video'}: ${video.name}${videoLabel}` : null,
           timecode ? `Timecode: ${timecode}` : null,
           commentPreview ? `Comment: ${commentPreview}` : null,
           attachmentNames && attachmentNames.length > 0
@@ -405,6 +409,7 @@ export async function fetchProjectComments(projectId: string) {
     where: {
       projectId,
       parentId: null, // Only get top-level comments
+      photoId: null,
       ...LIVE_COMMENT, // an annotation on a video in the recycle bin is not listable
     },
     include: {

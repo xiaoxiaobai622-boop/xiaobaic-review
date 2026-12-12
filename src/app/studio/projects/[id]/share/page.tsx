@@ -23,11 +23,11 @@ import { useRetainedValue } from '@/hooks/usePresence'
 import { InitialPending } from '@/components/InitialPending'
 import { useAuth } from '@/components/AuthProvider'
 import { InitialsAvatar } from '@/components/InitialsAvatar'
+import PhotoShareBrowser from '@/components/photos/PhotoShareBrowser'
 import ReviewWorkspace from '@/components/review/ReviewWorkspace'
 import { ReviewWorkspaceSkeleton } from '@/components/review/ReviewWorkspaceSkeleton'
 import CreateShareDialog from '@/components/CreateShareDialog'
 import { getReviewCapabilities, viewerFromAdminUser } from '@/lib/review-capabilities'
-import SharePhotoSection from '@/components/SharePhotoSection'
 import ShareViewToggle, { loadShareViewMode, type ShareViewMode } from '@/components/ShareViewToggle'
 import { useTranslations } from 'next-intl'
 import VideoReviewStatusSelect from '@/components/VideoReviewStatusSelect'
@@ -169,7 +169,6 @@ function AdminReviewPage({ id }: { id: string }) {
   const showSkeleton = !canAccessProtectedContent || loading
   const [loadError, setLoadError] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<ShareViewMode>('grid')
-  const [albumCount, setAlbumCount] = useState(0)
 
   useEffect(() => { setViewMode(loadShareViewMode()) }, [])
   const [defaultQuality, setDefaultQuality] = useState<'720p' | '1080p' | '2160p'>('720p')
@@ -1018,6 +1017,24 @@ function AdminReviewPage({ id }: { id: string }) {
     ? orderedVideoNames[activeVideoPosition + 1]
     : null
 
+  const requestedPhoto = searchParams?.get('photo')
+  if (requestedPhoto) {
+    const fromProjectPhotos = searchParams?.get('from') === 'photos'
+    const album = searchParams?.get('photoAlbum')
+    const backParams = new URLSearchParams(fromProjectPhotos ? { workspace: 'photos' } : { media: 'photos' })
+    if (album) backParams.set('photoAlbum', album)
+    return <PhotoShareBrowser projectId={project.id} title={project.title} team={project.team} initialPhotoId={requestedPhoto} editable={canManageApproval} internal
+      onSelectPhoto={photoId => {
+        const params = new URLSearchParams(searchParams?.toString())
+        params.set('photo', photoId)
+        router.replace(`/studio/projects/${project.id}/share?${params}`, { scroll: false })
+      }}
+      onBackToOverview={() => {
+        setViewState('grid')
+        router.replace(`/studio/projects/${project.id}${fromProjectPhotos ? '' : '/share'}?${backParams}`, { scroll: false })
+      }} />
+  }
+
   // Show thumbnail grid when in grid view (same as public share layout)
   if (viewState === 'grid') {
     return (
@@ -1071,7 +1088,9 @@ function AdminReviewPage({ id }: { id: string }) {
                   {project.title}
                 </h1>
               </div>
-              <ThumbnailGrid
+              {searchParams?.get('media') === 'photos' ? <PhotoShareBrowser projectId={project.id} title={project.title} team={project.team} editable={canManageApproval} internal
+              onSelectPhoto={photoId => router.replace(`/studio/projects/${project.id}/share?photo=${encodeURIComponent(photoId)}`, { scroll: false })} /> : <>
+            <ThumbnailGrid
                 videosByName={project.videosByName}
                 thumbnailsByName={thumbnailsByName}
                 thumbnailsLoading={thumbnailsLoading}
@@ -1079,14 +1098,12 @@ function AdminReviewPage({ id }: { id: string }) {
                 projectDescription={project.description}
                 clientName={clientDisplayName}
                 viewMode={viewMode}
-                albumCount={albumCount}
+                albumCount={0}
               />
-              <SharePhotoSection
-                projectId={id}
-                allowPhotoDownload={true}
-                viewMode={viewMode}
-                onAlbumCount={setAlbumCount}
-              />
+              <div className="mt-6"><PhotoShareBrowser projectId={project.id} title={project.title} team={project.team} editable={canManageApproval} internal
+                onSelectPhoto={photoId => router.replace(`/studio/projects/${project.id}/share?photo=${encodeURIComponent(photoId)}`, { scroll: false })} /></div>
+            </>}
+
             </div>
         </div>
       </div>
