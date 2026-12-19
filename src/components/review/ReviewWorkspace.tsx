@@ -340,17 +340,22 @@ function VideoReviewWorkspace(props: ReviewWorkspaceProps) {
           </div>
         }
         trailingAction={
-          <div className="flex items-center gap-2">
-            {slots?.toolbarExtra}
-            {slots?.toolbarMeta}
+          <>
+            {(slots?.toolbarExtra || slots?.toolbarMeta) && (
+              <div className="flex items-center gap-2 empty:hidden">
+                {slots?.toolbarExtra}
+                {slots?.toolbarMeta}
+              </div>
+            )}
             <ReviewLoginActions
               compact
+              hideTrigger
               menuExtra={menuExtra}
               onIdentityChange={identity?.onIdentityChange}
               openSignal={identity?.openSignal}
               onOpenChange={identity?.onOpenChange}
             />
-          </div>
+          </>
         }
       />
     }

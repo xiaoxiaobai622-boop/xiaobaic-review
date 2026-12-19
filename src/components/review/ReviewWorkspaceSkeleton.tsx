@@ -92,7 +92,6 @@ export function ReviewWorkspaceSkeleton({
             <div className="flex items-center gap-2">
               <div className="skeleton hidden h-7 w-20 rounded-[8px] sm:block" />
               <div className="skeleton h-7 w-16 rounded-[8px]" />
-              <div className="skeleton h-7 w-7 rounded-full" />
             </div>
           </div>
         </div>

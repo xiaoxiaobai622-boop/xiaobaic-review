@@ -1065,7 +1065,7 @@ function AdminReviewPage({ id }: { id: string }) {
           {/* Right: view toggle + theme */}
           <div className="relative z-10 ml-auto flex shrink-0 items-center gap-2">
             <ShareViewToggle viewMode={viewMode} onChange={setViewMode} />
-            <ReviewLoginActions compact />
+            <ReviewLoginActions compact hideTrigger />
             <ReviewMoreMenu showSupport />
             <span aria-hidden="true" className="h-[20px] w-px shrink-0 rounded-full bg-border" />
             <SharedHover className="flex items-center gap-1" radius={6} graceMs={90}>

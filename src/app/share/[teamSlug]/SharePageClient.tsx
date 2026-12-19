@@ -1741,6 +1741,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
             <ReviewLoginActions
               onIdentityChange={handleWechatIdentity}
               compact
+              hideTrigger
               openSignal={loginOpenSignal}
               onOpenChange={handleLoginOpenChange}
             />

@@ -1,8 +1,9 @@
 'use client'
 
+import { useId } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Config, Download } from '@icon-park/react'
+import { Download } from '@icon-park/react'
 import { useAuth } from '@/components/AuthProvider'
 import { RailHomeGlyph } from '@/components/RailGlyphs'
 import RailSearch from '@/components/RailSearch'
@@ -55,7 +56,7 @@ export default function StudioRail() {
         label="团队管理"
         active={pathname === '/studio/team' || pathname?.startsWith('/studio/team/') || false}
       >
-        <Config theme="filled" size={20} />
+        <TeamCrewIcon />
       </RailItem>
 
       <div className="flex-1" aria-hidden />
@@ -82,6 +83,31 @@ function CalendarDateIcon() {
       <span className="absolute -top-[3px] right-[5px] h-[4px] w-[2px] rounded-full bg-current" />
       <span className="text-[10px] font-semibold leading-none tabular-nums text-popover">{day}</span>
     </span>
+  )
+}
+
+/** 团队管理三人实心组图标：与首页/通知实心剪影同系，同时区分底部的单人个人菜单。 */
+function TeamCrewIcon() {
+  const rawId = useId()
+  const maskId = `rail-team-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`
+  return (
+    <svg width={20} height={20} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <defs>
+        <mask id={maskId}>
+          <rect width="24" height="24" fill="white" />
+          <circle cx="12" cy="7.5" r="4.1" fill="black" />
+          <path d="M5.8 19.6c0-3.5 2.7-6.1 6.2-6.1s6.2 2.6 6.2 6.1z" fill="black" />
+        </mask>
+      </defs>
+      <g mask={`url(#${maskId})`}>
+        <circle cx="5.4" cy="9.2" r="2.2" />
+        <path d="M2 18.6c0-2.2 1.6-3.9 3.6-3.9s3.4 1.7 3.4 3.9c0 .4-.3.7-.7.7H2.7c-.4 0-.7-.3-.7-.7Z" />
+        <circle cx="18.6" cy="9.2" r="2.2" />
+        <path d="M15 18.6c0-2.2 1.6-3.9 3.6-3.9s3.4 1.7 3.4 3.9c0 .4-.3.7-.7.7h-5.6c-.4 0-.7-.3-.7-.7Z" />
+      </g>
+      <circle cx="12" cy="7.5" r="3" />
+      <path d="M7 18.8c0-2.7 2.2-4.7 5-4.7s5 2 5 4.7c0 .5-.4.9-.9.9H7.9c-.5 0-.9-.4-.9-.9Z" />
+    </svg>
   )
 }
 

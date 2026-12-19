@@ -31,6 +31,7 @@ interface WechatSession {
 interface ReviewLoginActionsProps {
   onIdentityChange?: (identity: { name: string | null; email: string | null; avatarUrl?: string | null } | null) => void
   compact?: boolean
+  hideTrigger?: boolean
   openSignal?: number
   onOpenChange?: (open: boolean) => void
   menuExtra?: ReactNode
@@ -63,7 +64,7 @@ function notifyReviewAuth(
   }))
 }
 
-export default function ReviewLoginActions({ onIdentityChange, compact = false, openSignal = 0, onOpenChange, menuExtra }: ReviewLoginActionsProps) {
+export default function ReviewLoginActions({ onIdentityChange, compact = false, hideTrigger = false, openSignal = 0, onOpenChange, menuExtra }: ReviewLoginActionsProps) {
   const t = useTranslations('share')
   const ta = useTranslations('auth')
   const tc = useTranslations('common')
@@ -392,7 +393,7 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
 
   return (
     <>
-      {authenticated ? (
+      {!hideTrigger && (authenticated ? (
         <div ref={profileRef} className="relative flex items-center gap-1.5">
           <button
             type="button"
@@ -444,7 +445,7 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
           <LogIn className="mr-1.5 h-4 w-4" />
           {t('login')}
         </Button>
-      )}
+      ))}
 
       {loginModalPresence.mounted && createPortal((
         <div
