@@ -58,6 +58,8 @@ interface ThumbnailReelProps {
   onTitleClick?: () => void
   /** 抽屉自定义内容（如图片/文档面板）；未传时渲染原有视频列表。 */
   drawerContent?: React.ReactNode
+  /** 桌面端使用停靠式左侧栏时隐藏顶栏下拉浮层，仅保留移动端浮层。 */
+  desktopDockedDrawer?: boolean
 }
 
 export default function ThumbnailReel({
@@ -87,6 +89,7 @@ export default function ThumbnailReel({
   expanded,
   onTitleClick,
   drawerContent,
+  desktopDockedDrawer = false,
 }: ThumbnailReelProps) {
   const tShare = useTranslations('share')
   const tVideos = useTranslations('videos')
@@ -390,7 +393,7 @@ export default function ThumbnailReel({
 
       {isExpanded && (
         <div
-          className="fixed inset-0 z-30"
+          className={cn('fixed inset-0 z-30', desktopDockedDrawer && 'lg:hidden')}
           onClick={() => setExpandedState(false)}
           aria-hidden="true"
         />
@@ -404,7 +407,10 @@ export default function ThumbnailReel({
         inert={!isExpanded ? true : undefined}
         data-video-menu-panel
         data-open={isExpanded ? 'true' : 'false'}
-        className="scrollbar-hidden absolute left-2 top-full z-40 mt-1 max-h-[calc(100dvh-84px)] w-[270px] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-md border border-border/70 bg-background/95 p-1.5 shadow-lg backdrop-blur-md sm:max-h-[calc(100dvh-58px)]"
+        className={cn(
+          'scrollbar-hidden absolute left-2 top-full z-40 mt-1 max-h-[calc(100dvh-84px)] w-[270px] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-md border border-border/70 bg-background/95 p-1.5 shadow-lg backdrop-blur-md sm:max-h-[calc(100dvh-58px)]',
+          desktopDockedDrawer && 'lg:hidden',
+        )}
       >
         {activeDrawerContent ?? (
           <SharedHover radius={4} graceMs={80}>

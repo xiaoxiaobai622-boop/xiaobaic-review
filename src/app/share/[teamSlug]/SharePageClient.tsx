@@ -23,6 +23,7 @@ import ShareExpiryNote from '@/components/ShareExpiryNote'
 import ReviewWorkspace from '@/components/review/ReviewWorkspace'
 import { ReviewWorkspaceSkeleton } from '@/components/review/ReviewWorkspaceSkeleton'
 import ShareShell from '@/components/share/ShareShell'
+import ShareReviewLeftSidebar from '@/components/share/ShareReviewLeftSidebar'
 import ShareReviewMediaDrawer from '@/components/share/ShareReviewMediaDrawer'
 import { parseShareCategory, type ShareCategory } from '@/components/share/ShareRail'
 import { getReviewCapabilities, type ReviewCapabilities } from '@/lib/review-capabilities'
@@ -241,7 +242,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
   const [linkCopied, setLinkCopied] = useState(false)
   const refetchForIdentityRef = useRef<() => void>(() => {})
   const [hideComments, setHideComments] = useState(false)
-  const [viewState, setViewState] = useState<'grid' | 'player'>('grid')
+  const [viewState, setViewState] = useState<'grid' | 'player'>(() => (urlVideoName ? 'player' : 'grid'))
   const [thumbnailsByName, setThumbnailsByName] = useState<Map<string, string>>(new Map())
   const [thumbnailsLoading, setThumbnailsLoading] = useState(true)
   const [viewMode, setViewMode] = useState<ShareViewMode>('grid')
@@ -1450,7 +1451,6 @@ export default function SharePageClient({ token }: SharePageClientProps) {
       <InitialPending>
         <ReviewWorkspaceSkeleton embedded mode={initialPlayer ? 'player' : 'grid'} label={tc('loading')} />
       </InitialPending>,
-      initialPlayer ? { review: true } : undefined,
     )
   }
 
@@ -1713,14 +1713,14 @@ export default function SharePageClient({ token }: SharePageClientProps) {
     return (
       <>
       {withShareShell(
-      <div data-review-surface className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-        <ReviewBetaBanner className="border-b border-border bg-white dark:bg-muted/60" />
-        <div className="relative flex items-center justify-between gap-2 border-b border-border bg-background px-3 py-2 shadow-[0_1px_3px_rgba(0,0,0,0.08)] sm:px-4 z-20 flex-shrink-0 dark:shadow-[0_1px_3px_rgba(0,0,0,0.5)]">
-          <div className="relative z-10 flex min-w-0 flex-1 items-center gap-2" data-tutorial="grid-actions">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background [--card:0_0%_100%] dark:[--card:222_24%_15.75%] lg:gap-[var(--studio-shell-gap)] lg:pr-[2px] lg:pb-[2px]">
+        <ReviewBetaBanner className="border-b border-border bg-popover dark:bg-muted/60 lg:rounded-[8px] lg:border-b-0" />
+        <div className="relative z-20 flex flex-shrink-0 items-center justify-between gap-2 border-b border-border bg-popover px-3 py-2.5 sm:px-4 lg:rounded-[8px] lg:border-b-0 lg:px-4 lg:py-3">
+          <div className="relative z-10 flex min-w-0 flex-1 items-center gap-2.5" data-tutorial="grid-actions">
             <InitialsAvatar name={teamDisplayName} src={teamAvatarUrl} size="sm" isInternal />
-            <span className="min-w-0 truncate text-sm font-medium text-foreground" title={teamDisplayName}>
-              {teamDisplayName}
-            </span>
+            <h1 className="min-w-0 truncate text-base font-semibold tracking-tight text-foreground sm:text-lg" title={project.title}>
+              {project.title}
+            </h1>
             <ShareExpiryNote expiresAt={project.shareExpiresAt ?? null} viewsRemaining={project.shareViewsRemaining ?? null} />
           </div>
 
@@ -1754,19 +1754,8 @@ export default function SharePageClient({ token }: SharePageClientProps) {
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto" data-hide-scrollbar>
-            <div className="w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-8">
-              <div className="relative mb-4 sm:mb-6">
-                <div
-                  aria-hidden="true"
-                  data-title-glow
-                  className="pointer-events-none absolute inset-x-0 -top-8 h-28"
-                  style={{ background: 'radial-gradient(ellipse 55% 70% at 50% 0%, hsl(var(--primary) / 0.08), transparent 70%)' }}
-                />
-                <h1 className="relative break-words text-center text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
-                  {project.title}
-                </h1>
-              </div>
+        <div className="min-h-0 flex-1 overflow-y-auto bg-popover lg:rounded-[8px]" data-hide-scrollbar>
+            <div className="w-full px-3 py-4 sm:px-6 sm:py-5 lg:px-6 lg:py-5">
               {activeTab === 'video' && (
                 videoCount === 0 ? (
                   <div className="mx-auto flex max-w-xl flex-col items-center px-6 py-16 text-center">
@@ -1818,8 +1807,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
               )}
             </div>
         </div>
-      </div>,
-      { videoList: true }
+      </div>
       )}
 
       {/* Privacy Disclosure Banner */}
@@ -1942,12 +1930,30 @@ export default function SharePageClient({ token }: SharePageClientProps) {
         timestampDisplayMode={timestampDisplayMode}
         usePreviewForApprovedPlayback={project.usePreviewForApprovedPlayback}
         drawerOpen={reviewDrawerCategory !== null}
+        desktopDockedDrawer
         onDrawerOpenChange={(open) => {
           if (!open) setReviewDrawerCategory(null)
           else setReviewDrawerCategory((current) => current ?? 'video')
         }}
         onTitleTriggerClick={() =>
           setReviewDrawerCategory((current) => (current === 'video' ? null : 'video'))
+        }
+        leftSidebar={
+          <ShareReviewLeftSidebar
+            open={reviewDrawerCategory !== null}
+            category={reviewDrawerCategory}
+            videosByName={project.videosByName}
+            thumbnailsByName={thumbnailsByName}
+            activeVideoName={activeVideoName}
+            comments={filteredComments}
+            projectId={project.id}
+            shareToken={shareToken}
+            hasPhotos={Boolean(project.hasPhotos)}
+            imageCount={imageCount}
+            onVideoSelect={handleVideoSelect}
+            onOpenPhoto={setReviewPhotoId}
+            onClose={() => setReviewDrawerCategory(null)}
+          />
         }
         drawerContent={
           reviewDrawerCategory && reviewDrawerCategory !== 'video' ? (
@@ -1961,8 +1967,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
             />
           ) : undefined
         }
-      />,
-      { review: true }
+      />
       )}
       {project.settings?.privacyDisclosureEnabled && (
         <PrivacyBanner customText={project.settings.privacyDisclosureText} slug={token} shareToken={shareToken} />

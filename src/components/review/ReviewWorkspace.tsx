@@ -15,6 +15,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ReviewCapabilities } from '@/lib/review-capabilities'
 import ReviewLayout from '@/components/review/ReviewLayout'
+import ShareReviewLeftSidebar from '@/components/share/ShareReviewLeftSidebar'
 import { cn } from '@/lib/utils'
 import { getLatestVideo } from '@/lib/video-comment-counts'
 
@@ -112,6 +113,8 @@ export interface ReviewWorkspaceProps {
   onDrawerOpenChange?: (open: boolean) => void
   onTitleTriggerClick?: () => void
   drawerContent?: ReactNode
+  leftSidebar?: ReactNode
+  desktopDockedDrawer?: boolean
 }
 
 export default function ReviewWorkspace(props: ReviewWorkspaceProps | PhotoReviewWorkspaceProps) {
@@ -145,6 +148,8 @@ function VideoReviewWorkspace(props: ReviewWorkspaceProps) {
     onDrawerOpenChange,
     onTitleTriggerClick,
     drawerContent,
+    leftSidebar,
+    desktopDockedDrawer = true,
   } = props
   const tu = useTranslations('videoUi')
   const tv = useTranslations('videos')
@@ -158,6 +163,30 @@ function VideoReviewWorkspace(props: ReviewWorkspaceProps) {
   const [pinnedVideoId, setPinnedVideoId] = useState<string | null>(null)
   const [videoMenuOpen, setVideoMenuOpen] = useState(false)
   const resolvedMenuOpen = drawerOpen !== undefined ? drawerOpen : videoMenuOpen
+  const handleCloseDrawer = () => {
+    if (onDrawerOpenChange) {
+      onDrawerOpenChange(false)
+    } else {
+      setVideoMenuOpen(false)
+    }
+  }
+  const resolvedLeftSidebar = leftSidebar !== undefined
+    ? leftSidebar
+    : (
+        <ShareReviewLeftSidebar
+          open={resolvedMenuOpen}
+          category="video"
+          videosByName={videosByName}
+          thumbnailsByName={thumbnailsByName}
+          activeVideoName={activeVideoName}
+          comments={comments}
+          hasPhotos={false}
+          imageCount={0}
+          onVideoSelect={actions.onVideoSelect}
+          onOpenPhoto={() => {}}
+          onClose={handleCloseDrawer}
+        />
+      )
   const stableVideos = useMemo(() => {
     return videos.map((video: any) => {
       if (hasPlaybackUrl(video)) return video
@@ -236,6 +265,7 @@ function VideoReviewWorkspace(props: ReviewWorkspaceProps) {
     stageRevision={videos.length}
     railOffset={railOffset}
     drawerOpen={resolvedMenuOpen}
+    leftSidebar={resolvedLeftSidebar}
     composerHost
     showDiscussion={showCommentPanel}
     header={
@@ -254,6 +284,7 @@ function VideoReviewWorkspace(props: ReviewWorkspaceProps) {
         onExpandedChange={onDrawerOpenChange ?? setVideoMenuOpen}
         onTitleClick={onTitleTriggerClick}
         drawerContent={drawerContent}
+        desktopDockedDrawer={desktopDockedDrawer}
         showCommentToggle={commentPanelAvailable && Boolean(actions.onToggleComments)}
         isCommentPanelVisible={showCommentPanel}
         onToggleCommentPanel={actions.onToggleComments}
@@ -333,12 +364,35 @@ function VideoReviewWorkspace(props: ReviewWorkspaceProps) {
      </div>
           )) : undefined}
     player={videos.length === 0 ? (
-         <div className="skeleton-group" role="status" aria-live="polite" aria-busy="true">
+         <div className="flex min-h-0 flex-col lg:h-full" role="status" aria-live="polite" aria-busy="true">
            <span className="sr-only">{tv('loadingVideo')}</span>
-           <div
-             data-review-video-stage
-             className="skeleton aspect-video w-full rounded-[8px]"
-           />
+           <div className="relative w-full lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
+             <div
+               data-review-video-stage
+               data-review-player-surface
+               className="relative aspect-video w-full overflow-visible bg-[hsl(var(--review-player-bg))]"
+             >
+               <div className="skeleton h-full w-full" />
+               <div className="relative z-player-controls">
+                 <div
+                   className="review-video-controls pointer-events-none absolute left-0 right-0 top-full z-30 min-h-0 bg-[hsl(var(--review-controls-bg))]"
+                   style={{ borderRadius: '0 0 8px 8px' }}
+                 >
+                   <div data-testid="video-timeline" className="relative h-8">
+                     <div className="h-[6px] w-full bg-[#34363f]" />
+                     <div data-testid="annotation-lane" className="absolute inset-x-0 bottom-0 h-[26px] bg-[hsl(var(--review-controls-bg))]" />
+                   </div>
+                   <div className="flex h-9 items-center justify-between px-3">
+                     <div className="flex items-center gap-2">
+                       <div className="skeleton h-4 w-20 rounded" />
+                       <div className="skeleton h-3.5 w-16 rounded" />
+                     </div>
+                     <div className="skeleton h-4 w-20 rounded" />
+                   </div>
+                 </div>
+               </div>
+             </div>
+           </div>
          </div>
        ) : (
          <VideoPlayer

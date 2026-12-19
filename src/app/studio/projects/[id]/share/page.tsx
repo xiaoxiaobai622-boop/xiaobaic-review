@@ -183,7 +183,7 @@ function AdminReviewPage({ id }: { id: string }) {
   const [initialSeekTime, setInitialSeekTime] = useState<number | null>(null)
   const [initialVideoIndex, setInitialVideoIndex] = useState<number>(0)
   const [hideComments, setHideComments] = useState(false)
-  const [viewState, setViewState] = useState<'grid' | 'player'>('grid')
+  const [viewState, setViewState] = useState<'grid' | 'player'>(() => (urlVideoName ? 'player' : 'grid'))
   const [shareDialogOpen, setShareDialogOpen] = useState(false)
   const [shareDialogVideo, setShareDialogVideo] = useState<{ id: string; name: string } | null>(null)
   const retainedShareVideo = useRetainedValue(shareDialogVideo, 150)
@@ -1038,10 +1038,10 @@ function AdminReviewPage({ id }: { id: string }) {
   // Show thumbnail grid when in grid view (same as public share layout)
   if (viewState === 'grid') {
     return (
-      <div data-review-surface className="fixed inset-0 bg-background flex flex-col overflow-hidden">
-        <ReviewBetaBanner />
+      <div data-review-surface className="fixed inset-0 flex flex-col overflow-hidden bg-background [--card:0_0%_100%] dark:[--card:222_24%_15.75%] lg:gap-[var(--studio-shell-gap)] lg:px-[2px] lg:pb-[2px]">
+        <ReviewBetaBanner className="border-b border-border bg-popover dark:bg-muted/60 lg:rounded-[8px] lg:border-b-0" />
         {/* Grid view toolbar */}
-        <div className="relative flex items-center justify-between gap-2 border-b border-border bg-background px-3 py-2 shadow-[0_1px_3px_rgba(0,0,0,0.08)] sm:px-4 z-20 flex-shrink-0 dark:shadow-[0_1px_3px_rgba(0,0,0,0.5)]">
+        <div className="relative z-20 flex flex-shrink-0 items-center justify-between gap-2 border-b border-border bg-popover px-3 py-2 shadow-[0_1px_3px_rgba(0,0,0,0.08)] sm:px-4 lg:rounded-[8px] lg:border-b-0 lg:px-4 lg:py-3 dark:shadow-[0_1px_3px_rgba(0,0,0,0.5)]">
           {/* Left: back to project */}
           <div className="relative z-10 flex min-w-0 flex-1 items-center gap-2">
             {canManageApproval && (
@@ -1057,9 +1057,9 @@ function AdminReviewPage({ id }: { id: string }) {
               </Button>
             )}
             <InitialsAvatar name={teamDisplayName} src={teamAvatarUrl} size="sm" isInternal />
-            <span className="min-w-0 truncate text-sm font-medium text-foreground" title={teamDisplayName}>
-              {teamDisplayName}
-            </span>
+            <h1 className="min-w-0 truncate text-base font-semibold tracking-tight text-foreground sm:text-lg" title={project.title}>
+              {project.title}
+            </h1>
           </div>
 
           {/* Right: view toggle + theme */}
@@ -1075,19 +1075,8 @@ function AdminReviewPage({ id }: { id: string }) {
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto" data-hide-scrollbar>
-            <div className="w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-8">
-              <div className="relative mb-4 sm:mb-6">
-                <div
-                  aria-hidden="true"
-                  data-title-glow
-                  className="pointer-events-none absolute inset-x-0 -top-8 h-28"
-                  style={{ background: 'radial-gradient(ellipse 55% 70% at 50% 0%, hsl(var(--primary) / 0.08), transparent 70%)' }}
-                />
-                <h1 className="relative break-words text-center text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
-                  {project.title}
-                </h1>
-              </div>
+        <div className="min-h-0 flex-1 overflow-y-auto bg-popover lg:rounded-[8px]" data-hide-scrollbar>
+            <div className="w-full px-3 py-4 sm:px-6 sm:py-5 lg:px-6 lg:py-5">
               {searchParams?.get('media') === 'photos' ? <PhotoShareBrowser projectId={project.id} title={project.title} team={project.team} editable={canManageApproval} internal
               onSelectPhoto={photoId => router.replace(`/studio/projects/${project.id}/share?photo=${encodeURIComponent(photoId)}`, { scroll: false })} /> : <>
             <ThumbnailGrid
