@@ -97,6 +97,8 @@
       "postcss": "$postcss",
       "sharp": "$sharp"
     },
-    "effect": "3.22.1"
+    "effect": "3.22.1",
+    "domutils": "4.1.0",
+    "parse5": "8.1.1"
   }
 }
