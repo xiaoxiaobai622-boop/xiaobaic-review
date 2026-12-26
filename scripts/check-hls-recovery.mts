@@ -1,17 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-/**
- * 审片播放器的 HLS 恢复契约。
- *
- * 线上事故（10-26）：一个 HLS 分片的短暂失败会先让 <video> 报 DEMUXER 错误，
- * 旧逻辑在媒体元素 error 上直接 activateFallback()。原生 HLS 没有 hls.js 的
- * 重试层，HLS-only 视频又没有渐进流，于是「网络错误」只能靠整页刷新恢复。
- *
- * 这里钉的是行为的前置结构：media error 必须先走缓冲恢复 / 重建 HLS / 原生 HLS
- * 重载，只有重试预算耗尽才允许降级或报错。真正的播放行为另由浏览器实测验证
- * （本地夹具见 check-player-spinner.mts；线上用分享页屏蔽 2 个分片复测）。
- */
+// Decode failures are terminal. Unrelated network errors retain their own policy.
 const source = readFileSync(resolve('src/hooks/useHlsSource.ts'), 'utf8')
 const failures: string[] = []
 
@@ -33,7 +23,7 @@ const fragLoadedHandler = between('hls.on(Events.FRAG_LOADED', 'hls.on(Events.ER
 
 check(
   Boolean(mediaErrorHandler) && mediaErrorHandler.includes('restartHls()') && !mediaErrorHandler.includes('activateFallback()'),
-  'H1 媒体元素报错时，HLS 会话先重建而不是直接降级',
+  'H1 其他网络错误保留 HLS 路径',
   mediaErrorHandler
     ? mediaErrorHandler.includes('activateFallback()') ? '仍有直接 activateFallback' : '未发现直接降级'
     : '找不到 handleMediaElementError',
@@ -62,8 +52,9 @@ check(
 check(
   Boolean(fragLoadedHandler) &&
     fragLoadedHandler.includes('sourceRestartAttempts = 0') &&
-    fragLoadedHandler.includes('mediaRecoveryAttempts = 0'),
-  'H5 成功取到分片后重置重试预算（恢复后不会一直背着旧失败）',
+    fragLoadedHandler.includes('if (disposed || mediaFailed) return') &&
+    !fragLoadedHandler.includes('mediaFailed = false'),
+  'H5 终结错误不可被迟到分片清除',
 )
 const playingBlock = between("listenToVideo('playing'", 'listenToVideo(\'loadedmetadata\'')
 check(
@@ -78,7 +69,7 @@ check(
     hlsFatalHandler.includes("cause: 'auth'") &&
     hlsFatalHandler.includes('terminalFailureReported') &&
     (hlsFatalHandler.match(/activateFallback\(\)/g) ?? []).length === 0,
-  'H7 hls.js 致命错误先重建；401/403 交给播放器重签，不直接降级',
+  'H7 hls.js 网络恢复独立于媒体错误；401/403 交给播放器重签，不直接降级',
   `activateFallback 次数=${(hlsFatalHandler.match(/activateFallback\(\)/g) ?? []).length}`,
 )
 check(
@@ -92,9 +83,10 @@ check(
     source.includes('const canUseNativeHls = Boolean(video.canPlayType(\'application/vnd.apple.mpegurl\'))') &&
     initialAttachBlock.indexOf('if (currentHlsUrl && canUseHlsJs)') >= 0 &&
     initialAttachBlock.indexOf('if (currentHlsUrl && canUseHlsJs)') < initialAttachBlock.indexOf('else if (currentHlsUrl && canUseNativeHls)') &&
-    source.includes('hls.swapAudioCodec()') &&
+    !source.includes('hls.swapAudioCodec()') && !source.includes('hls.recoverMediaError()') &&
+    hlsFatalHandler.includes('reportMediaFailure(') && mediaErrorHandler.includes('video.error?.code === 3') &&
     source.includes('triedNativeHlsFallback'),
-  'H9 优先使用 Hls.isSupported()（避免桌面 Safari 走脆弱原生 HLS）、支持 swapAudioCodec 与跨引擎原生兜底',
+  'H9 优先使用 Hls.isSupported()（避免桌面 Safari 走脆弱原生 HLS）、解码错误不重挂',
 )
 
 if (failures.length > 0) {

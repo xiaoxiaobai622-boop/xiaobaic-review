@@ -145,7 +145,6 @@ export function useHlsSource({
     let hls: Hls | null = null
     let sourceType: 'hls' | 'fallback' | 'none' = 'none'
     let networkRecoveryAttempts = 0
-    let mediaRecoveryAttempts = 0
     let manifestReady = false
     const previousPreload = video.preload
     let seekLoadTimer: ReturnType<typeof setTimeout> | null = null
@@ -170,6 +169,7 @@ export function useHlsSource({
     let pendingRecoveryInfo: PlaybackRecoveryInfo | null = null
     // Once a terminal refusal has been handed to the player, later media
     // element errors must not restart the session or silently downgrade it.
+    let mediaFailed = false
     let terminalFailureReported = false
     let lastLoadRequestPosition: number | null = null
     let lastLoadRequestAt = 0
@@ -221,6 +221,7 @@ export function useHlsSource({
     const isBufferedAt = (position: number): boolean => isTimeBuffered(video, position)
 
     const scheduleLoadAt = (position: number, force = false) => {
+      if (mediaFailed) return
       if (disposed || !hls || !Number.isFinite(position)) return
 
       const target = Math.max(0, position)
@@ -299,7 +300,7 @@ export function useHlsSource({
     }
 
     const applyPendingSeek = () => {
-      if (disposed || pendingSeekPosition === null) return
+      if (disposed || mediaFailed || pendingSeekPosition === null) return
 
       const target = clampToDuration(pendingSeekPosition)
       // A metadata/duration notification is not a request to replay an old
@@ -327,7 +328,24 @@ export function useHlsSource({
       }
     }
 
+    // Terminal for this installation only. In particular, a late playing
+    // event, connectivity change or pending network timer cannot reset it.
+    const reportMediaFailure = (info: PlaybackFailureInfo) => {
+      if (mediaFailed || disposed) return
+      mediaFailed = true
+      pendingSeekPosition = null
+      resumeAfterCarry = false
+      terminalFailureReported = true
+      pendingRecoveryInfo = null
+      for (const timer of [seekLoadTimer, recoveryTimer, restartTimer, nativeRestartTimer,
+        fallbackRetryTimer, unavailableProbeTimer, unavailableRetryTimer, hlsOnlyRecoveryTimer]) {
+        if (timer !== null) clearTimeout(timer)
+      }
+      onPlaybackErrorRef.current?.(info)
+    }
+
     const setVideoSource = (source: string, type: 'hls' | 'fallback') => {
+      if (mediaFailed) return
       sourceType = type
       terminalFailureReported = false
       setIsUsingHls(type === 'hls')
@@ -382,7 +400,6 @@ export function useHlsSource({
         currentHlsUrl = withRecoveryNonce(currentHlsUrl, attempt)
         sourceRestartAttempts = 0
         networkRecoveryAttempts = 0
-        mediaRecoveryAttempts = 0
         nativeRestartAttempts = 0
         manifestReady = false
         lastNetworkStatus = undefined
@@ -393,7 +410,7 @@ export function useHlsSource({
         // the fresh source has metadata.
         if (playIntentRef?.current) {
           video.addEventListener('loadedmetadata', () => {
-            if (!disposed) void video.play().catch(() => {})
+            if (!disposed && !mediaFailed) void video.play().catch(() => {})
           }, { once: true })
         }
         if (mode === 'hls' && canUseHlsJs) {
@@ -410,6 +427,7 @@ export function useHlsSource({
     }
 
     const activateFallback = () => {
+      if (mediaFailed) return
       if (disposed) return
 
       // Carry the fatal error we actually saw. Rebuilding a session clears the
@@ -476,6 +494,7 @@ export function useHlsSource({
     // whole HLS session and attach a fresh one before falling back. HLS-only
     // videos have no progressive URL, so a premature fallback is a dead end.
     const restartHls = () => {
+      if (mediaFailed) return
       const media = video
       if (disposed || !media) return
       // Several errors can arrive for the same dying session (media element,
@@ -508,7 +527,7 @@ export function useHlsSource({
           currentHlsUrl = withRecoveryNonce(currentHlsUrl, sourceRestartAttempts + 1)
           if (playIntentRef?.current) {
             media.addEventListener('loadedmetadata', () => {
-              if (!disposed) void media.play().catch(() => {})
+              if (!disposed && !mediaFailed) void media.play().catch(() => {})
             }, { once: true })
           }
           setVideoSource(currentHlsUrl, 'hls')
@@ -521,7 +540,6 @@ export function useHlsSource({
       sourceRestartAttempts += 1
       manifestReady = false
       networkRecoveryAttempts = 0
-      mediaRecoveryAttempts = 0
       lastNetworkStatus = undefined
       if (recoveryTimer !== null) {
         clearTimeout(recoveryTimer)
@@ -546,7 +564,7 @@ export function useHlsSource({
         // frame that they have to click again.
         if (playIntentRef?.current) {
           media.addEventListener('loadedmetadata', () => {
-            if (!disposed) void media.play().catch(() => {})
+            if (!disposed && !mediaFailed) void media.play().catch(() => {})
           }, { once: true })
         }
       }, 400 * sourceRestartAttempts)
@@ -591,6 +609,7 @@ export function useHlsSource({
     }
 
     const replayFallbackAt = (position: number, resumeOverride?: boolean) => {
+      if (mediaFailed) return
       if (disposed || !fallbackUrl) return
       const shouldResume = resumeOverride ?? (!video.paused || playIntentRef?.current === true)
       if (shouldResume && playIntentRef) playIntentRef.current = true
@@ -598,7 +617,7 @@ export function useHlsSource({
       setVideoSource(fallbackUrl, 'fallback')
       if (shouldResume) {
         video.addEventListener('loadedmetadata', () => {
-          if (!disposed) void video.play().catch(() => {})
+          if (!disposed && !mediaFailed) void video.play().catch(() => {})
         }, { once: true })
       }
     }
@@ -648,7 +667,7 @@ export function useHlsSource({
         unavailableProbeTimer = null
         if (disposed || !fallbackUrl) return
         const probe = await probePlaybackStatus(fallbackUrl)
-        if (disposed) return
+        if (disposed || mediaFailed) return
         const status = probe?.status
         if (status !== undefined && status < 400) {
           pendingRecoveryInfo = { cause: 'unavailable', httpStatus, fallback: true }
@@ -673,7 +692,7 @@ export function useHlsSource({
         ? await probePlaybackStatus(fallbackUrl)
         : undefined
       fallbackProbeInFlight = false
-      if (disposed) return
+      if (disposed || mediaFailed) return
       const httpStatus = probe?.status ?? lastNetworkStatus
       const probedStatus = probe?.status
       const retryAfterMs = probe?.retryAfterMs
@@ -730,6 +749,7 @@ export function useHlsSource({
     // previous position before giving up. The hls.js path above uses the same
     // budget with a full session rebuild.
     const restartNativeHls = () => {
+      if (mediaFailed) return
       const media = video
       if (disposed || !media || !currentHlsUrl || nativeRestartTimer !== null || nativeProbeInFlight) return
       if (nativeRestartAttempts >= 2) {
@@ -753,7 +773,7 @@ export function useHlsSource({
           setVideoSource(currentHlsUrl, 'hls')
           if (shouldResume) {
             media.addEventListener('loadedmetadata', () => {
-              if (!disposed) void media.play().catch(() => {})
+              if (!disposed && !mediaFailed) void media.play().catch(() => {})
             }, { once: true })
           }
         }, 400 * nativeRestartAttempts)
@@ -770,7 +790,7 @@ export function useHlsSource({
       nativeProbeInFlight = true
       void probePlaybackStatus(currentHlsUrl).then((probe) => {
         nativeProbeInFlight = false
-        if (disposed) return
+        if (disposed || mediaFailed) return
         const status = probe?.status
         const effectiveStatus = status !== undefined && status >= 400 ? status : undefined
         const rawCause = classifyPlaybackFailure(effectiveStatus, video.error?.code)
@@ -807,6 +827,7 @@ export function useHlsSource({
     }
 
     function startHlsJs() {
+      if (mediaFailed) return
       const media = video
       const sourceUrl = currentHlsUrl
       if (disposed || !media || !sourceUrl) return
@@ -843,10 +864,11 @@ export function useHlsSource({
       })
 
       hls.on(Events.MEDIA_ATTACHED, () => {
-        if (!disposed) hls?.loadSource(sourceUrl)
+        if (!disposed && !mediaFailed) hls?.loadSource(sourceUrl)
       })
 
       hls.on(Events.MANIFEST_PARSED, () => {
+        if (disposed || mediaFailed) return
         manifestReady = true
         networkRecoveryAttempts = 0
         lastNetworkStatus = undefined
@@ -854,6 +876,7 @@ export function useHlsSource({
       })
 
       hls.on(Events.FRAG_LOADED, () => {
+        if (disposed || mediaFailed) return
         // A completed fragment proves the current source is healthy. Network
         // failures from earlier seek targets must not carry into later seeks,
         // and a rebuilt session starts its retry budget over.
@@ -865,7 +888,6 @@ export function useHlsSource({
           })
         }
         networkRecoveryAttempts = 0
-        mediaRecoveryAttempts = 0
         sourceRestartAttempts = 0
         hlsOnlyRecoveryAttempts = 0
         triedNativeHlsFallback = false
@@ -875,7 +897,7 @@ export function useHlsSource({
       })
 
       hls.on(Events.ERROR, (_event, data: ErrorData) => {
-        if (!data.fatal || disposed || !hls) return
+        if (!data.fatal || disposed || !hls || mediaFailed) return
 
         const rawStatus = data.response?.code
         const status = typeof rawStatus === 'number' && rawStatus > 0 ? rawStatus : undefined
@@ -899,7 +921,7 @@ export function useHlsSource({
           cause = 'network'
         }
         if ((cause === 'network' || cause === 'unsupported') && data.type === ErrorTypes.MEDIA_ERROR) {
-          // A fatal media error after recoverMediaError() (or a Chromium MSE
+          // A fatal media error (or a Chromium MSE
           // DEMUXER_ERROR_COULD_NOT_PARSE mapped to MediaError 4) means the
           // buffer could not be parsed/appended, not an unsupported HLS player.
           cause = 'decode'
@@ -917,6 +939,10 @@ export function useHlsSource({
           hlsErrorDetails: String(data.details),
         }
 
+        if (mediaErrorCode === 3 || cause === 'decode' || data.type === ErrorTypes.MEDIA_ERROR) {
+          reportMediaFailure({ ...lastFailureInfo, cause: mediaErrorCode === 3 ? 'decode' : cause })
+          return
+        }
         if (data.type === ErrorTypes.NETWORK_ERROR) {
           // A 401/403 means the media URL itself was refused. The player owns
           // the re-mint and fallback decision: hand it the auth cause instead
@@ -950,13 +976,6 @@ export function useHlsSource({
           }
         }
 
-        if (!isCodecError && data.type === ErrorTypes.MEDIA_ERROR && mediaRecoveryAttempts < 2) {
-          mediaRecoveryAttempts += 1
-          if (mediaRecoveryAttempts === 2) hls.swapAudioCodec()
-          hls.recoverMediaError()
-          return
-        }
-
         restartHls()
       })
 
@@ -965,6 +984,11 @@ export function useHlsSource({
 
     const handleMediaElementError = () => {
       if (terminalFailureReported) return
+      if (video.error?.code === 3) {
+        reportMediaFailure({ cause: 'decode', mediaErrorCode: 3,
+          hlsErrorType: sourceType === 'hls' ? 'mediaElement' : undefined })
+        return
+      }
       if (sourceType === 'hls') {
         // hls.js reports richer details first; only fill the gap for native HLS
         // and for a media element that died without an hls.js error. A
@@ -978,18 +1002,11 @@ export function useHlsSource({
             hlsErrorType: 'mediaElement',
           }
         }
+        if (lastFailureInfo.cause === 'decode') {
+          reportMediaFailure(lastFailureInfo)
+          return
+        }
         if (hls) {
-          if (mediaRecoveryAttempts < 2) {
-            mediaRecoveryAttempts += 1
-            try {
-              if (mediaRecoveryAttempts === 2) hls.swapAudioCodec()
-              hls.recoverMediaError()
-              return
-            } catch {
-              // Fall through to a full session rebuild when the buffer swap
-              // cannot be issued at all.
-            }
-          }
           restartHls()
           return
         }
@@ -1046,6 +1063,7 @@ export function useHlsSource({
     listenToVideo('stalled', handleWaiting)
 
     listenToVideo('playing', () => {
+      if (mediaFailed) return
       const recovered = pendingRecoveryInfo ?? (
         networkRecoveryAttempts > 0
           ? {
@@ -1089,6 +1107,7 @@ export function useHlsSource({
     // back online should reload the same URL at the last position instead of
     // leaving a dead element behind the failure message.
     const handleOnline = () => {
+      if (mediaFailed) return
       if (disposed || sourceType !== 'fallback' || !fallbackUrl) return
       const stalled = Boolean(video.error) || (!video.paused && video.readyState < 3)
       if (!stalled) return

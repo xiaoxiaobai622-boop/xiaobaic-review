@@ -533,23 +533,131 @@ async function purgeObjectVersions(accept: (entry: { Key?: string }) => boolean,
   } while (true)
 }
 
+// Only audited COS originals opt in. Read the native revision from the
+// transport, never from user metadata. Reject conflicting provider IDs.
+function withCosVersion<T extends HeadObjectCommand | GetObjectCommand>(command: T, enabled: boolean): T {
+  if (!enabled) return command
+  // The SDK overloads add separately for each command. This middleware
+  // uses only their common transport and version fields.
+  const stack = command.middlewareStack as HeadObjectCommand['middlewareStack']
+  stack.add(next => async args => {
+    const result = await next(args)
+    const { headers } = result.response as { headers: Record<string, string> }
+    const native = headers['x-cos-version-id']
+    const output = result.output as { VersionId?: string; Body?: Readable }
+    if ((native && /[,\s]/.test(native)) || (output.VersionId && output.VersionId !== native)) {
+      output.Body?.destroy()
+      throw new Error('Conflicting COS revision headers')
+    }
+    output.VersionId = native
+    return result
+  }, { name: 'playbackCosRevision', step: 'deserialize', priority: 'high' })
+  return command
+}
+
 /**
- * Byte size of a stored object, or null when it is not there. Deliberately
+ * Metadata of a stored object, or null when it is not there. Deliberately
  * uncached: callers use it to verify a transfer they just finished.
  */
-export async function s3GetObjectSize(key: string): Promise<number | null> {
+async function readObjectHead(key: string, checksum = false, cos = false) {
   const bucket = getS3Bucket()
   try {
     const res = await getS3Client().send(
-      new HeadObjectCommand({ Bucket: bucket, Key: key }),
+      withCosVersion(new HeadObjectCommand({
+        Bucket: bucket, Key: key, ...(checksum ? { ChecksumMode: 'ENABLED' as const } : {}),
+      }), cos),
       { abortSignal: AbortSignal.timeout(S3_METADATA_TIMEOUT_MS) },
     )
-    return res.ContentLength ?? null
+    return res
   } catch (err: unknown) {
     if (isS3NotFoundError(err)) return null
     const e = err as { $metadata?: { httpStatusCode?: number }; message?: string }
     const status = e?.$metadata?.httpStatusCode
     throw new Error(`S3 HeadObject failed for key "${key}"${status ? ` (HTTP ${status})` : ''}: ${e?.message ?? String(err)}`, { cause: err })
+  }
+}
+
+export async function s3GetObjectSize(key: string): Promise<number | null> {
+  return (await readObjectHead(key))?.ContentLength ?? null
+}
+
+// Explicit build-time enrollment only. Never trust x-amz-meta-*, an ETag,
+// a multipart composite or a client-supplied digest as a full file hash.
+export function playbackChecksumScope(key: string) {
+  const endpoint = process.env.S3_ENDPOINT?.trim()
+  if (!endpoint) throw new Error('Missing playback checksum endpoint')
+  const url = new URL(endpoint)
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === '127.0.0.1')) {
+    throw new Error('Trusted checksums require authenticated storage transport')
+  }
+  return createHash('sha256').update(JSON.stringify([
+    'playback-sha256-v1', endpoint, process.env.S3_REGION?.trim() || 'us-east-1',
+    process.env.S3_FORCE_PATH_STYLE !== 'false', getS3Bucket(), key,
+  ])).digest('hex')
+}
+
+// Reuse the existence HEAD for playback admission. Read the same revision
+// that supplied ContentLength. An ETag is a validator, never a file hash.
+export async function s3PlaybackSnapshot(key: string, checksumScope?: string, cos = false) {
+  const checksum = Boolean(checksumScope && checksumScope === playbackChecksumScope(key))
+  if (cos) playbackChecksumScope(key) // same secure transport requirement
+  const head = await readObjectHead(key, checksum, cos)
+  if (!head) return null
+  const bucket = getS3Bucket()
+  const version = head.VersionId && head.VersionId !== 'null' ? head.VersionId : undefined
+  const tag = head.ETag && !head.ETag.startsWith('W/') ? head.ETag : undefined
+  // A build-approved proof is scoped to the physical store, key and exact
+  // immutable revision. An ETag by itself never establishes byte identity.
+  let fullSha256: string | undefined
+  if (checksum) {
+    const value = head.ChecksumSHA256
+    if (head.$metadata.httpStatusCode !== 200 || head.ContentRange || head.ChecksumType !== 'FULL_OBJECT' ||
+        !value || !/^[A-Za-z0-9+/]{43}=$/.test(value) || Buffer.from(value, 'base64').toString('base64') !== value) {
+      throw new Error('Missing trusted full playback SHA-256')
+    }
+    fullSha256 = Buffer.from(value, 'base64').toString('hex')
+  }
+  const scope = [process.env.S3_ENDPOINT?.trim(), process.env.S3_REGION?.trim() || 'us-east-1',
+    process.env.S3_FORCE_PATH_STYLE !== 'false', bucket, key, version, tag, head.ContentLength]
+  const identity = JSON.stringify(cos ? ['cos-version-v1', ...scope] : scope)
+  const immutable = version && version.trim() && version.trim() !== 'null' && tag &&
+    /^"[^"\s]+"$/.test(tag) ? createHash('sha256').update(identity).digest('hex') : undefined
+  return {
+    immutable,
+    fullSha256,
+    size: head.ContentLength ?? -1,
+    versionId: version,
+    openRange: async (signal: AbortSignal, range: { start: number; end: number }, strict = false) => {
+      const response = await getS3Client().send(withCosVersion(new GetObjectCommand({
+        Bucket: bucket, Key: key, VersionId: version, IfMatch: tag,
+        Range: 'bytes=' + range.start + '-' + range.end,
+      }), cos), { abortSignal: signal })
+      if (!response.Body) throw new Error('Missing playback range body')
+      if ((strict && (!immutable || response.VersionId !== version || response.ETag !== tag ||
+          response.$metadata.httpStatusCode !== 206 || !response.ContentRange || response.ContentLength === undefined)) ||
+          (response.ContentRange && response.ContentRange !==
+            'bytes ' + range.start + '-' + range.end + '/' + head.ContentLength) ||
+          (response.ContentLength !== undefined && response.ContentLength !== range.end - range.start + 1)) {
+        const body = response.Body as Readable
+        body.destroy()
+        throw new Error('Invalid playback object range')
+      }
+      return response.Body as Readable
+    },
+    version: version || tag ? identity : undefined,
+    open: async (signal: AbortSignal, strict = false) => {
+      const response = await getS3Client().send(withCosVersion(new GetObjectCommand({
+        Bucket: bucket, Key: key, VersionId: version, IfMatch: tag,
+      }), cos), { abortSignal: signal })
+      if (!response.Body) throw new Error('Missing playback object body')
+      if (strict && (!immutable || response.VersionId !== version || response.ETag !== tag ||
+          response.$metadata.httpStatusCode !== 200 || response.ContentLength !== head.ContentLength)) {
+        const body = response.Body as Readable
+        body.destroy()
+        throw new Error('Playback revision mismatch')
+      }
+      return response.Body as Readable
+    },
   }
 }
 
@@ -740,9 +848,11 @@ export async function s3GetPresignedDownloadUrl(
 export async function s3GetPresignedStreamUrl(
   key: string,
   expirySeconds: number = 14400,
-  _contentType?: string
+  _contentType?: string,
+  versionId?: string
 ): Promise<string> {
-  const cdnUrl = getCdnStreamUrl(key, expirySeconds)
+  // Key-only CDN URLs cannot pin a verified object version.
+  const cdnUrl = versionId ? null : getCdnStreamUrl(key, expirySeconds)
   if (cdnUrl) return cdnUrl
 
   return getSignedUrl(
@@ -750,6 +860,7 @@ export async function s3GetPresignedStreamUrl(
     new GetObjectCommand({
       Bucket: getS3Bucket(),
       Key: key,
+      ...(versionId ? { VersionId: versionId } : {}),
     }),
     { expiresIn: expirySeconds }
   )
@@ -788,4 +899,15 @@ export async function s3GetPresignedPutUrl(
     new PutObjectCommand({ Bucket: getS3Bucket(), Key: key, ContentType: contentType }),
     { expiresIn: expirySeconds }
   )
+}
+
+// Release tooling only. The storage policy must enforce atomic create-only
+// writes. Never replace this with a HEAD followed by an unconditional PUT.
+export async function createPlaybackObject(key: string, body: Readable, size: number) {
+  if (!/\/playback\/[a-f0-9]{64}\.mp4$/.test(key)) throw new Error('Unexpected output key')
+  playbackChecksumScope(key)
+  await getS3Client().send(new PutObjectCommand({
+    Bucket: getS3Bucket(), Key: key, Body: body, ContentLength: size,
+    ContentType: 'video/mp4', IfNoneMatch: '*',
+  }))
 }

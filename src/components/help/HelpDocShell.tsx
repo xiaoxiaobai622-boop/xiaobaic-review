@@ -1,3 +1,5 @@
+import { tutorialPlayback } from '@/lib/playback-rendition'
+import { onboardingTutorial } from '@/lib/onboarding-tutorial-manifest'
 import Link from 'next/link'
 import { ArrowLeft, ArrowRight, ChevronRight } from 'lucide-react'
 import { MarkdownBody } from '@/components/marketing/MarkdownBody'
@@ -63,7 +65,7 @@ export default function HelpDocShell({ doc, docs, index, locale, videoReady }: {
         </header>
         {doc.videoEmbed && videoReady && <figure className={styles.tutorialVideo} id="tutorial">
           <video controls playsInline preload="metadata" poster={doc.videoEmbed.poster ?? '/api/help/tutorial/poster'} aria-label={doc.videoEmbed.title}>
-            <source src="/api/help/tutorial/video" type="video/mp4" />
+            <source src={`/api/help/tutorial/video?v=${onboardingTutorial && tutorialPlayback(onboardingTutorial)?.revision}`} type="video/mp4" />
           </video>
           <figcaption>{doc.videoEmbed.title}</figcaption>
         </figure>}

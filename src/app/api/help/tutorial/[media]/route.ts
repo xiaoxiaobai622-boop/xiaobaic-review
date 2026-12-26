@@ -1,3 +1,5 @@
+import { verifiedPlayback } from '@/lib/verified-playback'
+import { tutorialPlayback } from '@/lib/playback-rendition'
 import { Readable } from 'node:stream'
 import type { NextRequest } from 'next/server'
 import { onboardingTutorial } from '@/lib/onboarding-tutorial-manifest'
@@ -10,19 +12,30 @@ type Context = { params: Promise<{ media: string }> }
 async function serve(request: NextRequest, { params }: Context, head: boolean) {
   const { media } = await params
   if (!onboardingTutorial || (media !== 'video' && media !== 'poster')) return new Response(null, { status: 404 })
-  const path = media === 'video' ? onboardingTutorial.videoStoragePath : onboardingTutorial.thumbnailStoragePath
+  const unavailable = (status: number) => new Response(null, { status, headers: { 'Cache-Control': 'no-store' } })
   try {
+    if (media === 'video') {
+      const playback = tutorialPlayback(onboardingTutorial)
+      if (!playback) return unavailable(503)
+      const revision = request.nextUrl?.searchParams.get('v')
+      if (revision && revision !== playback.revision) return unavailable(410)
+      const response = await verifiedPlayback(playback.path, playback, request, head,
+        revision ? 'public, max-age=3600, immutable' : 'no-cache')
+      return response ?? unavailable(404)
+    }
+    const path = onboardingTutorial.thumbnailStoragePath
+    if (!path) return unavailable(503)
     const size = await getStoredFileSize(path)
-    if (!size) return new Response(null, { status: 404 })
-    const rangeHeader = request.headers.get('range')
+    if (!size) return unavailable(404)
+    const rangeHeader = request.headers.get('if-range') ? null : request.headers.get('range')
     const range = rangeHeader ? parseDownloadRangeHeader(rangeHeader, size) : null
     if (rangeHeader && !range) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}`, 'Accept-Ranges': 'bytes' } })
 
     const headers = new Headers({
-      'Content-Type': media === 'video' ? 'video/mp4' : 'image/jpeg',
+      'Content-Type': 'image/jpeg',
       'Accept-Ranges': 'bytes',
       'Content-Length': String(range ? range.end - range.start + 1 : size),
-      'Cache-Control': 'public, max-age=3600',
+      'Cache-Control': 'no-cache',
       'X-Content-Type-Options': 'nosniff',
     })
     if (range) headers.set('Content-Range', `bytes ${range.start}-${range.end}/${size}`)
@@ -30,7 +43,7 @@ async function serve(request: NextRequest, { params }: Context, head: boolean) {
     return new Response(stream, { status: range ? 206 : 200, headers })
   } catch (error) {
     logError('[HELP TUTORIAL] Unable to serve media', error)
-    return new Response(null, { status: 503 })
+    return unavailable(503)
   }
 }
 

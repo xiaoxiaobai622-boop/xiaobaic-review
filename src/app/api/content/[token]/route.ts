@@ -1,3 +1,6 @@
+import { inlinePlayback } from '@/lib/inline-playback'
+import { verifiedPlayback } from '@/lib/verified-playback'
+import { PlaybackMismatch } from '@/lib/playback-block-stream'
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyVideoAccessToken, detectHotlinking, trackVideoAccess, logSecurityEvent, getSecuritySettings } from '@/lib/video-access'
 import { getRedis } from '@/lib/redis'
@@ -36,12 +39,7 @@ const HLS_MANIFEST_CACHE_TTL_SECONDS = 300
 const HLS_SEGMENT_URL_TTL_SECONDS = 4 * 60 * 60
 const HLS_MANIFEST_QUERY_PARAM = 'manifest'
 
-// In filesystem mode every browser seek can result in another authenticated
-// Range request. The token and hotlink checks still run per request, but the
-// immutable media metadata does not need to be fetched from Prisma each time.
-// Keep this cache deliberately short so a completed transcode or rollback is
-// reflected promptly while coalescing bursts of Range requests.
-const VIDEO_METADATA_CACHE_TTL_MS = 5_000
+// Coalesce only concurrent metadata reads. Approval can change between ranges.
 type VideoMetadata = {
   id: string
   projectId: string
@@ -70,7 +68,6 @@ type VideoMetadata = {
   }
 }
 
-const videoMetadataCache = new Map<string, { value: VideoMetadata; expiresAt: number }>()
 const videoMetadataInflight = new Map<string, Promise<VideoMetadata | null>>()
 
 // Error messages are needed only when a request is rejected, but this route is
@@ -92,11 +89,6 @@ function getContentShareMessages(locale: string): Promise<Record<string, any>> {
 
 async function getVideoMetadata(videoId: string, projectId: string): Promise<VideoMetadata | null> {
   const cacheKey = `${projectId}:${videoId}`
-  const now = Date.now()
-  const cached = videoMetadataCache.get(cacheKey)
-  if (cached && cached.expiresAt > now) return cached.value
-  if (cached) videoMetadataCache.delete(cacheKey)
-
   const existing = videoMetadataInflight.get(cacheKey)
   if (existing) return existing
 
@@ -135,13 +127,7 @@ async function getVideoMetadata(videoId: string, projectId: string): Promise<Vid
 
   videoMetadataInflight.set(cacheKey, lookup)
   try {
-    const value = await lookup
-    if (value) {
-      videoMetadataCache.set(cacheKey, { value, expiresAt: Date.now() + VIDEO_METADATA_CACHE_TTL_MS })
-      // Bound memory in long-lived Node workers serving many projects.
-      if (videoMetadataCache.size > 1_000) videoMetadataCache.clear()
-    }
-    return value
+    return await lookup
   } finally {
     if (videoMetadataInflight.get(cacheKey) === lookup) videoMetadataInflight.delete(cacheKey)
   }
@@ -561,6 +547,10 @@ export async function GET(
       return hlsManifestResponse(rewrittenManifest, isHlsRetry)
     }
 
+    if (requestedQuality === 'hls') {
+      return contentRefusal(415, 'HLS unavailable', undefined, 'HLS_NOT_READY')
+    }
+
     const getPreferredPreviewPath = (preferClean: boolean): string | null => {
       const clean2160 = (video as any).cleanPreview2160Path as string | null | undefined
       const clean1080 = video.cleanPreview1080Path
@@ -616,7 +606,7 @@ export async function GET(
         trackSourceFailure()
         return contentRefusal(403, 'Source quality unavailable', undefined, 'SOURCE_QUALITY_UNAVAILABLE')
       }
-      // The metadata cache is deliberately short but project policy and approval
+      // Project policy and approval
       // can change while a source token is alive. Read approval fresh so
       // an approval rollback takes effect on the next request.
       const liveSourcePolicy = await prisma.video.findUnique({
@@ -735,6 +725,36 @@ export async function GET(
 
     if (!filePath) {
       return contentRefusal(404, shareMessages.accessDenied || 'Access denied')
+    }
+
+    // The token, approval and watermark policy select the input first.
+    // A compatibility copy can only replace inline delivery of that input.
+    if (!isDownload && !assetId && requestedQuality !== 'thumbnail') {
+      const hasExplicitPreview = [video.preview2160Path, video.preview1080Path, video.preview720Path,
+        video.cleanPreview2160Path, video.cleanPreview1080Path, video.cleanPreview720Path].includes(filePath)
+      const preview = requestedQuality !== 'source'
+      if (preview && ((video.project.watermarkEnabled && !video.approved &&
+          [originalPath, video.cleanPreview720Path, video.cleanPreview1080Path, video.cleanPreview2160Path].includes(filePath)) ||
+          (video.project.applyPreviewLut && !hasExplicitPreview && filePath === originalPath))) {
+        return contentRefusal(415, 'Required preview unavailable', undefined, 'PROGRESSIVE_RENDITION_UNAVAILABLE')
+      }
+      try {
+        const rendition = await inlinePlayback(filePath, video)
+        if (rendition) {
+          const response = await verifiedPlayback(rendition.path, rendition, request, request.method === 'HEAD', 'private, no-store')
+          if (!response) return contentRefusal(404, 'Missing playback copy', undefined, 'PLAYBACK_RENDITION_REQUIRED')
+          if (!isRangeRequest && !isAdminRequest && response.ok) {
+            void trackVideoAccess({ videoId: video.id, projectId: video.projectId, sessionId, tokenId: token,
+              request, quality: verifiedToken.quality, bandwidth: 0, eventType: 'PAGE_VISIT' }).catch(() => {})
+          }
+          response.headers.set('Access-Control-Allow-Origin', '*')
+          return response
+        }
+      } catch (error) {
+        logError('[CONTENT] Inline playback verification failed', error)
+        return contentRefusal(error instanceof PlaybackMismatch ? 409 : 503,
+          'Playback verification failed', undefined, 'PLAYBACK_RENDITION_REQUIRED')
+      }
     }
 
     // Inline comment-image thumbnails are resized on demand so a comment never

@@ -327,8 +327,6 @@ export default function VideoPlayer({
   const [videoUrl, setVideoUrl] = useState<string>('')
   const [hlsUrl, setHlsUrl] = useState<string>('')
   const [sourceQualityMode, setSourceQualityMode] = useState(false)
-  const [sourceQualityFailed, setSourceQualityFailed] = useState(false)
-  const [sourceQualityNotice, setSourceQualityNotice] = useState<string | null>(null)
   const [qualityFallbackNotice, setQualityFallbackNotice] = useState<string | null>(null)
   const [forcePreviewForQuality, setForcePreviewForQuality] = useState(false)
   // The rendition the viewer asked for. Kept separate from `defaultQuality`
@@ -645,7 +643,7 @@ export default function VideoPlayer({
   // 1080 is a progressive MP4 with no HLS ladder; the HLS manifest must not
   // hijack the selection. Share links never take this branch.
   const use1080Mp4 = local1080StatusKnown && effectivePreferredQuality === '1080p'
-  const sourceQualityAvailable = Boolean(selectedSourceUrl) && !sourceQualityFailed
+  const sourceQualityAvailable = Boolean(selectedSourceUrl)
   const sourceQualityActive = sourceQualityMode && sourceQualityAvailable
   const sourceMatchesSelectedVideo = sourceVideoId === (selectedVideo?.id ?? null)
   const activeVideoUrl = sourceMatchesSelectedVideo ? videoUrl : ''
@@ -730,36 +728,6 @@ export default function VideoPlayer({
     setIsPlaying(false)
     setIsBuffering(false)
     setIsSeeking(false)
-    // A source-quality stream that is refused or undecodable must not leave the
-    // viewer on a dead <video>. Put the preview back at the last known position
-    // and keep the switch hidden until the page reloads or the URL is re-minted.
-    if (sourceQualityActive) {
-      const time = videoAtError && Number.isFinite(videoAtError.currentTime) && videoAtError.currentTime > 0
-        ? videoAtError.currentTime
-        : currentTimeRef.current
-      sourceQualitySwitchRef.current = { time, resume: wasPlaying }
-      pendingSeekRef.current = { time, resume: wasPlaying }
-      playIntentRef.current = wasPlaying
-      setSourceQualityFailed(true)
-      setSourceQualityMode(false)
-      setSourceQualityNotice(t('sourceQualityFallback'))
-      setVideoLoadFailed(false)
-      setVideoLoadFailure(null)
-      reportPlaybackFailure({
-        cause: info.cause,
-        httpStatus: info.httpStatus,
-        mediaErrorCode: info.mediaErrorCode,
-        hlsErrorType: info.hlsErrorType,
-        hlsErrorDetails: info.hlsErrorDetails,
-        videoId: selectedVideo?.id,
-        projectId,
-        quality: 'source',
-        sourceQuality: true,
-        recovered: true,
-      })
-      return
-    }
-
     const fail = (recovered: boolean) => {
       recoverySeekRef.current = null
       setVideoLoadFailure(info)
@@ -775,36 +743,16 @@ export default function VideoPlayer({
         // HLS playback used to be logged as 720p, which made the report look
         // like a progressive-rendition problem. The HLS error source is the
         // honest label.
-        quality: info.hlsErrorType ? 'hls' : resolvedPlaybackQuality,
-        sourceQuality: false,
+        quality: sourceQualityActive ? 'source' : info.hlsErrorType ? 'hls' : resolvedPlaybackQuality,
+        sourceQuality: sourceQualityActive,
         recovered,
       })
     }
 
-    // The 1080 MP4 is an extra rendition, not the only one. If it is refused,
-    // undecodable or its token cannot be renewed, go back to the 720 source at
-    // the same playhead instead of leaving the failure overlay on a dead <video>.
-    const fallback1080To720 = () => {
-      qualitySwitchRef.current = { time: failureTime, resume: wasPlaying }
-      pendingSeekRef.current = { time: failureTime, resume: wasPlaying }
-      playIntentRef.current = wasPlaying
-      setPreferredQuality('720p')
-      setQualityFallbackNotice(t('qualityFallback'))
-      setVideoLoadFailed(false)
-      setVideoLoadFailure(null)
-      reportPlaybackFailure({
-        cause: info.cause,
-        httpStatus: info.httpStatus,
-        mediaErrorCode: info.mediaErrorCode,
-        hlsErrorType: info.hlsErrorType,
-        hlsErrorDetails: info.hlsErrorDetails,
-        videoId: selectedVideo?.id,
-        projectId,
-        quality: '1080p',
-        sourceQuality: false,
-        recovered: true,
-        fallback: true,
-      })
+    // The failed presentation stays on the selected revision and frame.
+    if (sourceQualityActive || info.cause === 'decode' || info.mediaErrorCode === 3 || info.cause === 'unavailable') {
+      fail(false)
+      return
     }
 
     // Dropping crossOrigin only helps a refusal whose HTTP status the browser
@@ -832,36 +780,6 @@ export default function VideoPlayer({
         onStreamAuthExpired(selectedId).then((recovered) => {
           if (!recovered) {
             authRecoveryInFlightRef.current = false
-            if (use1080Mp4) {
-              fallback1080To720()
-              return
-            }
-            // The HLS token could not be renewed. A still-valid progressive
-            // rendition is a better outcome than a dead player; keep the
-            // position, switch quality and say so instead of silently
-            // downgrading or leaving the screen dead.
-            if (videoUrl && activeHlsUrl) {
-              recoverySeekRef.current = failureTime > 0.1 ? { time: failureTime, resume: wasPlaying } : null
-              playIntentRef.current = wasPlaying
-              setForcePreviewForQuality(true)
-              setQualityFallbackNotice(t('qualityFallback'))
-              setVideoLoadFailed(false)
-              setVideoLoadFailure(null)
-              reportPlaybackFailure({
-                cause: info.cause,
-                httpStatus: info.httpStatus,
-                mediaErrorCode: info.mediaErrorCode,
-                hlsErrorType: info.hlsErrorType,
-                hlsErrorDetails: info.hlsErrorDetails,
-                videoId: selectedId,
-                projectId,
-                quality: info.hlsErrorType ? 'hls' : resolvedPlaybackQuality,
-                sourceQuality: false,
-                recovered: true,
-                fallback: true,
-              })
-              return
-            }
             fail(false)
             return
           }
@@ -869,18 +787,6 @@ export default function VideoPlayer({
           // keep retrying. A fresh URL deserves the play intent the viewer had
           // before the refusal, otherwise recovery succeeds but stays paused.
           if (wasPlaying) playIntentRef.current = true
-          reportPlaybackFailure({
-            cause: info.cause,
-            httpStatus: info.httpStatus,
-            mediaErrorCode: info.mediaErrorCode,
-            hlsErrorType: info.hlsErrorType,
-            hlsErrorDetails: info.hlsErrorDetails,
-            videoId: selectedId,
-            projectId,
-            quality: info.hlsErrorType ? 'hls' : resolvedPlaybackQuality,
-            sourceQuality: false,
-            recovered: true,
-          })
           // A re-mint that returns the same URL leaves a dead element behind
           // this callback. Give the new source one paint to install; if the
           // element is still in error without a new source generation, say so.
@@ -890,32 +796,20 @@ export default function VideoPlayer({
             if (sourceGenerationRef.current !== generation) return
             authRecoveryInFlightRef.current = false
             if (!videoRef.current?.error) return
-            if (use1080Mp4) {
-              fallback1080To720()
-              return
-            }
             fail(false)
           }, 2500)
         })
         return
       }
     }
-    if (use1080Mp4) {
-      fallback1080To720()
-      return
-    }
     fail(false)
   }, [
     sourceQualityActive,
     onStreamAuthExpired,
     selectedVideo?.id,
-    t,
     videoCrossOrigin,
     projectId,
     resolvedPlaybackQuality,
-    videoUrl,
-    activeHlsUrl,
-    use1080Mp4,
   ])
 
   const handlePlaybackRecovered = useCallback((recovery?: PlaybackRecoveryInfo) => {
@@ -1257,8 +1151,6 @@ export default function VideoPlayer({
     streamAuthRetryRef.current = null
     sourceQualitySwitchRef.current = null
     qualitySwitchRef.current = null
-    setSourceQualityFailed(false)
-    setSourceQualityNotice(null)
     if (sourceQualityResumeTimerRef.current !== null) {
       clearTimeout(sourceQualityResumeTimerRef.current)
       sourceQualityResumeTimerRef.current = null
@@ -2284,12 +2176,6 @@ export default function VideoPlayer({
               {qualityFallbackNotice && !videoLoadFailed && (
                 <div className="pointer-events-none absolute left-1/2 top-3 z-[16] -translate-x-1/2 rounded-md bg-black/80 px-3 py-1.5 text-center text-xs text-white shadow-lg">
                   {qualityFallbackNotice}
-                </div>
-              )}
-
-              {sourceQualityNotice && !videoLoadFailed && (
-                <div className="pointer-events-none absolute left-1/2 top-3 z-[16] -translate-x-1/2 rounded-md bg-black/80 px-3 py-1.5 text-center text-xs text-white shadow-lg">
-                  {sourceQualityNotice}
                 </div>
               )}
 

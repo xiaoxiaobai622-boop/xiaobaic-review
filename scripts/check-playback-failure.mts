@@ -106,25 +106,17 @@ check(
   'P9 失败事件有 cause/httpStatus/video/project 计数与结构化日志',
 )
 
-const sourceQualityFallback = player.slice(
-  player.indexOf('if (sourceQualityActive)'),
-  player.indexOf('const fail = '),
+const onFailure = player.slice(player.indexOf('const handlePlaybackError'), player.indexOf('const handlePlaybackRecovered'))
+check(
+  onFailure.includes("sourceQualityActive || info.cause === 'decode' || info.mediaErrorCode === 3") &&
+    onFailure.includes('fail(false)') && onFailure.includes('sourceQuality: sourceQualityActive') &&
+    !/set(SourceQualityMode|PreferredQuality|ForcePreviewForQuality)\(|recovered: true/.test(onFailure),
+  'P10 原画和解码失败保留首错及选档',
 )
 check(
-  sourceQualityFallback.includes('setSourceQualityMode(false)') &&
-    sourceQualityFallback.includes("t('sourceQualityFallback')") &&
-    sourceQualityFallback.includes('pendingSeekRef.current = { time, resume: wasPlaying }') &&
-    sourceQualityFallback.includes('sourceQuality: true'),
-  'P10 源画质失败回退预览、保留位置并给出专属提示（不落到通用网络文案）',
-)
-
-const fallbackCopy = ['zh', 'en', 'de', 'nl'].map((locale) => {
-  const messages = JSON.parse(readFileSync(resolve(`src/locales/${locale}.json`), 'utf8'))
-  return String(messages?.videos?.sourceQualityFallback || '')
-})
-check(
-  fallbackCopy.every((copy) => /源画质|source quality|quellqualität|bronkwaliteit/i.test(copy)),
-  'P11 四语都把源画质失败说成「暂不可用/回退预览」',
+  hook.includes('reportMediaFailure') && !hook.includes('hls.recoverMediaError()') &&
+    !hook.includes('hls.swapAudioCodec()') && hook.includes('if (mediaFailed) return'),
+  'P11 确定的媒体故障不可通过重挂或迟到的 playing 覆盖',
 )
 
 const hlsAuthBlock = hook.slice(

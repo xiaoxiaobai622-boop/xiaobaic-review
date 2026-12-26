@@ -1,4 +1,5 @@
 import { isSystemSharedStorageKey } from '../lib/storage-keys'
+import { prepareUploadPlayback } from './prepare-upload-playback'
 import { Job } from 'bullmq'
 import { VideoProcessingJob } from '../lib/queue'
 import { logError, logMessage } from '../lib/logging'
@@ -69,6 +70,19 @@ export async function processVideo(job: Job<VideoProcessingJob>) {
       logMessage(`[WORKER] Source-quality skipped for ${videoId}: ${sourceQualityUnsupported}`)
     }
 
+    // CI normally plays an approved source inline. For the affected class,
+    // verify and persist a separate playback object before marking READY.
+    // Keep the original untouched for downloads, signing and reprocessing.
+    const compatibility = !sourceQualityUnsupported
+      ? await prepareUploadPlayback({
+          videoId, projectId, teamId: project.teamId, originalStoragePath,
+          input: videoInfo.path, metadata: videoInfo.metadata,
+        })
+      : null
+    if (compatibility) {
+      await prisma.video.update({ where: { id: videoId }, data: compatibility })
+    }
+
     // New uploads default to Tencent CI. MPS remains the manual rollback path
     // (TRANSCODER_PROVIDER=mps); any remote failure falls through to the local
     // MP4/FFmpeg path below so a transcode outage never blocks an upload.
@@ -102,6 +116,7 @@ export async function processVideo(job: Job<VideoProcessingJob>) {
             hlsPath: result.hlsPath,
             tempFiles,
             sourceQualityUnsupported,
+            hasCompatibility: Boolean(compatibility),
             generateMpsSourceQuality: false,
           })
           return
@@ -127,6 +142,7 @@ export async function processVideo(job: Job<VideoProcessingJob>) {
           hlsPath: result.hlsPath,
           tempFiles,
           sourceQualityUnsupported,
+          hasCompatibility: Boolean(compatibility),
           generateMpsSourceQuality: true,
         })
         return
@@ -184,7 +200,7 @@ export async function processVideo(job: Job<VideoProcessingJob>) {
       videoInfo.metadata
     )
 
-    if (settings.sourceQualityEnabled && !sourceQualityUnsupported) {
+    if (settings.sourceQualityEnabled && !sourceQualityUnsupported && !compatibility) {
       try {
         const sourceQuality = await processSourceQuality(
           videoId,
@@ -236,6 +252,7 @@ interface RemoteHlsCompletion {
   hlsPath: string
   tempFiles: TempFiles
   sourceQualityUnsupported: string | null
+  hasCompatibility: boolean
   generateMpsSourceQuality: boolean
 }
 
@@ -318,7 +335,7 @@ async function completeRemoteHls(args: RemoteHlsCompletion): Promise<void> {
     },
   })
 
-  if (settings.sourceQualityEnabled && !sourceQualityUnsupported) {
+  if (settings.sourceQualityEnabled && !sourceQualityUnsupported && !args.hasCompatibility) {
     if (!generateMpsSourceQuality) {
       logMessage(`[WORKER] Source-quality proxy skipped for ${videoId}: CI transcoder uses inline original playback`)
       return
