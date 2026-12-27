@@ -1,5 +1,8 @@
 type PlaybackVideoShape = {
   status?: string | null
+  approved?: boolean
+  width?: number | null
+  height?: number | null
   hlsPath?: string | null
   preview2160Path?: string | null
   preview1080Path?: string | null
@@ -8,6 +11,23 @@ type PlaybackVideoShape = {
   cleanPreview1080Path?: string | null
   cleanPreview720Path?: string | null
   originalStoragePath?: string | null
+}
+
+// The initial project preference may resolve to a neighbouring preview. A
+// menu selection may only use its own approved (or watermarked) object.
+// Some legacy imports stored the original in every preview column.
+export function previewMenuTiers(video: PlaybackVideoShape) {
+  const pick = (clean?: string | null, preview?: string | null) =>
+    (video.approved && clean) || preview || null
+  const low = pick(video.cleanPreview720Path, video.preview720Path)
+  const hd = pick(video.cleanPreview1080Path, video.preview1080Path)
+  const uhd = pick(video.cleanPreview2160Path, video.preview2160Path)
+  const side = Math.min(video.width || 0, video.height || 0)
+  const original = video.originalStoragePath
+  return {
+    '720p': !!low && (low === original ? side === 720 : low !== hd && low !== uhd),
+    '1080p': !!hd && (hd === original ? side > 720 && side <= 1080 : hd !== low && hd !== uhd),
+  }
 }
 
 /**

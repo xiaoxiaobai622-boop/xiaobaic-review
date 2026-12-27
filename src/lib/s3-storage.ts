@@ -17,11 +17,12 @@ import {
   type CompletedPart,
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
-import { createHash } from 'crypto'
+import { createHash, randomBytes } from 'crypto'
 import { Readable } from 'stream'
 import { contentDispositionAttachment } from './download-names'
 
 let _s3Client: S3Client | null = null
+let _rangeHeadClient: S3Client | null = null
 
 // Metadata reads sit on the user-facing request path, so they get a hard bound. Bulk
 // uploads and downloads stay uncapped: a slow but healthy transfer must not be cut off.
@@ -29,8 +30,9 @@ let _s3Client: S3Client | null = null
 // to its HTTP handler, only a requestHandler of our own would carry it.
 const S3_METADATA_TIMEOUT_MS = 10_000
 
-function getS3Client(): S3Client {
-  if (_s3Client) return _s3Client
+function getS3Client(singleAttempt = false): S3Client {
+  const existing = singleAttempt ? _rangeHeadClient : _s3Client
+  if (existing) return existing
 
   const endpoint = process.env.S3_ENDPOINT?.trim()
   const accessKeyId = process.env.S3_ACCESS_KEY_ID?.trim()
@@ -56,7 +58,10 @@ function getS3Client(): S3Client {
   // forcePathStyle: true for MinIO/Ceph. Set S3_FORCE_PATH_STYLE=false for AWS virtual-hosted buckets.
   const forcePathStyle = process.env.S3_FORCE_PATH_STYLE !== 'false'
 
-  _s3Client = new S3Client({
+  const client = new S3Client({
+    // The controlled MP4 path owns its retry budget. Isolate its metadata
+    // reads without changing SDK behavior for uploads or downloads.
+    ...(singleAttempt ? { maxAttempts: 1 } : {}),
     endpoint,
     region: process.env.S3_REGION?.trim() || 'us-east-1',
     credentials: { accessKeyId, secretAccessKey },
@@ -68,7 +73,9 @@ function getS3Client(): S3Client {
     responseChecksumValidation: 'WHEN_REQUIRED',
   })
 
-  return _s3Client
+  if (singleAttempt) _rangeHeadClient = client
+  else _s3Client = client
+  return client
 }
 
 function getS3Bucket(): string {
@@ -132,7 +139,7 @@ export function getCdnObjectUrl(key: string): string {
   return `${baseUrl}/${key.split('/').map(encodeURIComponent).join('/')}`
 }
 
-function getCdnStreamUrl(key: string, expirySeconds: number): string | null {
+function getCdnStreamUrl(key: string, expirySeconds: number, refresh: boolean | 'redirect' = false): string | null {
   if (process.env.MEDIA_CDN_ENABLED !== 'true') return null
 
   const authKey = process.env.MEDIA_CDN_AUTH_KEY?.trim()
@@ -144,18 +151,20 @@ function getCdnStreamUrl(key: string, expirySeconds: number): string | null {
   const now = Math.floor(Date.now() / 1000)
   const cacheKey = `${encodedPath}:${expirySeconds}`
   const cached = cdnUrlCache.get(cacheKey)
-  if (cached && cached.expiresAt > now + 60) {
+  if (!refresh && cached && cached.expiresAt > now + 60) {
     return cached.url
   }
 
   const timestamp = now + expirySeconds
-  const rand = '0'
+  const rand = refresh ? randomBytes(12).toString('hex') : '0'
   const uid = '0'
   const digest = createHash('md5')
     .update(`${encodedPath}-${timestamp}-${rand}-${uid}-${authKey}`)
     .digest('hex')
 
   const url = `${getCdnObjectUrl(key)}?auth_key=${timestamp}-${rand}-${uid}-${digest}`
+  // Never share an inline video redirect with the segment/thumbnail cache.
+  if (refresh === 'redirect') return url
   // Insertion order is eviction order, so a long-lived process stays capped instead of
   // retaining one signed URL for every object it has ever served.
   if (!cdnUrlCache.has(cacheKey) && cdnUrlCache.size >= CDN_URL_CACHE_MAX_ENTRIES) {
@@ -535,7 +544,7 @@ async function purgeObjectVersions(accept: (entry: { Key?: string }) => boolean,
 
 // Only audited COS originals opt in. Read the native revision from the
 // transport, never from user metadata. Reject conflicting provider IDs.
-function withCosVersion<T extends HeadObjectCommand | GetObjectCommand>(command: T, enabled: boolean): T {
+function withCosVersion<T extends HeadObjectCommand | GetObjectCommand>(command: T, enabled: boolean | 'either'): T {
   if (!enabled) return command
   // The SDK overloads add separately for each command. This middleware
   // uses only their common transport and version fields.
@@ -544,6 +553,7 @@ function withCosVersion<T extends HeadObjectCommand | GetObjectCommand>(command:
     const result = await next(args)
     const { headers } = result.response as { headers: Record<string, string> }
     const native = headers['x-cos-version-id']
+    if (enabled === 'either' && !native) return result
     const output = result.output as { VersionId?: string; Body?: Readable }
     if ((native && /[,\s]/.test(native)) || (output.VersionId && output.VersionId !== native)) {
       output.Body?.destroy()
@@ -559,14 +569,15 @@ function withCosVersion<T extends HeadObjectCommand | GetObjectCommand>(command:
  * Metadata of a stored object, or null when it is not there. Deliberately
  * uncached: callers use it to verify a transfer they just finished.
  */
-async function readObjectHead(key: string, checksum = false, cos = false) {
+async function readObjectHead(key: string, checksum = false, cos: boolean | 'either' = false, signal?: AbortSignal) {
   const bucket = getS3Bucket()
   try {
-    const res = await getS3Client().send(
+    const res = await getS3Client(cos === 'either').send(
       withCosVersion(new HeadObjectCommand({
         Bucket: bucket, Key: key, ...(checksum ? { ChecksumMode: 'ENABLED' as const } : {}),
       }), cos),
-      { abortSignal: AbortSignal.timeout(S3_METADATA_TIMEOUT_MS) },
+      { abortSignal: signal ? AbortSignal.any([signal, AbortSignal.timeout(S3_METADATA_TIMEOUT_MS)])
+        : AbortSignal.timeout(S3_METADATA_TIMEOUT_MS) },
     )
     return res
   } catch (err: unknown) {
@@ -594,6 +605,24 @@ export function playbackChecksumScope(key: string) {
     'playback-sha256-v1', endpoint, process.env.S3_REGION?.trim() || 'us-east-1',
     process.env.S3_FORCE_PATH_STYLE !== 'false', getS3Bucket(), key,
   ])).digest('hex')
+}
+
+// The token checks pick the key. Never accept a version, validator, URL or
+// bucket from the player. COS uses a different response header from S3.
+export async function s3ProgressiveHead(key: string, signal?: AbortSignal) {
+  const head = await readObjectHead(key, false, 'either', signal)
+  if (!head) return null
+  const size = head.ContentLength ?? 0
+  const etag = head.ETag
+  const versionId = head.VersionId && head.VersionId !== 'null' ? head.VersionId : undefined
+  if (head.$metadata.httpStatusCode !== 200 || head.ContentRange || !Number.isSafeInteger(size) || size <= 0 ||
+      !etag || !/^"[^"\s]+"$/.test(etag) || (versionId && /[,\s]/.test(versionId))) {
+    throw new Error('Missing playback validator')
+  }
+  const identity = createHash('sha256').update(JSON.stringify([
+    process.env.S3_ENDPOINT, getS3Bucket(), key, versionId, etag, size,
+  ])).digest('hex')
+  return { size, etag, versionId, identity }
 }
 
 // Reuse the existence HEAD for playback admission. Read the same revision
@@ -849,10 +878,11 @@ export async function s3GetPresignedStreamUrl(
   key: string,
   expirySeconds: number = 14400,
   _contentType?: string,
-  versionId?: string
+  versionId?: string,
+  refresh: boolean | 'redirect' = false,
 ): Promise<string> {
   // Key-only CDN URLs cannot pin a verified object version.
-  const cdnUrl = versionId ? null : getCdnStreamUrl(key, expirySeconds)
+  const cdnUrl = versionId ? null : getCdnStreamUrl(key, expirySeconds, refresh)
   if (cdnUrl) return cdnUrl
 
   return getSignedUrl(
@@ -862,8 +892,24 @@ export async function s3GetPresignedStreamUrl(
       Key: key,
       ...(versionId ? { VersionId: versionId } : {}),
     }),
-    { expiresIn: expirySeconds }
+    { expiresIn: refresh === true ? Math.max(1, expirySeconds - 1) : expirySeconds }
   )
+}
+
+// For native MP4 only. Bind the origin signature to this exact interval
+// and validator. Never put these URLs in redirects or telemetry.
+export async function signProgressiveRange(
+  key: string, ttl: number, versionId: string | undefined, etag: string,
+  span: { start: number; end: number }, renewal: boolean,
+): Promise<string> {
+  if (!versionId) {
+    const cdn = getCdnStreamUrl(key, ttl, 'redirect')
+    if (cdn) return cdn
+  }
+  return getSignedUrl(getS3Client(), new GetObjectCommand({
+    Bucket: getS3Bucket(), Key: key, VersionId: versionId, IfMatch: etag,
+    Range: 'bytes=' + span.start + '-' + span.end,
+  }), { expiresIn: renewal ? ttl - 1 : ttl, signableHeaders: new Set(['range', 'if-match']) })
 }
 
 /** Presigned origin URL for server-side probing. This deliberately bypasses CDN routing. */

@@ -241,9 +241,10 @@ function AdminReviewPage({ id }: { id: string }) {
     videoId: string,
     quality: string,
     signal?: AbortSignal,
+    force = false,
   ) => {
     const response = await apiFetch(
-      `/api/studio/video-token?videoId=${videoId}&projectId=${id}&quality=${quality}`,
+      `/api/studio/video-token?videoId=${videoId}&projectId=${id}&quality=${quality}${force ? '&force=1' : ''}`,
       { cache: 'no-store', signal }
     )
 
@@ -516,7 +517,7 @@ function AdminReviewPage({ id }: { id: string }) {
           video.hasSourceQuality
             ? fetchAdminVideoTokenWithRetry(video.id, 'source', sessionId, signal).catch(() => '')
             : Promise.resolve(''),
-          video.local1080Status === 'READY' && qualityOrder[0] !== '1080p'
+          hasProgressivePlayback && video.local1080Status === 'READY' && qualityOrder[0] !== '1080p'
             ? fetchAdminVideoTokenWithRetry(video.id, '1080p', sessionId, signal)
             : Promise.resolve(''),
         ])
@@ -535,6 +536,8 @@ function AdminReviewPage({ id }: { id: string }) {
 
         const tokenized = {
           ...video,
+          // Resolve a non-default 720p choice on demand, outside the startup path.
+          requestPreview720: (abort: AbortSignal) => fetchAdminVideoToken(video.id, '720p', abort),
           streamUrl720p: streamTokens['720p'] ? `/api/content/${streamTokens['720p']}` : '',
           hlsUrl720p: tokenHls ? `/api/content/${tokenHls}` : '',
           streamUrl1080p: streamTokens['1080p'] ? `/api/content/${streamTokens['1080p']}` : '',
@@ -559,7 +562,7 @@ function AdminReviewPage({ id }: { id: string }) {
     })
 
     return videos.map((video: any) => tokenizedById.get(video.id) || video)
-  }, [defaultQuality, fetchAdminVideoTokenWithRetry, supportsHls])
+  }, [defaultQuality, fetchAdminVideoToken, fetchAdminVideoTokenWithRetry, supportsHls])
 
   useEffect(() => {
     activeVideosRawRef.current = activeVideosRaw
@@ -569,13 +572,17 @@ function AdminReviewPage({ id }: { id: string }) {
   // can fix by reloading: drop this video's cached mint and sign a fresh one so
   // the player remounts on its own. Returning false hands the refusal back to
   // the player, which then says so.
-  const recoverStreamAuth = useCallback(async (videoId: string) => {
+  const recoverStreamAuth = useCallback(async (videoId: string, kind?: import('@/lib/hls-lease').StreamKind) => {
     tokenCacheRef.current.delete(`${sessionIdRef.current}:${videoId}:${defaultQuality}`)
     const video = activeVideosRawRef.current.find((item: any) => item.id === videoId)
     if (!video) return false
+    if (kind) {
+      const fresh = await fetchAdminVideoToken(videoId, kind, undefined, true)
+      return fresh ? '/api/content/' + fresh : false
+    }
 
     const [refreshed] = await fetchTokensForVideos([video], 1)
-    if (!refreshed || refreshed === video) return false
+    if (!refreshed || refreshed === video || refreshed.id !== videoId) return false
     if (!refreshed.hlsUrl720p && !refreshed.streamUrl720p &&
         !refreshed.streamUrl1080p && !refreshed.streamUrl2160p) return false
 
@@ -583,7 +590,7 @@ function AdminReviewPage({ id }: { id: string }) {
       item.id === videoId ? refreshed : item
     )))
     return true
-  }, [defaultQuality, fetchTokensForVideos])
+  }, [defaultQuality, fetchTokensForVideos, fetchAdminVideoToken])
 
   // Choosing another version is handled inside the player, which points straight
   // at the URL minted when the page loaded. After the tab has sat idle past the

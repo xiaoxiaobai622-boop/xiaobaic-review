@@ -38,6 +38,8 @@ interface VideoComparisonTimelineComment extends VideoComparisonComment {
 }
 
 interface VideoComparisonProps {
+  renewStream?: import('@/lib/hls-lease').RenewStream
+  projectId?: string
   videoVersions: Video[]
   open?: boolean
   defaultQuality?: '720p' | '1080p' | '2160p'
@@ -57,8 +59,13 @@ function getVideoFallbackUrl(video: Video, quality: '720p' | '1080p' | '2160p'):
   return (video as any).streamUrl720p || (video as any).streamUrl1080p || (video as any).streamUrl2160p || ''
 }
 
+function progressiveQuality(video: Video, url: string) {
+  const links = video as Video & { streamUrl2160p?: string; streamUrl1080p?: string }
+  return url && url === links.streamUrl2160p ? '2160p' : url && url === links.streamUrl1080p ? '1080p' : '720p'
+}
+
 export default function VideoComparison({
-  videoVersions,
+  videoVersions, renewStream, projectId,
   open = true,
   defaultQuality = '720p',
   defaultVersionA,
@@ -101,13 +108,21 @@ export default function VideoComparison({
 
   useHlsSource({
     videoRef: videoRefA,
+    videoId: versionA?.id, projectId, renewStream,
+    onPlaybackError: () => pause(),
     hlsUrl: hlsUrlA,
+    playbackSelection: 'comparison',
+    progressiveQuality: progressiveQuality(versionA, videoUrlA),
     fallbackUrl: videoUrlA,
     attachmentKey: `${mode}:${versionA?.id ?? 'none'}`,
   })
   useHlsSource({
     videoRef: videoRefB,
+    videoId: versionB?.id, projectId, renewStream,
+    onPlaybackError: () => pause(),
     hlsUrl: hlsUrlB,
+    playbackSelection: 'comparison',
+    progressiveQuality: progressiveQuality(versionB, videoUrlB),
     fallbackUrl: videoUrlB,
     attachmentKey: `${mode}:${versionB?.id ?? 'none'}`,
   })
@@ -118,6 +133,7 @@ export default function VideoComparison({
     currentTime,
     duration: videoDuration,
     waitingSide,
+    pause,
     toggle: togglePlayPause,
     seekTo: handleSeek,
     stepFrame,

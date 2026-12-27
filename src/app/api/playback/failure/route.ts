@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { presentedTier, validSize } from '@/lib/presentation-quality'
 import { getRedis } from '@/lib/redis'
 import { rateLimit } from '@/lib/rate-limit'
 import { logMessage } from '@/lib/logging'
@@ -39,7 +40,13 @@ export async function POST(request: NextRequest) {
   }
 
   const cause = typeof body.cause === 'string' && PLAYBACK_FAILURE_CAUSES.has(body.cause) ? body.cause : 'unknown'
-  const quality = typeof body.quality === 'string' && PLAYBACK_QUALITIES.has(body.quality) ? body.quality : 'unknown'
+  const measured = body.protocol === 'progressive' || body.protocol === 'hls'
+  const requestedQuality = typeof body.requestedQuality === 'string' && PLAYBACK_QUALITIES.has(body.requestedQuality)
+    ? body.requestedQuality : 'unknown'
+  const dimensions = validSize(body.presentedWidth) && validSize(body.presentedHeight)
+  const actualQuality = presentedTier(body.presentedWidth, body.presentedHeight)
+  const quality = measured ? actualQuality
+    : typeof body.quality === 'string' && PLAYBACK_QUALITIES.has(body.quality) ? body.quality : 'unknown'
   const videoId = cleanId(body.videoId)
   const projectId = cleanId(body.projectId)
   const httpStatus = Number.isInteger(body.httpStatus) ? Number(body.httpStatus) : null
@@ -50,8 +57,13 @@ export async function POST(request: NextRequest) {
   const recovered = body.recovered === true
   const fallback = body.fallback === true
   const bucket = hourBucket()
+  const incidentId = typeof body.incidentId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(body.incidentId)
+    ? body.incidentId : null
+  // A correlated recovery is a second phase, not a second auth incident.
+  // Keep the historical one-message convention for untagged clients.
+  const recoveryOnly = incidentId && recovered
 
-  const keys = [
+  const keys = recoveryOnly ? [`playback_failure:hour:${bucket}:recovered`] : [
     `playback_failure:hour:${bucket}:total`,
     `playback_failure:hour:${bucket}:cause:${cause}`,
     `playback_failure:hour:${bucket}:quality:${quality}`,
@@ -59,7 +71,7 @@ export async function POST(request: NextRequest) {
     recovered ? `playback_failure:hour:${bucket}:recovered` : `playback_failure:hour:${bucket}:failed`,
   ]
   if (fallback) keys.push(`playback_failure:hour:${bucket}:fallback`)
-  if (videoId) {
+  if (videoId && !recoveryOnly) {
     keys.push(`playback_failure:video:${videoId}:${bucket}`)
     if (!recovered) keys.push(`playback_failure:video_failed:${videoId}:${bucket}`)
   }
@@ -67,14 +79,53 @@ export async function POST(request: NextRequest) {
   // Counters are an operational signal, never a gate. A Redis hiccup must not
   // turn into a user-visible response.
   const redis = getRedis()
-  await Promise.all(keys.map((key) => (
-    redis.multi().incr(key).expire(key, COUNTER_TTL_SECONDS).exec().catch(() => null)
-  )))
+  try {
+    if (incidentId) {
+      const marker = ['playback_incident', projectId, videoId, cause, measured ? requestedQuality : quality, incidentId,
+        recovered ? 'recovery' : 'first'].join(':')
+      // Across processes and hour boundaries, only the first delivery of
+      // each phase can increment counters. The two phases may arrive reversed.
+      const seen = await redis.multi().incr(marker).expire(marker, COUNTER_TTL_SECONDS).exec()
+      if (!seen || seen.some(([err]) => err)) throw Error('Incident counter unavailable')
+      if (Number(seen[0]?.[1]) > 1) {
+        return NextResponse.json({ ok: true, duplicate: true }, { headers: { 'Cache-Control': 'no-store' } })
+      }
+    }
+    await Promise.all(keys.map(async key => {
+      const result = await redis.multi().incr(key).expire(key, COUNTER_TTL_SECONDS).exec()
+      if (!result || result.some(([err]) => err)) throw Error('Playback counter unavailable')
+    }))
+  } catch {
+    logMessage('[PLAYBACK_COUNTER_ERROR]', { incidentId, cause, recovered })
+    return NextResponse.json({ ok: false }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
+  }
 
   logMessage('[PLAYBACK_FAILURE]', {
     cause,
+    probeStatus: Number.isInteger(body.probeStatus) ? Number(body.probeStatus) : null,
+    incidentId,
+    ...(measured && body.protocol === 'hls' &&
+      typeof body.fragmentStart === 'number' && Number.isFinite(body.fragmentStart) &&
+      typeof body.fragmentEnd === 'number' && Number.isFinite(body.fragmentEnd) &&
+      body.fragmentEnd > body.fragmentStart && { fragmentStart: body.fragmentStart, fragmentEnd: body.fragmentEnd }),
+    ...(body.stage === 'mp4-range' && {
+      rangeFault: typeof body.rangeFault === 'string' && ['auth', 'http', 'reset', 'truncated', 'timeout'].includes(body.rangeFault)
+        ? body.rangeFault : null,
+      rangeResultStatus: Number.isInteger(body.rangeResultStatus) && Number(body.rangeResultStatus) >= 200 &&
+        Number(body.rangeResultStatus) < 600 ? Number(body.rangeResultStatus) : null,
+    }),
+    ...(measured && {
+      protocol: body.protocol, requestedQuality, actualQuality,
+      presentedWidth: dimensions ? body.presentedWidth : null,
+      presentedHeight: dimensions ? body.presentedHeight : null,
+      selection: typeof body.selection === 'string' && ['default', 'explicit', 'policy', 'comparison', 'quick-preview'].includes(body.selection)
+        ? body.selection : null,
+    }),
+    stage: body.stage === 'mp4-control' || body.stage === 'mp4-range' ? body.stage : null,
+    position: typeof body.position === 'number' && Number.isFinite(body.position) ? body.position : null,
     httpStatus,
     mediaErrorCode,
+    errorTarget: body.errorTarget === 'source' || body.errorTarget === 'video' ? body.errorTarget : undefined,
     hlsErrorType,
     hlsErrorDetails,
     quality,

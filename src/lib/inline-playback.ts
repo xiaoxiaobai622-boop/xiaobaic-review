@@ -4,7 +4,7 @@ import { admitPlayback, digest, type Evidence } from './playback-identity'
 import { siblingPlayback, tutorialPlayback } from './playback-rendition'
 import { playbackSnapshot } from './verified-playback'
 import { PlaybackMismatch } from './playback-block-stream'
-import { uploadIndex, uploadRevision } from './playback-upload-index'
+import { uploadIndex, uploadRevision, type ReadUploadReceipt } from './playback-upload-index'
 import { isS3Mode } from './storage'
 import { playbackChecksumScope } from './s3-storage'
 
@@ -40,14 +40,19 @@ async function matchesInput(key: string, bytes: number, sha256: string, binding?
   } finally { checking.delete(id) }
 }
 
+export type InlineRead = {
+  inspect: () => Promise<number>
+  receipt: ReadUploadReceipt
+}
+
 export async function inlinePlayback(key: string, video: {
   originalStoragePath: string; originalFileSize: bigint
   sourceQualityPath: string | null; sourceQualityBytes: bigint | null
-}) {
+}, read?: InlineRead) {
   const original = key === video.originalStoragePath
   const upload = video.sourceQualityPath
   if ((original || key === upload) && upload && uploadRevision(upload)) {
-    const blocks = await uploadIndex(upload, video.sourceQualityBytes)
+    const blocks = await uploadIndex(upload, video.sourceQualityBytes, read?.receipt)
     return { path: upload, size: blocks.size, revision: blocks.revision, blocks }
   }
   if (!source) return null
@@ -67,6 +72,9 @@ export async function inlinePlayback(key: string, video: {
     // Ignore unrelated originals without downloading them. A different
     // preview key has its own byte count, independent of the original.
     if (original && Number(video.originalFileSize) !== source.fileSize) return null
+    // This is only a negative size filter. A length match still requires
+    // the full comparison. Delivery rechecks the inspected object identity.
+    if (!original && read && await read.inspect() !== source.fileSize) return null
     if (!await matchesInput(key, source.fileSize, source.sha256)) return null
   }
   const path = siblingPlayback(key, copy.revision)

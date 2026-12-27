@@ -40,3 +40,18 @@ export function isTimeBuffered(video: BufferMediaSource, time: number): boolean 
   }
   return false
 }
+
+// At startup a muxer can put up to two frames of encoder delay before the
+// first playable PTS. A clock held at zero can never enter that range. This
+// exception only affects the comparison readiness decision, never seek time.
+export function comparisonReady(
+  video: BufferMediaSource & Pick<HTMLVideoElement, 'currentTime' | 'readyState' | 'seeking' | 'error'>,
+  time: number, fps: number,
+): boolean {
+  if (isTimeBuffered(video, time)) return true
+  if (video.seeking || video.error || video.readyState < 3 || !video.buffered.length ||
+      !(time >= 0) || !(fps > 0)) return false
+  const start = video.buffered.start(0)
+  return start > time && start <= Math.min(0.125, 2 / fps + 0.001) &&
+    video.currentTime >= 0 && video.currentTime < start && isTimeBuffered(video, start)
+}

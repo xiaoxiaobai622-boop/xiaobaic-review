@@ -2,6 +2,9 @@
 
 import Hls, { ErrorTypes, Events, type ErrorData } from 'hls.js'
 import { useEffect, useRef, useState, type RefObject } from 'react'
+import { observePresentation, reportObservedFailure, type PlaybackSelection } from '@/lib/playback-observation'
+import { attachProgressive } from '@/lib/progressive-client'
+import { hlsLease, type RenewStream, type StreamKind } from '@/lib/hls-lease'
 import { isTimeBuffered } from '@/lib/media-buffer'
 
 interface UseHlsSourceOptions {
@@ -10,6 +13,12 @@ interface UseHlsSourceOptions {
   fallbackUrl?: string | null
   enabled?: boolean
   attachmentKey?: string | number
+  videoId?: string
+  projectId?: string
+  progressiveQuality?: Exclude<StreamKind, 'hls'>
+  renewStream?: RenewStream
+  latestHlsUrl?: string
+  playbackSelection?: PlaybackSelection
   playIntentRef?: { current: boolean }
   onPlaybackError?: (info: PlaybackFailureInfo) => void
   onPlaybackRecovered?: (info?: PlaybackRecoveryInfo) => void
@@ -27,6 +36,10 @@ interface UseHlsSourceOptions {
 export type PlaybackFailureCause = 'auth' | 'decode' | 'unsupported' | 'unavailable' | 'network'
 
 export interface PlaybackFailureInfo {
+  controlled?: boolean
+  redirectedRange?: boolean
+  reported?: boolean
+  probeStatus?: number
   cause: PlaybackFailureCause
   /** HTTP status of the last failed manifest/fragment request, if any. */
   httpStatus?: number
@@ -48,6 +61,7 @@ export interface PlaybackRecoveryInfo {
 }
 
 type PlaybackProbe = {
+  redirected: boolean
   status?: number
   retryAfterMs?: number
 }
@@ -102,21 +116,28 @@ export function useHlsSource({
   fallbackUrl,
   enabled = true,
   attachmentKey,
-  playIntentRef,
+  videoId, projectId, renewStream, latestHlsUrl, progressiveQuality,
+  playIntentRef, playbackSelection,
   onPlaybackError,
   onPlaybackRecovered,
   onPlaybackRecovering,
   initialPosition,
 }: UseHlsSourceOptions): UseHlsSourceResult {
   const [isUsingHls, setIsUsingHls] = useState(false)
+  const renewal = useRef({ renewStream, latestHlsUrl, videoId, fallbackUrl })
+  useEffect(() => {
+    renewal.current = { renewStream, latestHlsUrl, videoId, fallbackUrl }
+  }, [renewStream, latestHlsUrl, videoId, fallbackUrl])
+  // Parent polling can replace a token string even during active playback.
+  // For a managed URL the attachment is identified by video, project, kind
+  // and explicit user selection. A newer credential alone must not unload it.
+  const fallbackBinding = videoId && progressiveQuality && fallbackUrl &&
+    /^\/api\/content\/[A-Za-z0-9_-]{1,128}$/.test(fallbackUrl) ? true : fallbackUrl
   const onPlaybackErrorRef = useRef(onPlaybackError)
   const onPlaybackRecoveredRef = useRef(onPlaybackRecovered)
   const onPlaybackRecoveringRef = useRef(onPlaybackRecovering)
   const initialPositionRef = useRef(initialPosition)
-  // A re-signed URL keeps the same video and element, so the effect below is
-  // torn down and rebuilt with no memory of where playback was. Carry that
-  // position across the rebuild; a different video changes attachmentKey and
-  // must not inherit the previous video's position.
+  // Carry the position only on an explicit same-video attachment change.
   const carriedPositionRef = useRef<{ key: string; position: number; playing?: boolean } | null>(null)
 
   useEffect(() => {
@@ -142,7 +163,10 @@ export function useHlsSource({
       return
     }
 
+    const fallbackUrl = fallbackBinding === true ? renewal.current.fallbackUrl : fallbackBinding
     let hls: Hls | null = null
+    let progressive: ReturnType<typeof attachProgressive>
+    let lease: ReturnType<typeof hlsLease> | undefined
     let sourceType: 'hls' | 'fallback' | 'none' = 'none'
     let networkRecoveryAttempts = 0
     let manifestReady = false
@@ -252,7 +276,7 @@ export function useHlsSource({
       if (seekLoadTimer !== null) clearTimeout(seekLoadTimer)
       seekLoadTimer = setTimeout(() => {
         seekLoadTimer = null
-        if (disposed || !hls || !manifestReady) return
+        if (disposed || !hls || !manifestReady || mediaFailed || (lease?.pending() && !video.seeking)) return
 
         const forceLoad = pendingForceLoad
 
@@ -333,6 +357,8 @@ export function useHlsSource({
     const reportMediaFailure = (info: PlaybackFailureInfo) => {
       if (mediaFailed || disposed) return
       mediaFailed = true
+      lease?.close()
+      progressive?.close()
       pendingSeekPosition = null
       resumeAfterCarry = false
       terminalFailureReported = true
@@ -344,6 +370,19 @@ export function useHlsSource({
       onPlaybackErrorRef.current?.(info)
     }
 
+    const stopProgressive = (status: number, reported: boolean) => {
+      if (disposed || mediaFailed) return
+      const httpStatus = status || undefined
+      const mediaErrorCode = video.error?.code
+      const cause = httpStatus ? classifyPlaybackFailure(httpStatus, mediaErrorCode)
+        : mediaErrorCode === 2 || !mediaErrorCode ? 'network' : 'unavailable'
+      if (!reported) reportObservedFailure(video, { cause, httpStatus, mediaErrorCode,
+        position: video.currentTime, projectId, videoId, quality: progressiveQuality,
+        sourceQuality: progressiveQuality === 'source', recovered: false, fallback: false })
+      if (!video.paused) video.pause()
+      reportMediaFailure({ cause, httpStatus, reported: true, mediaErrorCode, controlled: true })
+    }
+
     const setVideoSource = (source: string, type: 'hls' | 'fallback') => {
       if (mediaFailed) return
       sourceType = type
@@ -352,6 +391,16 @@ export function useHlsSource({
       // HLS needs the first media segment available before the first play or seek.
       // Keep the existing metadata behaviour for ordinary MP4 fallbacks.
       video.preload = type === 'hls' ? 'auto' : previousPreload
+      if (type === 'fallback' && videoId && progressiveQuality) {
+        progressive = attachProgressive(video, source, { videoId, projectId, quality: progressiveQuality },
+          async () => {
+            const live = renewal.current
+            if (disposed || live.videoId !== videoId || !live.renewStream) return false
+            return live.renewStream(videoId, progressiveQuality)
+          }, stopProgressive, typeof playbackSelection === 'object' && playbackSelection.current === 'explicit' &&
+            (progressiveQuality === '720p' || progressiveQuality === '1080p'))
+        if (progressive) return
+      }
       video.src = source
       video.load()
     }
@@ -602,7 +651,7 @@ export function useHlsSource({
         } catch {
           // The response may already be closed; the status is all we need.
         }
-        return { status, retryAfterMs }
+        return { status, retryAfterMs, redirected: response.redirected }
       } catch {
         return undefined
       }
@@ -688,6 +737,7 @@ export function useHlsSource({
       if (disposed || fallbackProbeInFlight) return
       fallbackProbeInFlight = true
       const mediaErrorCode = video.error?.code
+      const failedAt = video.currentTime || lastPlaybackPosition
       const probe = lastNetworkStatus === undefined
         ? await probePlaybackStatus(fallbackUrl)
         : undefined
@@ -697,6 +747,17 @@ export function useHlsSource({
       const probedStatus = probe?.status
       const retryAfterMs = probe?.retryAfterMs
       let cause = classifyPlaybackFailure(httpStatus, mediaErrorCode)
+      // The media element hides the status of its final Range. A later
+      // redirected probe can succeed on a different signed CDN URL. Never
+      // identify that 206 as the failing response or retry the cached URL.
+      if (probe?.status === 206 && (mediaErrorCode === 2 || mediaErrorCode === 4)) {
+        const redirectedRange = Boolean(probe.redirected && failedAt > 0 && fallbackUrl &&
+          new URL(fallbackUrl, location.href).origin === location.origin &&
+          /^\/api\/content\/[^/]+$/.test(new URL(fallbackUrl, location.href).pathname))
+        reportMediaFailure({ cause: mediaErrorCode === 2 ? 'network' : 'unavailable',
+          mediaErrorCode, probeStatus: probe.status, redirectedRange })
+        return
+      }
       // Re-arming the media element turns the retry's own failure into code 4
       // even when the original problem was an unreachable network. Keep the
       // cause we were already retrying instead of flipping to "unsupported".
@@ -740,7 +801,8 @@ export function useHlsSource({
 
       if (terminalFailureReported) return
       terminalFailureReported = true
-      onPlaybackErrorRef.current?.({ cause, httpStatus, mediaErrorCode })
+      onPlaybackErrorRef.current?.({ cause, httpStatus: probedStatus === undefined ? httpStatus : undefined,
+        probeStatus: probedStatus, mediaErrorCode })
     }
 
     // Native HLS (Safari/WebKit, and some embedded WebViews) has no retry
@@ -843,7 +905,47 @@ export function useHlsSource({
       terminalFailureReported = false
       setIsUsingHls(true)
       media.preload = 'auto'
+      lease?.close()
+      lease = videoId ? hlsLease({
+        video: media, videoId, projectId, manifest: sourceUrl,
+        renew: async signal => {
+          const before = renewal.current
+          if (before.videoId !== videoId || !before.renewStream) return null
+          const result = await before.renewStream(videoId, 'hls')
+          if (!result || signal.aborted || renewal.current.videoId !== videoId) return null
+          if (typeof result === 'string') return result
+          // Boolean callers commit the replacement URL via React props.
+          while (!signal.aborted && renewal.current.videoId === videoId) {
+            const next = renewal.current.latestHlsUrl
+            if (next && next !== before.latestHlsUrl) return next
+            await new Promise(resolve => setTimeout(resolve, 20))
+          }
+          return null
+        },
+        invalid: () => {
+          if (disposed || mediaFailed) return
+          reportMediaFailure({ cause: 'unavailable', hlsErrorType: 'networkError',
+            hlsErrorDetails: 'manifestIdentityMismatch' })
+          hls?.stopLoad()
+          media.pause()
+        },
+        refuse: (httpStatus, hlsErrorDetails, cause) => {
+          if (disposed || mediaFailed) return
+          reportMediaFailure({ cause, reported: true, controlled: true, httpStatus,
+            hlsErrorType: 'networkError', hlsErrorDetails })
+          hls?.stopLoad()
+          media.pause()
+        },
+      }) : undefined
       hls = new Hls({
+        ...(lease ? { loader: lease.loader } : {
+          manifestLoadingMaxRetry: 4,
+          manifestLoadingRetryDelay: 1000,
+          manifestLoadingMaxRetryTimeout: 8000,
+          fragLoadingMaxRetry: 4,
+          fragLoadingRetryDelay: 1000,
+          fragLoadingMaxRetryTimeout: 8000,
+        }),
         enableWorker: true,
         lowLatencyMode: false,
         // Keep enough media around the playhead to avoid an immediate stall
@@ -852,15 +954,6 @@ export function useHlsSource({
         maxBufferLength: 12,
         maxMaxBufferLength: 24,
         maxFragLookUpTolerance: 0.1,
-        // CDN requests can briefly fail while a signed manifest or segment is
-        // being refreshed. Keep the player in HLS recovery for a few seconds
-        // before considering a progressive fallback.
-        manifestLoadingMaxRetry: 4,
-        manifestLoadingRetryDelay: 1000,
-        manifestLoadingMaxRetryTimeout: 8000,
-        fragLoadingMaxRetry: 4,
-        fragLoadingRetryDelay: 1000,
-        fragLoadingMaxRetryTimeout: 8000,
       })
 
       hls.on(Events.MEDIA_ATTACHED, () => {
@@ -897,7 +990,12 @@ export function useHlsSource({
       })
 
       hls.on(Events.ERROR, (_event, data: ErrorData) => {
-        if (!data.fatal || disposed || !hls || mediaFailed) return
+        if (disposed || !hls || mediaFailed) return
+        // A known corrupt VOD segment must not be marked as a gap and skipped.
+        // Benign nonfatal signals such as a short buffer stall remain advisory.
+        const corrupt = ['fragParsingError', 'fragDecryptError', 'manifestParsingError',
+          'levelParsingError', 'fragGap'].includes(String(data.details))
+        if (!data.fatal && !(lease && corrupt)) return
 
         const rawStatus = data.response?.code
         const status = typeof rawStatus === 'number' && rawStatus > 0 ? rawStatus : undefined
@@ -937,6 +1035,16 @@ export function useHlsSource({
           mediaErrorCode,
           hlsErrorType: String(data.type),
           hlsErrorDetails: String(data.details),
+        }
+
+        if (lease) {
+          const terminal = { ...lastFailureInfo, cause: mediaErrorCode === 3 ? 'decode' as const : cause }
+          reportObservedFailure(media, { ...terminal, videoId, projectId, quality: 'hls',
+            position: media.currentTime, recovered: false, fallback: false })
+          reportMediaFailure({ ...terminal, controlled: true, reported: true })
+          hls?.stopLoad()
+          media.pause()
+          return
         }
 
         if (mediaErrorCode === 3 || cause === 'decode' || data.type === ErrorTypes.MEDIA_ERROR) {
@@ -1012,6 +1120,11 @@ export function useHlsSource({
         }
         restartNativeHls()
       } else if (sourceType === 'fallback') {
+        if (progressive) {
+          const { httpStatus, reported } = progressive.status()
+          stopProgressive(httpStatus || 0, reported)
+          return
+        }
         void reportFallbackFailure()
       }
     }
@@ -1056,7 +1169,7 @@ export function useHlsSource({
     // position/cooldown guard in scheduleLoadAt decide whether a restart
     // is useful so a stalled loader can recover as well.
     const handleWaiting = () => {
-      if (disposed || !manifestReady || !Number.isFinite(video.currentTime)) return
+      if (disposed || mediaFailed || lease?.pending() || !manifestReady || !Number.isFinite(video.currentTime)) return
       scheduleLoadAt(video.currentTime)
     }
     listenToVideo('waiting', handleWaiting)
@@ -1107,7 +1220,7 @@ export function useHlsSource({
     // back online should reload the same URL at the last position instead of
     // leaving a dead element behind the failure message.
     const handleOnline = () => {
-      if (mediaFailed) return
+      if (mediaFailed || progressive) return
       if (disposed || sourceType !== 'fallback' || !fallbackUrl) return
       const stalled = Boolean(video.error) || (!video.paused && video.readyState < 3)
       if (!stalled) return
@@ -1137,6 +1250,8 @@ export function useHlsSource({
 
     return () => {
       disposed = true
+      progressive?.close()
+      lease?.close()
       if (Number.isFinite(video.currentTime) && video.currentTime > 0) {
         carriedPositionRef.current = { key: carryKey, position: video.currentTime, playing: !video.paused }
       }
@@ -1157,7 +1272,14 @@ export function useHlsSource({
       video.removeAttribute('src')
       video.load()
     }
-  }, [attachmentKey, enabled, fallbackUrl, hlsUrl, playIntentRef, videoRef])
+  }, [attachmentKey, enabled, fallbackBinding, hlsUrl, playIntentRef, videoRef, videoId, projectId, progressiveQuality, playbackSelection])
+
+  // Independent of the attachment effect. Observing a selection can never
+  // change a URL, invalidate an HLS loader or clear a buffered interval.
+  useEffect(() => {
+    const element = videoRef.current
+    if (enabled && element && videoId) return observePresentation(element, videoId, playbackSelection)
+  }, [enabled, videoId, videoRef, attachmentKey, playbackSelection, projectId, progressiveQuality, hlsUrl, fallbackBinding])
 
   return { isUsingHls }
 }

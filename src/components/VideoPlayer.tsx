@@ -5,6 +5,8 @@ import { useTranslations } from 'next-intl'
 import { Video, ProjectStatus, Comment } from '@prisma/client'
 import { ChevronLeft, ChevronRight, LoaderCircle, Play, Pause, SkipBack, SkipForward } from 'lucide-react'
 import CustomVideoControls from './CustomVideoControls'
+import Hls from 'hls.js'
+import { observeProgressiveAuth } from '@/lib/progressive-auth'
 import VideoComparison from './VideoComparison'
 import { usePresence } from '@/hooks/usePresence'
 import { getFiniteDuration, isTimeBuffered } from '@/lib/media-buffer'
@@ -20,7 +22,9 @@ import { logError } from '@/lib/logging'
 import { filterCommentsForVideo } from '@/lib/video-comment-filter'
 import { useHlsSource, type PlaybackFailureCause, type PlaybackFailureInfo, type PlaybackRecoveryInfo } from '@/hooks/useHlsSource'
 import { useStorageProvider } from '@/components/StorageConfigProvider'
-import { reportPlaybackFailure } from '@/lib/playback-telemetry'
+import { previewMenuTiers } from '@/lib/video-playback'
+import { presentedTier } from '@/lib/presentation-quality'
+import { reportObservedFailure } from '@/lib/playback-observation'
 import {
   clipPreferredQuality,
   isLocal1080StatusKnown,
@@ -103,7 +107,7 @@ interface VideoPlayerProps {
   clientCanApprove?: boolean // Allow clients to approve videos (false = admin only)
   shareToken?: string | null
   onDownloadToken?: (videoId: string) => Promise<string | null>
-  onStreamAuthExpired?: (videoId: string) => Promise<boolean> // Re-mint a lapsed stream URL, true = caller replaced it
+  onStreamAuthExpired?: import('@/lib/hls-lease').RenewStream
   hideDownloadButton?: boolean // Hide download button completely (for admin share view)
   comments?: CommentWithReplies[] // Comments for timeline markers
   /**
@@ -332,6 +336,7 @@ export default function VideoPlayer({
   // The rendition the viewer asked for. Kept separate from `defaultQuality`
   // because the menu can change it at runtime; it is clipped to what the
   // selected video can actually play before it reaches resolvePlaybackSource.
+  const playbackSelection = useRef<'default' | 'explicit' | 'policy'>('default')
   const [preferredQuality, setPreferredQuality] = useState<PlaybackQuality>(defaultQuality)
   const [retryNonce, setRetryNonce] = useState(0)
   const [retryStartTime, setRetryStartTime] = useState<number | null>(null)
@@ -348,17 +353,19 @@ export default function VideoPlayer({
   const [videoLoadFailed, setVideoLoadFailed] = useState(false)
   const [videoLoadFailure, setVideoLoadFailure] = useState<PlaybackFailureInfo | null>(null)
   const [reconnectingSource, setReconnectingSource] = useState(false)
-  const streamAuthRetryRef = useRef<{ videoId: string; count: number; lastAt: number } | null>(null)
+  const streamAuthRetryRef = useRef<{
+    event: import('@/lib/playback-telemetry').PlaybackFailureEvent
+    previous: string
+    issued?: string
+  } | null>(null)
   const streamAuthRecoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const recoverySeekRef = useRef<PendingSeek | null>(null)
   const lastFailureAtRef = useRef(0)
-  const authRecoveryInFlightRef = useRef(false)
-  const hadHlsRef = useRef(false)
-  const sourceGenerationRef = useRef(0)
   const tRef = useRef(t)
   useEffect(() => {
     tRef.current = t
   }, [t])
+  const [installedSourceQuality, setInstalledSourceQuality] = useState(false)
   const [resolvedPlaybackQuality, setResolvedPlaybackQuality] = useState<PlaybackQuality>(defaultQuality)
   const [playbackSpeed, setPlaybackSpeed] = useState(1.0)
   const [guideAspect, setGuideAspect] = useState<GuideAspect>('off')
@@ -412,7 +419,6 @@ export default function VideoPlayer({
   const controlsTimeoutRef = useRef<NodeJS.Timeout | null>(null)
   const hasInitiallySeenRef = useRef(false) // Track if initial seek already happened
   const lastTimeUpdateRef = useRef(0) // Throttle cross-component position events
-  const previousVideoNameRef = useRef<string | null>(null)
   const currentTimeRef = useRef(0)
   const presentedTimeRef = useRef<number | null>(null)
   const drawingEntryPendingRef = useRef(false)
@@ -523,7 +529,7 @@ export default function VideoPlayer({
           } else {
             playIntentRef.current = false
           }
-        } else if (errorName === 'NotSupportedError') {
+        } else if (errorName === 'NotSupportedError' && !video.error) {
           playIntentRef.current = false
         }
         setIsPlaying(false)
@@ -567,7 +573,7 @@ export default function VideoPlayer({
     // should cancel; after a rejected request, retry instead of treating the
     // stale intent as an already-playing state.
     const hasPendingPlayRequest = playRequestRef.current !== null
-    if (hasPendingPlayRequest || (!video.paused && !video.ended)) {
+    if ((streamAuthRetryRef.current && playIntentRef.current && video.error) || hasPendingPlayRequest || (!video.paused && !video.ended)) {
       pausePlayback()
     } else {
       // 用户亲手点的播放属于明确交互，不该走自动静音兜底。
@@ -611,27 +617,24 @@ export default function VideoPlayer({
   const selectedVideo = displayVideos[selectedVideoIndex]
   const selectedVideoData = selectedVideo as any
   const selectedVideoIdValue = selectedVideoData?.id ?? null
-  const playbackContextRef = useRef({
-    videoId: selectedVideoIdValue,
-    projectId,
-    quality: resolvedPlaybackQuality,
-  })
-  useEffect(() => {
-    playbackContextRef.current = {
-      videoId: selectedVideoIdValue,
-      projectId,
-      quality: resolvedPlaybackQuality,
-    }
-  }, [selectedVideoIdValue, projectId, resolvedPlaybackQuality])
-  const selectedStreamUrl720p = selectedVideoData?.streamUrl720p || ''
+  const request720: ((signal: AbortSignal) => Promise<string>) | undefined = selectedVideoData?.requestPreview720
+  const previewTiers = selectedVideoData?.previewTiers ?? (selectedVideoData?.originalStoragePath
+    ? previewMenuTiers(selectedVideoData) : undefined)
+  const pending720 = useRef<AbortController | null>(null)
+  const [extra720, setExtra720] = useState<{ id: string; version: number; project: string; url: string } | null>(null)
+  const [menuSize, setMenuSize] = useState<PlaybackQuality | null>(null)
+  const selectedStreamUrl720p = selectedVideoData?.streamUrl720p ||
+    (extra720 && extra720.id === selectedVideoIdValue && extra720.project === projectId &&
+      extra720.version === selectedVideoData?.version ? extra720.url : '')
   const selectedStreamUrl1080p = selectedVideoData?.streamUrl1080p || ''
   const selectedStreamUrl2160p = selectedVideoData?.streamUrl2160p || ''
   const selectedHlsUrl720p = selectedVideoData?.hlsUrl720p || ''
   const selectedSourceUrl = selectedVideoData?.sourceUrl || ''
   const selectedLocal1080Status = selectedVideoData?.local1080Status ?? null
   const selectedLocal1080Label = local1080TierLabel(selectedVideoData?.width, selectedVideoData?.height)
-  // Only the project review payload carries local1080Status; share links do not
-  // expose it, so they keep their old playback behaviour and no menu.
+  const menuHls = Boolean(supportsHls && !forcePreviewForQuality && selectedHlsUrl720p)
+  const menu720 = menuHls || (previewTiers?.['720p'] !== false &&
+    Boolean(selectedStreamUrl720p || (previewTiers?.['720p'] && request720)))
   const local1080StatusKnown = isLocal1080StatusKnown(selectedLocal1080Status)
   const local1080Ready = local1080StatusKnown
     && selectedLocal1080Status === 'READY'
@@ -647,7 +650,9 @@ export default function VideoPlayer({
   const sourceQualityActive = sourceQualityMode && sourceQualityAvailable
   const sourceMatchesSelectedVideo = sourceVideoId === (selectedVideo?.id ?? null)
   const activeVideoUrl = sourceMatchesSelectedVideo ? videoUrl : ''
-  const activeHlsUrl = supportsHls && !forcePreviewForQuality && !use1080Mp4 && sourceMatchesSelectedVideo ? hlsUrl : ''
+  // The selection effect publishes both URLs and the grant kind together.
+  // Do not detach HLS a render early while the old progressive URL is still installed.
+  const activeHlsUrl = sourceMatchesSelectedVideo ? hlsUrl : ''
   const playbackSource = useMemo(() => {
     return resolvePlaybackSource(
       selectedVideoIdValue ? {
@@ -698,6 +703,7 @@ export default function VideoPlayer({
     qualitySwitchRef.current = { time, resume }
     pendingSeekRef.current = { time, resume }
     playIntentRef.current = resume
+    playbackSelection.current = 'policy'
     setPreferredQuality('720p')
     if (wasOnInstalledSource) setQualityFallbackNotice(t('qualityFallback'))
   }, [
@@ -729,12 +735,16 @@ export default function VideoPlayer({
     setIsBuffering(false)
     setIsSeeking(false)
     const fail = (recovered: boolean) => {
+      playIntentRef.current = false
+      streamAuthRetryRef.current = null
       recoverySeekRef.current = null
       setVideoLoadFailure(info)
       setVideoLoadFailed(true)
-      reportPlaybackFailure({
+      if (info.reported) return
+      reportObservedFailure(videoRef.current, {
         cause: info.cause,
         httpStatus: info.httpStatus,
+        probeStatus: info.probeStatus,
         mediaErrorCode: info.mediaErrorCode,
         hlsErrorType: info.hlsErrorType,
         hlsErrorDetails: info.hlsErrorDetails,
@@ -749,8 +759,56 @@ export default function VideoPlayer({
       })
     }
 
+    if (info.controlled) { fail(false); return }
+
+    // Progressive MediaError is terminal for this URL. Ask for one new
+    // authorization for the exact same rendition, never a different tier.
+    if ((info.cause === 'auth' || info.redirectedRange) && !info.reported && !activeHlsUrl && activeVideoUrl && selectedVideo?.id) {
+      const quality = sourceQualityActive ? 'source' : resolvedPlaybackQuality
+      const event = {
+        incidentId: globalThis.crypto?.randomUUID?.() ?? String(Date.now()),
+        videoId: selectedVideo.id, projectId, quality, sourceQuality: sourceQualityActive,
+        cause: info.cause, mediaErrorCode: info.mediaErrorCode, probeStatus: info.probeStatus,
+        httpStatus: info.httpStatus, fallback: false,
+      }
+      const prior = streamAuthRetryRef.current
+      if (!prior) reportObservedFailure(videoRef.current, { ...event, recovered: false, position: failureTime })
+      info = { ...info, reported: true }
+      if (prior || !onStreamAuthExpired) { fail(false); return }
+      const attempt: NonNullable<typeof streamAuthRetryRef.current> = { event, previous: activeVideoUrl }
+      streamAuthRetryRef.current = attempt
+      playIntentRef.current = wasPlaying
+      if (failureTime > 0.1) recoverySeekRef.current = { time: failureTime, resume: wasPlaying }
+      streamAuthRecoveryTimerRef.current = setTimeout(() => {
+        if (streamAuthRetryRef.current === attempt && !attempt.issued) fail(false)
+      }, 8000)
+      const refuse = () => { if (streamAuthRetryRef.current === attempt) fail(false) }
+      void onStreamAuthExpired(selectedVideo.id, quality).then(result => {
+        if (streamAuthRetryRef.current !== attempt) return
+        if (!result) { refuse(); return }
+        if (typeof result !== 'string') return // propagated by the parent via props
+        const next = new URL(result, location.href)
+        const old = new URL(activeVideoUrl, location.href)
+        if (next.origin !== old.origin || old.href === next.href) { refuse(); return }
+        if (old.pathname.startsWith('/api/content/')) {
+          if (!/^\/api\/content\/[^/]+$/.test(next.pathname) || next.pathname === old.pathname || next.search) {
+            refuse()
+            return
+          }
+          next.searchParams.set('_stream_renew', '1')
+        }
+        attempt.issued = next.href
+        if (recoverySeekRef.current) {
+          pendingSeekRef.current = { ...recoverySeekRef.current, resume: playIntentRef.current }
+          recoverySeekRef.current = null
+        }
+        setVideoUrl(next.href)
+      }).catch(refuse)
+      return
+    }
+
     // The failed presentation stays on the selected revision and frame.
-    if (sourceQualityActive || info.cause === 'decode' || info.mediaErrorCode === 3 || info.cause === 'unavailable') {
+    if (info.reported || sourceQualityActive || info.cause === 'decode' || info.mediaErrorCode === 3 || info.cause === 'unavailable') {
       fail(false)
       return
     }
@@ -762,50 +820,10 @@ export default function VideoPlayer({
       setVideoCrossOrigin(null)
       return
     }
-    // A lapsed stream URL is recoverable without asking the viewer to reload:
-    // the page can sign a fresh one for this video alone. Three attempts cover
-    // separate idle expiries in one page life; `playing` resets the budget.
-    const selectedId = selectedVideo?.id
-    if (info.cause === 'auth' && onStreamAuthExpired && selectedId) {
-      const now = Date.now()
-      const previous = streamAuthRetryRef.current
-      const sameVideo = previous?.videoId === selectedId
-      const attempts = sameVideo ? previous.count : 0
-      const lastAttemptAt = previous?.lastAt ?? 0
-      if (attempts < 3 && (!sameVideo || now - lastAttemptAt >= 1500)) {
-        streamAuthRetryRef.current = { videoId: selectedId, count: attempts + 1, lastAt: now }
-        authRecoveryInFlightRef.current = true
-        if (failureTime > 0.1) recoverySeekRef.current = { time: failureTime, resume: wasPlaying }
-        const generation = sourceGenerationRef.current
-        onStreamAuthExpired(selectedId).then((recovered) => {
-          if (!recovered) {
-            authRecoveryInFlightRef.current = false
-            fail(false)
-            return
-          }
-          // The error handler cleared the intent so the dead element could not
-          // keep retrying. A fresh URL deserves the play intent the viewer had
-          // before the refusal, otherwise recovery succeeds but stays paused.
-          if (wasPlaying) playIntentRef.current = true
-          // A re-mint that returns the same URL leaves a dead element behind
-          // this callback. Give the new source one paint to install; if the
-          // element is still in error without a new source generation, say so.
-          if (streamAuthRecoveryTimerRef.current !== null) clearTimeout(streamAuthRecoveryTimerRef.current)
-          streamAuthRecoveryTimerRef.current = setTimeout(() => {
-            streamAuthRecoveryTimerRef.current = null
-            if (sourceGenerationRef.current !== generation) return
-            authRecoveryInFlightRef.current = false
-            if (!videoRef.current?.error) return
-            fail(false)
-          }, 2500)
-        })
-        return
-      }
-    }
     fail(false)
   }, [
     sourceQualityActive,
-    onStreamAuthExpired,
+    onStreamAuthExpired, activeVideoUrl, activeHlsUrl,
     selectedVideo?.id,
     videoCrossOrigin,
     projectId,
@@ -821,7 +839,7 @@ export default function VideoPlayer({
       setQualityFallbackNotice(tRef.current('qualityFallback'))
     }
     if (recovery) {
-      reportPlaybackFailure({
+      reportObservedFailure(videoRef.current, {
         cause: recovery.cause,
         httpStatus: recovery.httpStatus,
         hlsErrorType: recovery.hlsErrorType,
@@ -838,6 +856,12 @@ export default function VideoPlayer({
   const { isUsingHls } = useHlsSource({
     videoRef,
     hlsUrl: activeHlsUrl,
+    videoId: selectedVideo?.id,
+    projectId,
+    renewStream: onStreamAuthExpired,
+    latestHlsUrl: selectedHlsUrl720p,
+    playbackSelection,
+    progressiveQuality: installedSourceQuality ? 'source' : resolvedPlaybackQuality,
     fallbackUrl: activeVideoUrl,
     enabled: Boolean(activeHlsUrl || activeVideoUrl),
     attachmentKey: `${selectedVideo?.id ?? 'none'}:${videoCrossOrigin ?? 'no-cors'}:${retryNonce}`,
@@ -847,6 +871,25 @@ export default function VideoPlayer({
     onPlaybackRecovering: () => setReconnectingSource(true),
     initialPosition: retryStartTime,
   })
+
+  useEffect(() => {
+    const attempt = streamAuthRetryRef.current
+    const video = videoRef.current
+    if (!attempt || !video || !activeVideoUrl || activeHlsUrl || activeVideoUrl === attempt.previous ||
+        selectedVideo?.id !== attempt.event.videoId || projectId !== attempt.event.projectId ||
+        (sourceQualityActive ? 'source' : resolvedPlaybackQuality) !== attempt.event.quality) return
+    if (attempt.issued && attempt.issued !== activeVideoUrl) return
+    attempt.issued = activeVideoUrl
+    if (streamAuthRecoveryTimerRef.current !== null) clearTimeout(streamAuthRecoveryTimerRef.current)
+    return observeProgressiveAuth(video, attempt.event, () => {
+      if (streamAuthRetryRef.current === attempt) streamAuthRetryRef.current = null
+    })
+  }, [activeVideoUrl, activeHlsUrl, selectedVideo?.id, projectId, sourceQualityActive, resolvedPlaybackQuality])
+
+  useEffect(() => () => {
+    streamAuthRetryRef.current = null
+    if (streamAuthRecoveryTimerRef.current !== null) clearTimeout(streamAuthRecoveryTimerRef.current)
+  }, [projectId, selectedVideo?.id, sourceQualityActive, resolvedPlaybackQuality, retryNonce])
 
   // Comparison mode state
   const [showComparison, setShowComparison] = useState(false)
@@ -1115,29 +1158,23 @@ export default function VideoPlayer({
     setPendingRangeEnd(null)
     setIsSelectingRange(false)
 
-    // 进入审片即播：复位完成后把播放意图立起来，源就绪后由下面的就绪 effect / canplay 接手。
-    // 放在这里而不是单独的“选中变化”effect，是因为分享页会晚一步补 activeVideoName，
-    // 且开发模式会二次执行 effect——只有复位一次就重新武装一次才不会被后一次复位清掉。
-    autoplayFallbackPendingRef.current = true
-    playIntentRef.current = true
+    // The selected version is the identity of the keyed video element.
+    // Its display name may change before, with or after the new version.
+    // Only a real selection change arms the existing review autoplay.
+    autoplayFallbackPendingRef.current = Boolean(selectedVideo?.id)
+    playIntentRef.current = Boolean(selectedVideo?.id)
 
     window.dispatchEvent(new CustomEvent('videoPositionChanged', {
       detail: { time: 0, videoId: selectedVideo?.id ?? null },
     }))
-  }, [activeVideoName, selectedVideo?.id, pausePlayback])
+  }, [selectedVideo?.id, pausePlayback])
 
   useEffect(() => {
-    if (!activeVideoName) return
-    if (previousVideoNameRef.current && previousVideoNameRef.current !== activeVideoName) {
-      pausePlayback()
-      setSelectedVideoId(null)
-      setSourceVideoId(null)
-      setVideoUrl('')
-      setHlsUrl('')
-      currentTimeRef.current = 0
-    }
-    previousVideoNameRef.current = activeVideoName
-  }, [activeVideoName, pausePlayback])
+    // Drop stale manual version choices when entering a different group.
+    // The matching-source guard already hides the old URLs. A second pause
+    // here would cancel the intent just recorded for the newly selected ID.
+    if (selectedVideoId && explicitVideoIndex < 0 && displayVideos.length) setSelectedVideoId(null)
+  }, [selectedVideoId, explicitVideoIndex, displayVideos.length])
 
   useEffect(() => {
     setSelectedVideoId(null)
@@ -1148,7 +1185,6 @@ export default function VideoPlayer({
   // position across a same-video HLS/MP4 source fallback.
   useEffect(() => {
     hasInitiallySeenRef.current = false
-    streamAuthRetryRef.current = null
     sourceQualitySwitchRef.current = null
     qualitySwitchRef.current = null
     if (sourceQualityResumeTimerRef.current !== null) {
@@ -1159,7 +1195,7 @@ export default function VideoPlayer({
       clearTimeout(streamAuthRecoveryTimerRef.current)
       streamAuthRecoveryTimerRef.current = null
     }
-  }, [activeVideoName, selectedVideo?.id, selectedSourceUrl])
+  }, [selectedVideo?.id])
 
   // A re-minted URL for the same video must keep the recovery position, so
   // only a real video change discards it.
@@ -1167,16 +1203,14 @@ export default function VideoPlayer({
     recoverySeekRef.current = null
     setRetryStartTime(null)
     lastFailureAtRef.current = 0
-    authRecoveryInFlightRef.current = false
-    hadHlsRef.current = false
     setForcePreviewForQuality(false)
     setQualityFallbackNotice(null)
-  }, [activeVideoName, selectedVideo?.id])
+  }, [selectedVideo?.id])
 
   // 复位 effect 立好播放意图之后，源一就绪就起播：缓存命中时立即播，否则挂一次性
   // loadeddata/canplay。用户主动暂停会把意图清掉，这里也就不会再抢播。
   useEffect(() => {
-    if (!playIntentRef.current) return
+    if (!playIntentRef.current || !(activeVideoUrl || activeHlsUrl)) return
 
     const video = videoRef.current
     if (!video) return
@@ -1197,7 +1231,7 @@ export default function VideoPlayer({
       video.removeEventListener('loadeddata', tryStart)
       video.removeEventListener('canplay', tryStart)
     }
-  }, [activeVideoName, selectedVideo?.id, activeVideoUrl, activeHlsUrl, requestPlay])
+  }, [selectedVideo?.id, activeVideoUrl, activeHlsUrl, requestPlay])
 
   useEffect(() => () => {
     if (sourceQualityResumeTimerRef.current !== null) {
@@ -1211,26 +1245,15 @@ export default function VideoPlayer({
   // Safety check: ensure selectedVideo exists before accessing properties
   const isVideoApproved = selectedVideo ? (selectedVideo as any).approved === true : false
 
+  const priorSource = useRef<typeof playbackSource | null>(null)
   useEffect(() => {
-    sourceGenerationRef.current += 1
-    const nextHasHls = Boolean(playbackSource.hlsUrl)
-    if (authRecoveryInFlightRef.current) {
-      if (hadHlsRef.current && !nextHasHls && playbackSource.url) {
-        setQualityFallbackNotice(tRef.current('qualityFallback'))
-        const context = playbackContextRef.current
-        reportPlaybackFailure({
-          cause: 'auth',
-          videoId: context.videoId,
-          projectId: context.projectId,
-          quality: context.quality,
-          sourceQuality: false,
-          recovered: true,
-          fallback: true,
-        })
-      }
-      authRecoveryInFlightRef.current = false
-    }
-    hadHlsRef.current = nextHasHls
+    const previous = priorSource.current
+    priorSource.current = playbackSource
+    // The MSE loader consumes refreshed credentials in place. Changing either
+    // src here would flush the buffered media and reset the user's intent.
+    if (previous?.hlsUrl && playbackSource.hlsUrl && previous.videoId === playbackSource.videoId &&
+        previous.quality === playbackSource.quality && !qualitySwitchRef.current && !sourceQualitySwitchRef.current &&
+        Hls.isSupported()) return
     const sourceSwitchIntent = sourceQualitySwitchRef.current
     const qualitySwitchIntent = qualitySwitchRef.current
     const switchIntent = sourceSwitchIntent ?? qualitySwitchIntent
@@ -1242,6 +1265,9 @@ export default function VideoPlayer({
       if (positionBeforeSwap > 0.1) lastInstalledPositionRef.current = positionBeforeSwap
       currentTimeRef.current = 0
     }
+    // Publish URL and the matching grant kind together. Otherwise choosing
+    // source quality could briefly preflight a preview token as an original.
+    setInstalledSourceQuality(sourceQualityActive)
     setResolvedPlaybackQuality(playbackSource.quality)
     setVideoCrossOrigin('anonymous')
     setVideoLoadFailed(false)
@@ -1255,10 +1281,10 @@ export default function VideoPlayer({
       sourceQualitySwitchRef.current = null
       qualitySwitchRef.current = null
     } else if (recoverySeekRef.current) {
-      pendingSeekRef.current = recoverySeekRef.current
+      pendingSeekRef.current = { ...recoverySeekRef.current, resume: playIntentRef.current }
       recoverySeekRef.current = null
     }
-  }, [playbackSource])
+  }, [playbackSource, sourceQualityActive])
 
   const retryPlayback = useCallback(() => {
     const video = videoRef.current
@@ -1268,7 +1294,6 @@ export default function VideoPlayer({
     setRetryStartTime(at > 0.1 ? at : null)
     playIntentRef.current = true
     streamAuthRetryRef.current = null
-    authRecoveryInFlightRef.current = false
     setVideoLoadFailed(false)
     setVideoLoadFailure(null)
     setReconnectingSource(false)
@@ -1277,7 +1302,18 @@ export default function VideoPlayer({
     setRetryNonce((value) => value + 1)
   }, [])
 
+  useLayoutEffect(() => {
+    playbackSelection.current = 'default'
+  }, [selectedVideoIdValue, projectId])
+
+  useLayoutEffect(() => () => {
+    pending720.current?.abort()
+    pending720.current = null
+  }, [projectId, selectedVideoIdValue, selectedVideoData?.version, request720, menu720, showComparison, shareToken])
+
   const handleToggleSourceQuality = useCallback(() => {
+    pending720.current?.abort()
+    pending720.current = null
     if (!sourceQualityAvailable) return
     const video = videoRef.current
     const time = video && Number.isFinite(video.currentTime)
@@ -1305,15 +1341,38 @@ export default function VideoPlayer({
         }
       }, 700)
     }
+    playbackSelection.current = 'explicit'
     setSourceQualityMode((previous) => !previous)
   }, [sourceQualityAvailable])
 
   // The menu only offers renditions that exist. 720 keeps HLS/720 MP4, 1080
   // swaps to the progressive MP4 and turns the original-quality mode off so the
   // source URL cannot win over the explicit choice.
-  const handleSelectQuality = useCallback((quality: '720p' | '1080p') => {
-    if (quality === '1080p' && !local1080Ready) return
-    if (quality === effectivePreferredQuality && !sourceQualityActive) return
+  const menu1080 = local1080Ready && previewTiers?.['1080p'] !== false
+  const handleSelectQuality = useCallback(async (quality: '720p' | '1080p') => {
+    if (quality === '720p' ? !menu720 : !menu1080) return
+    if (quality === '720p' && pending720.current) return
+    pending720.current?.abort()
+    pending720.current = null
+    if (quality === resolvedPlaybackQuality && !sourceQualityActive) return
+
+    // Keep the current source running while the selected, non-default tier
+    // is authorized. A later choice, version change or unmount wins.
+    if (quality === '720p' && !menuHls && !selectedStreamUrl720p) {
+      if (!request720 || !selectedVideoIdValue) return
+      const controller = new AbortController()
+      pending720.current = controller
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])
+      const token = await request720(signal).catch(() => '')
+      if (pending720.current !== controller) return
+      pending720.current = null
+      if (signal.aborted || typeof token !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(token)) {
+        setQualityFallbackNotice(tControls('qualityUnavailable'))
+        return
+      }
+      setExtra720({ id: selectedVideoIdValue, version: selectedVideoData.version, project: projectId,
+        url: '/api/content/' + token })
+    }
 
     const video = videoRef.current
     const time = video && Number.isFinite(video.currentTime) ? video.currentTime : currentTimeRef.current
@@ -1324,8 +1383,10 @@ export default function VideoPlayer({
     playIntentRef.current = resume
     if (sourceQualityMode) setSourceQualityMode(false)
     setQualityFallbackNotice(null)
+    playbackSelection.current = 'explicit'
     setPreferredQuality(quality)
-  }, [effectivePreferredQuality, local1080Ready, sourceQualityActive, sourceQualityMode])
+  }, [menu720, menu1080, menuHls, projectId, request720, resolvedPlaybackQuality, selectedStreamUrl720p,
+    selectedVideoIdValue, selectedVideoData?.version, sourceQualityActive, sourceQualityMode, tControls])
 
   const handleTimelineSeek = useCallback((timestamp: number, resume = false) => {
     const video = videoRef.current
@@ -1641,6 +1702,8 @@ export default function VideoPlayer({
   const handleLoadedMetadata = useCallback(() => {
     if (videoRef.current) {
       const video = videoRef.current
+      const size = presentedTier(video.videoWidth, video.videoHeight)
+      setMenuSize(size === 'unknown' ? null : size)
       const duration = getFiniteDuration(video)
       if (duration !== null) setVideoDuration(duration)
       setVolume(video.volume)
@@ -1785,10 +1848,6 @@ export default function VideoPlayer({
       }
       // 真正播起来了，自动静音兜底就不再适用；后续播放问题按用户意图处理。
       autoplayFallbackPendingRef.current = false
-      // A recovered token has now produced real playback. The next idle
-      // expiry on this page deserves the same recovery budget, and a network
-      // retry that succeeded must not leave its old failure overlay on screen.
-      streamAuthRetryRef.current = null
       setVideoLoadFailed(false)
       setVideoLoadFailure(null)
       setReconnectingSource(false)
@@ -2118,6 +2177,7 @@ export default function VideoPlayer({
                 className={`h-full w-full object-contain ${playerSurfaceClassName} ${isDrawingMode ? 'pointer-events-none' : 'cursor-pointer'}`}
                 style={playerSurfaceColor ? { backgroundColor: playerSurfaceColor } : undefined}
                 onTimeUpdate={handleTimeUpdate}
+                onLoadStart={() => setMenuSize(null)}
                 onLoadedMetadata={handleLoadedMetadata}
                 onDurationChange={handleDurationChange}
                 onContextMenu={!isAdmin ? (e) => e.preventDefault() : undefined}
@@ -2316,7 +2376,8 @@ export default function VideoPlayer({
                     isSourceQuality={sourceQualityActive}
                     onToggleSourceQuality={handleToggleSourceQuality}
                     local1080Status={local1080StatusKnown ? selectedLocal1080Status : undefined}
-                    is1080Available={local1080Ready}
+                    is720Available={menu720}
+                    is1080Available={menu1080}
                     local1080Label={selectedLocal1080Label}
                     playbackSpeed={playbackSpeed}
                     onPlaybackSpeedChange={setPlaybackSpeed}
@@ -2326,7 +2387,7 @@ export default function VideoPlayer({
                     onToggleGuideMask={() => setGuideMaskVisible((value) => !value)}
                     previewPlatform={previewPlatform}
                     onPreviewPlatformChange={setPreviewPlatform}
-                    currentQuality={effectivePreferredQuality === '1080p' ? '1080p' : '720p'}
+                    currentQuality={menuSize ?? resolvedPlaybackQuality}
                     onSelectQuality={handleSelectQuality}
                     comments={selectedVideoComments}
                     videoFps={selectedVideo?.fps || 24}
@@ -2370,6 +2431,8 @@ export default function VideoPlayer({
         <VideoComparison
           open={comparisonOpen}
           videoVersions={displayVideos}
+          renewStream={onStreamAuthExpired}
+          projectId={projectId}
           comments={comments}
           defaultQuality={defaultQuality}
           onClose={() => setShowComparison(false)}

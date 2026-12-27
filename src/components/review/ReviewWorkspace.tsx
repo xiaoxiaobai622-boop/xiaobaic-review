@@ -70,7 +70,7 @@ export interface ReviewWorkspaceProps {
     onVideoSelect: (videoName: string) => void
     onBackToGrid?: () => void
     onVideoStateChange?: (state: any) => void
-    onStreamAuthExpired?: (videoId: string) => Promise<boolean>
+    onStreamAuthExpired?: import('@/lib/hls-lease').RenewStream
     onApprove?: () => void | Promise<void>
     onRefresh?: () => void | Promise<void>
     onShareLink?: (video?: any) => void | Promise<void>

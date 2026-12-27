@@ -1,3 +1,6 @@
+import { progressiveGrant } from '@/lib/progressive-grant'
+import { progressiveRange } from '@/lib/progressive-range'
+import { digest } from '@/lib/playback-identity'
 import { inlinePlayback } from '@/lib/inline-playback'
 import { verifiedPlayback } from '@/lib/verified-playback'
 import { PlaybackMismatch } from '@/lib/playback-block-stream'
@@ -16,10 +19,10 @@ import { s3GetPresignedDownloadUrl, s3GetPresignedStreamUrl, s3FileExists, s3Dow
 import { rateLimit } from '@/lib/rate-limit'
 import { getClientIpAddress } from '@/lib/utils'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
-import { logError } from '@/lib/logging'
+import { logError, logMessage } from '@/lib/logging'
 import { isSourceQualityPlaybackEnabled } from '@/lib/settings'
 import { trackSourceQualityEvent } from '@/lib/source-quality-analytics'
-import { resolveSourceQualityPath } from '@/lib/video-playback'
+import { previewMenuTiers, resolveSourceQualityPath } from '@/lib/video-playback'
 import {
   STREAM_CHUNK_SIZE_BYTES,
   STREAM_HIGH_WATER_MARK_BYTES,
@@ -44,6 +47,8 @@ type VideoMetadata = {
   id: string
   projectId: string
   originalFileName: string
+  width: number | null
+  height: number | null
   originalFileSize: bigint
   originalStoragePath: string
   codec: string | null
@@ -105,6 +110,8 @@ async function getVideoMetadata(videoId: string, projectId: string): Promise<Vid
       id: true,
       projectId: true,
       originalFileName: true,
+      width: true,
+      height: true,
       originalFileSize: true,
       originalStoragePath: true,
       codec: true,
@@ -140,21 +147,11 @@ const hlsManifestInflight = new Map<string, Promise<string | null>>()
 
 const hlsManifestHeaders = {
   'Content-Type': 'application/vnd.apple.mpegurl',
-  // The manifest contains short-lived signed segment URLs. Keep it private,
-  // but allow the browser to reuse it for the same review session.
-  'Cache-Control': 'private, max-age=300, stale-while-revalidate=30',
+  // The token-scoped server cache is consulted only after live authorization.
+  // A fresh visit may not re-use a browser copy after session revocation.
+  'Cache-Control': 'private, no-store',
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Expose-Headers': 'Retry-After, Content-Range, Content-Length, Accept-Ranges',
-}
-
-function hlsManifestResponse(manifest: string, noStore = false): NextResponse {
-  if (!noStore) return new NextResponse(manifest, { headers: hlsManifestHeaders })
-  return new NextResponse(manifest, {
-    headers: {
-      ...hlsManifestHeaders,
-      'Cache-Control': 'private, no-store',
-    },
-  })
 }
 
 // A refusal the player cannot read is indistinguishable from a dead network:
@@ -174,6 +171,7 @@ function contentRefusal(
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Expose-Headers': 'Retry-After, Content-Range, Content-Length, Accept-Ranges',
       'Cache-Control': 'no-store',
+      'Server-Timing': 'mp4denied;desc="' + status + '"',
       ...headers,
     },
   })
@@ -303,7 +301,7 @@ async function buildHlsManifest(
       // rewritten as well; a direct COS URL would leave them relative/unsigned.
       if (objectKey.toLowerCase().endsWith('.m3u8')) {
         const nestedUrl = `/api/content/${encodeURIComponent(accessToken)}?${HLS_MANIFEST_QUERY_PARAM}=${encodeURIComponent(objectKey)}`
-        return Promise.resolve(nestedUrl)
+        return Promise.resolve(skipCache ? nestedUrl + '&_hls_retry=1' : nestedUrl)
       }
 
       const existingPromise = signedUriPromises.get(objectKey)
@@ -313,6 +311,8 @@ async function buildHlsManifest(
         objectKey,
         HLS_SEGMENT_URL_TTL_SECONDS,
         'video/mp2t',
+        undefined,
+        skipCache,
       )
       signedUriPromises.set(objectKey, signedPromise)
       return signedPromise
@@ -383,7 +383,7 @@ export async function GET(
     const locale = await getConfiguredLocale()
     const shareMessages = await getContentShareMessages(locale)
 
-    const { token } = await params
+    const { token: root } = await params
     const { searchParams } = request.nextUrl
     const isDownload = searchParams.get('download') === 'true'
     const isInline = searchParams.get('inline') === 'true'
@@ -391,7 +391,16 @@ export async function GET(
     const assetId = searchParams.get('assetId')
     const requestedManifestPath = searchParams.get(HLS_MANIFEST_QUERY_PARAM)
     const isHlsRetry = searchParams.has('_hls_retry')
+    const player = searchParams.get('_mp4')
+    if (player !== null && (!/^[a-f0-9]{32}$/.test(player) || isDownload || isThumb || assetId || isInline || requestedManifestPath)) {
+      return contentRefusal(400, 'Invalid progressive playback request')
+    }
 
+    const grant = player ? progressiveGrant(request, root, player) : null
+    if ((player && !grant) || (request.method === 'POST' && !grant?.control)) {
+      return contentRefusal(403, 'Invalid playback control')
+    }
+    const token = grant?.token ?? root
     const securitySettings = await getSecuritySettings()
 
     const ipRateLimitResult = await rateLimit(request, {
@@ -422,7 +431,8 @@ export async function GET(
     const rawTokenData = await redis.get(tokenKey)
 
     if (!rawTokenData) {
-  return contentRefusal(403, shareMessages.accessDenied || 'Access denied')
+      return contentRefusal(403, shareMessages.accessDenied || 'Access denied',
+        grant?.control ? { 'X-Playback-Error': 'MP4_GRANT_MISSING' } : undefined)
     }
 
     const preliminaryTokenData = JSON.parse(rawTokenData)
@@ -433,11 +443,19 @@ export async function GET(
   return contentRefusal(401, shareMessages.accessDenied || 'Access denied')
     }
 
-    const verifiedToken = await verifyVideoAccessToken(token, request, sessionId, rawTokenData)
+    // Authorization is live for every request. Only the frequency of idle
+    // writes varies between controlled players and legacy requests.
+    const verifiedToken = await verifyVideoAccessToken(token, request, sessionId, rawTokenData, !!player, !grant?.control || grant.touch)
     if (!verifiedToken) {
       return contentRefusal(403, shareMessages.accessDenied || 'Access denied')
     }
     const isAdminRequest = verifiedToken.isAdmin === true
+    // A slow origin check can outlive a grant. Before handing out bearer
+    // links, verify the same record again without extending its lifetime.
+    const canIssueLinks = async () => {
+      const current = await verifyVideoAccessToken(token, request, sessionId, undefined, false, false)
+      return current !== null && JSON.stringify(current) === JSON.stringify(verifiedToken)
+    }
 
     // Asset bytes require a token minted for that exact asset; a playback token
     // cannot be turned into an arbitrary asset read by adding `assetId`.
@@ -518,6 +536,9 @@ export async function GET(
 
     const originalPath = video.originalStoragePath
     const requestedQuality = verifiedToken.quality
+    if (player && (!['720p', '1080p', '2160p', 'source'].includes(requestedQuality) || verifiedToken.assetId)) {
+      return contentRefusal(403, 'Invalid playback permission')
+    }
     const hlsPath = (video as any).hlsPath as string | null | undefined
 
     // HLS manifests are served through the authenticated token endpoint. Each
@@ -544,7 +565,11 @@ export async function GET(
           'HLS_NOT_READY',
         )
       }
-      return hlsManifestResponse(rewrittenManifest, isHlsRetry)
+      if (!await canIssueLinks()) return contentRefusal(403, shareMessages.accessDenied || 'Access denied')
+      const response = new NextResponse(rewrittenManifest, { headers: hlsManifestHeaders })
+      response.headers.set('X-Playback-Video', verifiedToken.videoId)
+      response.headers.set('X-Playback-Quality', 'hls')
+      return response
     }
 
     if (requestedQuality === 'hls') {
@@ -635,7 +660,7 @@ export async function GET(
       // progressive source is delivered, so the generic trackVideoAccess path
       // deliberately skips them; this narrower counter still needs them.
       const playKey = `source_quality_play:${token}`
-      const firstPlay = await redis.set(playKey, '1', 'EX', 600, 'NX').catch(() => null)
+      const firstPlay = grant?.control ? null : await redis.set(playKey, '1', 'EX', 600, 'NX').catch(() => null)
       if (firstPlay === 'OK') {
         void trackSourceQualityEvent({
           eventType: 'SOURCE_QUALITY_PLAY',
@@ -692,6 +717,13 @@ export async function GET(
         filePath = originalPath
       } else {
         // Playback is preview-only. Originals are retained exclusively for explicit downloads.
+        // A manual choice is stricter than a project preference. Re-check at
+        // open and on every range in case the menu snapshot has gone stale.
+        if (player && searchParams.has('_exact') &&
+            (requestedQuality === '720p' || requestedQuality === '1080p') &&
+            !previewMenuTiers(video)[requestedQuality]) {
+          return contentRefusal(415, 'Selected preview unavailable', undefined, 'PROGRESSIVE_RENDITION_UNAVAILABLE')
+        }
         filePath = getPreferredPreviewPath(video.approved)
         if (!filePath) {
           // MPS videos have a playable HLS rendition but no local MP4 preview.
@@ -727,6 +759,32 @@ export async function GET(
       return contentRefusal(404, shareMessages.accessDenied || 'Access denied')
     }
 
+
+    // An attachment may not silently span different objects, approval states
+    // or renditions. The Redis pin is never an authorization credential.
+    const pin = 'mp4:pin:' + grant?.id
+    const strong = 'mp4:strong:' + grant?.id
+    const bind = async (identity: string, immutable?: string, requireExisting = false) => {
+      if (!player) return true
+      const value = digest(JSON.stringify([video.id, video.projectId, requestedQuality, filePath, identity]))
+      // Keep the original pin format for readers on the previous release.
+      // The extra digest never grants access. It proves a HEAD replacement
+      // returned the very same immutable object this attachment used before.
+      const proof = immutable && digest(JSON.stringify([value, immutable]))
+      if (requireExisting) {
+        return !!proof && await redis.get(pin) === value && await redis.get(strong) === proof
+      }
+      const fresh = await redis.set(pin, value, 'EX', 14400, 'NX') === 'OK'
+      if (!fresh && await redis.get(pin) !== value) return false
+      if (proof && (fresh || identity.startsWith('verified:'))) {
+        return await redis.set(strong, proof, 'EX', 14400, 'NX') === 'OK' || await redis.get(strong) === proof
+      }
+      return true
+    }
+    // A real HEAD on an indexed copy keeps its existing whole-file check.
+    // Only an authorized native GET opts into paged, receipt-checked reads.
+    const paged = !!player && isS3Mode() && request.method === 'GET'
+
     // The token, approval and watermark policy select the input first.
     // A compatibility copy can only replace inline delivery of that input.
     if (!isDownload && !assetId && requestedQuality !== 'thumbnail') {
@@ -738,9 +796,14 @@ export async function GET(
           (video.project.applyPreviewLut && !hasExplicitPreview && filePath === originalPath))) {
         return contentRefusal(415, 'Required preview unavailable', undefined, 'PROGRESSIVE_RENDITION_UNAVAILABLE')
       }
+      if (grant) {
+        const control = await grant.accept(verifiedToken, filePath)
+        if (control) return control
+      }
       try {
-        const rendition = await inlinePlayback(filePath, video)
+        const rendition = paged ? null : await inlinePlayback(filePath, video)
         if (rendition) {
+          if (!await bind('verified:' + rendition.revision)) return contentRefusal(409, 'Playback revision changed')
           const response = await verifiedPlayback(rendition.path, rendition, request, request.method === 'HEAD', 'private, no-store')
           if (!response) return contentRefusal(404, 'Missing playback copy', undefined, 'PLAYBACK_RENDITION_REQUIRED')
           if (!isRangeRequest && !isAdminRequest && response.ok) {
@@ -748,6 +811,7 @@ export async function GET(
               request, quality: verifiedToken.quality, bandwidth: 0, eventType: 'PAGE_VISIT' }).catch(() => {})
           }
           response.headers.set('Access-Control-Allow-Origin', '*')
+          if (grant?.receipt && response.ok) response.headers.append('Server-Timing', grant.receipt)
           return response
         }
       } catch (error) {
@@ -800,10 +864,43 @@ export async function GET(
 
     // ── S3 mode: redirect browser directly to MinIO ───────────────────────────
     if (isS3Mode()) {
+      if (player) {
+        const source = requestedQuality === 'source'
+        const fingerprint = (v: VideoMetadata) => JSON.stringify(v, (_, value) =>
+          typeof value === 'bigint' ? value.toString() : value)
+        const response = await progressiveRange(request, {
+          key: filePath, source, bind,
+          hasProof: async () => !!await redis.get(strong) && !!await redis.get(pin),
+          resolve: paged ? read => inlinePlayback(filePath, video, read) : undefined,
+          type: !source || video.sourceQualityPath ? 'video/mp4' : getVideoContentType(video.originalFileName),
+          authorized: async () => {
+            const again = await verifyVideoAccessToken(token, request, sessionId, undefined, true)
+            if (!again || JSON.stringify(again) !== JSON.stringify(verifiedToken)) return false
+            const live = await getVideoMetadata(again.videoId, again.projectId)
+            if (!live || fingerprint(live) !== fingerprint(video)) return false
+            return !source || (again.sourceQualityAllowed === true && (isAdminRequest || live.approved) &&
+              await isSourceQualityPlaybackEnabled())
+          },
+          record: ({ id, status, fault }, offset) => logMessage(fault === 'auth' ? '[PLAYBACK_RANGE_AUTH]' : '[PLAYBACK_RANGE_NETWORK]', {
+            incidentId: id, videoId: video.id, projectId: video.projectId,
+            requestedQuality, quality: 'unknown', protocol: 'progressive',
+            stage: 'mp4-range', cause: fault === 'auth' ? 'auth' : 'network', rangeFault: fault,
+            httpStatus: status || null, offset, recovered: false,
+          }),
+        })
+        if (!isRangeRequest && !isAdminRequest && response.ok) {
+          void trackVideoAccess({ videoId: video.id, projectId: video.projectId, sessionId, tokenId: token,
+            request, quality: requestedQuality, bandwidth: 0, eventType: 'PAGE_VISIT' }).catch(() => {})
+        }
+        if (grant?.receipt && response.ok) response.headers.append('Server-Timing', grant.receipt)
+        return response
+      }
       const fileExistsOnS3 = await s3FileExists(filePath)
       if (!fileExistsOnS3) {
         return contentRefusal(404, shareMessages.accessDenied || 'Access denied')
       }
+
+      if (!await canIssueLinks()) return contentRefusal(403, shareMessages.accessDenied || 'Access denied')
 
       // Track non-range access fire-and-forget — must not delay the 302 redirect
       // back to the browser, otherwise the native download dialog stalls.
@@ -842,7 +939,8 @@ export async function GET(
         const presignedUrl = await s3GetPresignedStreamUrl(filePath, 86400, 'image/jpeg')
         return NextResponse.redirect(presignedUrl, {
           status: 302,
-          headers: { 'Cache-Control': 'public, max-age=86400, immutable' },
+          // Cache the image at the object endpoint, never its private redirect.
+          headers: { 'Cache-Control': 'private, no-store' },
         })
       } else {
         // Streaming (video player): long-lived presigned URL so range requests hit S3 directly
@@ -850,8 +948,10 @@ export async function GET(
           ? 'video/mp4'
           : getVideoContentType(video.originalFileName || '')
         const ttlSeconds = requestedQuality === 'source' ? 900 : 14400
-        const cacheControl = requestedQuality === 'source' ? 'private, no-store' : 'public, max-age=3600'
-        const presignedUrl = await s3GetPresignedStreamUrl(filePath, ttlSeconds, ct)
+        // A native element can keep the final CDN URL for subsequent Ranges.
+        // Issue a full lease at each authorized redirect, even on first play.
+        const cacheControl = 'private, no-store'
+        const presignedUrl = await s3GetPresignedStreamUrl(filePath, ttlSeconds, ct, undefined, 'redirect')
         return NextResponse.redirect(presignedUrl, {
           status: 302,
           headers: { 'Cache-Control': cacheControl },
@@ -1036,4 +1136,10 @@ export async function GET(
     const shareMessages = messages?.share || {}
     return contentRefusal(500, shareMessages.failedToStreamVideo || 'Failed to stream video')
   }
+}
+
+// Same permissions, policy and storage choice as GET. The control branch
+// always returns before storage I/O and never redirects.
+export async function POST(request: NextRequest, context: { params: Promise<{ token: string }> }) {
+  return GET(request, context)
 }

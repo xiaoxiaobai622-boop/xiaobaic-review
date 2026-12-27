@@ -1,3 +1,6 @@
+import crypto from 'node:crypto'
+import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { hasProgressivePlayback } from '../src/lib/video-playback'
@@ -69,11 +72,14 @@ check(
 )
 
 check(
-  player.includes('attempts < 3') &&
-    player.includes('streamAuthRetryRef.current = null') &&
+  player.includes('prior || !onStreamAuthExpired') &&
+    player.includes('streamAuthRetryRef.current !== attempt') &&
     player.includes('recoverySeekRef.current') &&
-    player.includes('sourceGenerationRef.current'),
-  'P5 鉴权恢复有 3 次预算、成功后重置，并保留失败位置/防止同 URL 空转',
+    player.includes('old.href === next.href') &&
+    player.includes('observeProgressiveAuth(video') &&
+    telemetryRoute.includes('recoveryOnly') &&
+    telemetryRoute.includes('playback_incident'),
+  'P5 同档单次续签，校验位置、过期回调和同 URL，真实出帧恢复与首错分开计数',
 )
 
 check(
@@ -92,11 +98,79 @@ check(
   'P7 /api/content 的所有拒绝/错误响应走 contentRefusal/contentEmpty（CORS + no-store）',
 )
 
-check(
-  videoAccess.includes('permissionsFingerprint(tokenData.permissions)') &&
-    videoAccess.includes('video_token_cache:${tokenData.sessionId}:${tokenData.videoId}:${tokenData.quality}:${permissionsFingerprint'),
-  'P8 令牌续期使用的缓存 key 与签发时一致（含权限指纹）',
-)
+// Exercise the actual token functions with a closed import list. The CI gate
+// has no credentials, socket, database or access to the application's Redis.
+// A recording fake also lets the test remove a key between GET and EXPIRE.
+async function checkTokenScope() {
+  const target = new Map<string, string>()
+  const writes: Array<[string, string, number]> = []
+  let evict = false
+  let revoked = false
+  const store = {
+    get: async (key: string) => target.get(key) ?? null,
+    setex: async (key: string, ttl: number, value: string) => {
+      writes.push(['setex', key, ttl])
+      target.set(key, value)
+      return 'OK'
+    },
+    expire: async (key: string, ttl: number) => {
+      writes.push(['expire', key, ttl])
+      if (evict) target.delete(key)
+      return target.has(key) ? 1 : 0
+    },
+  }
+  const deps: Record<string, unknown> = {
+    crypto, './db': {}, './logging': {},
+    './utils': { getClientIpAddress: () => '127.0.0.1' },
+    './redis': { getRedis: () => store },
+    './settings': { getClientSessionTimeoutSeconds: async () => 90 },
+    './session-invalidation': {},
+    './studio-session-registry': { isAdminSessionRevoked: async () => revoked },
+  }
+  const api = {} as typeof import('../src/lib/video-access')
+  const js = ts.transpileModule(videoAccess, { compilerOptions: {
+    target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true,
+  } }).outputText
+  runInNewContext(js, {
+    exports: api,
+    require(id: string) {
+      if (!Object.hasOwn(deps, id)) throw Error('Unexpected dependency in token check')
+      return deps[id]
+    },
+  }, { timeout: 1000 })
+
+  const request = {} as Parameters<typeof api.generateVideoAccessToken>[3]
+  const session = 'admin:local'
+  const options = { permissions: ['view', 'download'], assetId: 'a' }
+  const mint = (force: boolean) => api.generateVideoAccessToken('film', 'project', '1080p', request, session,
+    { ...options, skipCacheCheck: force })
+  const lookup = (actor = session, id = 'film', tier = '1080p', rights = ['download', 'view'], asset = 'a') =>
+    api.getCachedVideoAccessToken(id, 'project', tier, actor, rights, asset)
+  const first = await mint(false)
+  if (await mint(false) !== first || await lookup() !== first) return false
+  const others = await Promise.all([
+    lookup('admin:other'), lookup(session, 'other'), lookup(session, 'film', '720p'),
+    lookup(session, 'film', '1080p', ['view']), lookup(session, 'film', '1080p', undefined, 'b'),
+    api.getCachedVideoAccessToken('film', 'project', '1080p', session, options.permissions),
+  ])
+  if (others.some(value => value !== null)) return false
+  const newer = await mint(true)
+  if (first === newer || await lookup() !== newer) return false
+
+  writes.length = 0
+  const verify = () => api.verifyVideoAccessToken(first, request, session, undefined, true)
+  if (!await verify() || await lookup() !== newer || writes.length !== 1) return false
+  const [op, key, seconds] = writes[0]
+  if (op !== 'expire' || key !== 'video_access:' + first || seconds !== 90) return false
+  writes.length = 0
+  revoked = true
+  if (await verify() || writes.length) return false
+  revoked = false
+  evict = true
+  if (await verify() || target.has(key) || await verify()) return false
+  return await lookup() === newer && writes.length === 1 && writes[0][0] === 'expire' && writes[0][1] === key
+}
+check(await checkTokenScope(), 'P8 缓存隔离会话、视频、档位、权限及资产。续期仅触及存活令牌，不延长替换槽或恢复撤权')
 
 check(
   telemetryRoute.includes('PLAYBACK_FAILURE_CAUSES') &&

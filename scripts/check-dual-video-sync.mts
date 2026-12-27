@@ -5,6 +5,7 @@ import {
   type SyncInput,
 } from '../src/lib/dual-video-sync'
 import {
+  comparisonReady,
   getFiniteDuration,
   isTimeBuffered,
   type BufferMediaSource,
@@ -143,6 +144,15 @@ function safe(input: SyncInput): SyncDecision | Error {
 }
 
 // --- buffered-range source (used by the sync gate) --------------------------
+const initial = { ...media(44, [0.08, 16.016]), currentTime: 0.009, readyState: 4, seeking: false, error: null }
+expect('25fps 首段有两帧偏移', comparisonReady(initial, 0, 25), true)
+expect('24fps 首段有两帧偏移', comparisonReady({ ...initial, ...media(44, [0.083333, 16]) }, 0.01, 24), true)
+expect('真实首段缺失', comparisonReady({ ...initial, ...media(44, [4.08, 16]) }, 0, 25), false)
+expect('只有元数据', comparisonReady({ ...initial, readyState: 1 }, 0, 25), false)
+expect('定位中不放行', comparisonReady({ ...initial, seeking: true }, 0, 25), false)
+expect('副画面已离开起点', comparisonReady({ ...initial, currentTime: 4 }, 0, 25), false)
+expect('分片中段空隙', comparisonReady({ ...initial, ...media(44, [0.08, 4], [8, 16]) }, 6, 25), false)
+expect('普通定位仍按原始 PTS', isTimeBuffered(initial, 0), false)
 expect('区间正中算已缓冲', ask(() => isTimeBuffered(media(60, [0, 10]), 5)), true)
 expect('区间末端 0.15s 留尾内不算，免得卡在片段边界等一个永远不会来的字节',
   ask(() => isTimeBuffered(media(60, [0, 10]), 9.95)), false)

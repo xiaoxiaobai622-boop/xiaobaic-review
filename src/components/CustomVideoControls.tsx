@@ -46,6 +46,7 @@ interface CustomVideoControlsProps {
   onToggleSourceQuality?: () => void
   /** Background 1080p MP4 state. Undefined = payload has no local-1080 data (share links). */
   local1080Status?: string | null
+  is720Available?: boolean
   is1080Available?: boolean
   local1080Label?: string
   playbackSpeed?: number
@@ -56,7 +57,7 @@ interface CustomVideoControlsProps {
   onToggleGuideMask?: () => void
   previewPlatform?: PreviewPlatform
   onPreviewPlatformChange?: (platform: PreviewPlatform) => void
-  currentQuality?: '720p' | '1080p'
+  currentQuality?: '720p' | '1080p' | '2160p'
   onSelectQuality?: (quality: '720p' | '1080p') => void
   comments?: CommentWithReplies[]
   videoFps?: number
@@ -539,9 +540,10 @@ interface PlayerSettingsMenuProps {
   previewPlatform: PreviewPlatform
   onPreviewPlatformChange: (platform: PreviewPlatform) => void
   local1080Status: string | null
+  is720Available: boolean
   is1080Available: boolean
   local1080Label: string
-  currentQuality: '720p' | '1080p'
+  currentQuality: '720p' | '1080p' | '2160p'
   onSelectQuality?: (quality: '720p' | '1080p') => void
   sourceQualityAvailable?: boolean
   isSourceQuality?: boolean
@@ -577,6 +579,7 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
   previewPlatform,
   onPreviewPlatformChange,
   local1080Status,
+  is720Available,
   is1080Available,
   local1080Label,
   currentQuality,
@@ -682,7 +685,8 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
   const state1080Label = state1080 === 'processing' ? t('qualityTranscoding') : t('qualityUnavailable')
   const topQualityLabel =
     local1080Label === '1080P' || local1080Label === '720P' ? t('quality1080') : local1080Label
-  const currentQualityLabel = currentQuality === '1080p' ? topQualityLabel : t('quality720')
+  const currentQualityLabel = currentQuality === '2160p' ? '2160P'
+    : currentQuality === '1080p' ? topQualityLabel : t('quality720')
   const qualitySummary = isSourceQuality ? t('sourceQuality') : currentQualityLabel
   const showQualityRow = Boolean(onSelectQuality || onToggleSourceQuality)
 
@@ -694,6 +698,7 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
   }
 
   const chooseQuality = (quality: '720p' | '1080p') => {
+    if (quality === '720p' && !is720Available) return
     if (quality === '1080p' && disabled1080) return
     onSelectQuality?.(quality)
     closeMenu()
@@ -824,9 +829,11 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
                     type="button"
                     role="menuitemradio"
                     aria-checked={!isSourceQuality && currentQuality === '720p'}
-                    data-hover-item=""
+                    disabled={!is720Available}
+                    aria-disabled={!is720Available}
+                    data-hover-item={is720Available ? '' : undefined}
                     onClick={() => chooseQuality('720p')}
-                    className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent focus-visible:bg-muted focus-visible:outline-none"
+                    className="flex w-full disabled:cursor-not-allowed disabled:opacity-50 items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent focus-visible:bg-muted focus-visible:outline-none"
                   >
                     <span>{t('quality720')}</span>
                     {!isSourceQuality && currentQuality === '720p' && <Check aria-hidden="true" className="h-3.5 w-3.5 text-primary" />}
@@ -1145,6 +1152,7 @@ interface UtilityPlaybackButtonsProps {
   sourceQualityAvailable: boolean
   isSourceQuality: boolean
   local1080Status?: string | null
+  is720Available: boolean
   is1080Available: boolean
   local1080Label: string
   playbackSpeed: number
@@ -1155,7 +1163,7 @@ interface UtilityPlaybackButtonsProps {
   onToggleGuideMask: () => void
   previewPlatform: PreviewPlatform
   onPreviewPlatformChange: (platform: PreviewPlatform) => void
-  currentQuality: '720p' | '1080p'
+  currentQuality: '720p' | '1080p' | '2160p'
   onSelectQuality?: (quality: '720p' | '1080p') => void
   showVolume: boolean
   onVolumeMouseEnter: () => void
@@ -1175,6 +1183,7 @@ const UtilityPlaybackButtons = memo(function UtilityPlaybackButtons({
   sourceQualityAvailable,
   isSourceQuality,
   local1080Status,
+  is720Available,
   is1080Available,
   local1080Label,
   playbackSpeed,
@@ -1285,6 +1294,7 @@ const UtilityPlaybackButtons = memo(function UtilityPlaybackButtons({
         previewPlatform={previewPlatform}
         onPreviewPlatformChange={onPreviewPlatformChange}
         local1080Status={local1080Status ?? null}
+        is720Available={is720Available}
         is1080Available={is1080Available}
         local1080Label={local1080Label}
         currentQuality={currentQuality}
@@ -1318,6 +1328,7 @@ function CustomVideoControls({
   isSourceQuality = false,
   onToggleSourceQuality = () => {},
   local1080Status,
+  is720Available = true,
   is1080Available = false,
   local1080Label = '1080P',
   playbackSpeed = 1,
@@ -1909,6 +1920,7 @@ function CustomVideoControls({
           sourceQualityAvailable={sourceQualityAvailable}
           isSourceQuality={isSourceQuality}
           local1080Status={local1080Status}
+          is720Available={is720Available}
           is1080Available={is1080Available}
           local1080Label={local1080Label}
           playbackSpeed={playbackSpeed}

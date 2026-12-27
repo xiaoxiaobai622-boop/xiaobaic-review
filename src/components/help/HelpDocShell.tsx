@@ -1,3 +1,4 @@
+import TutorialVideo from './TutorialVideo'
 import { tutorialPlayback } from '@/lib/playback-rendition'
 import { onboardingTutorial } from '@/lib/onboarding-tutorial-manifest'
 import Link from 'next/link'
@@ -33,6 +34,7 @@ export default function HelpDocShell({ doc, docs, index, locale, videoReady }: {
 }) {
   const copy = helpMessages[locale]
   const position = docs.findIndex(item => item.slug === doc.slug)
+  const revision = onboardingTutorial && tutorialPlayback(onboardingTutorial)?.revision
   const toc = doc.faq?.length ? [...doc.sections, { id: 'faq', heading: copy.faq }] : doc.sections
   const adjacent = [
     { doc: docs[position - 1], label: copy.previous, icon: ArrowLeft },
@@ -63,10 +65,9 @@ export default function HelpDocShell({ doc, docs, index, locale, videoReady }: {
           <p>{doc.description}</p>
           <div>{copy.updated} <time dateTime={doc.updatedOn}>{new Intl.DateTimeFormat(localeTags[locale], { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(doc.updatedOn))}</time></div>
         </header>
-        {doc.videoEmbed && videoReady && <figure className={styles.tutorialVideo} id="tutorial">
-          <video controls playsInline preload="metadata" poster={doc.videoEmbed.poster ?? '/api/help/tutorial/poster'} aria-label={doc.videoEmbed.title}>
-            <source src={`/api/help/tutorial/video?v=${onboardingTutorial && tutorialPlayback(onboardingTutorial)?.revision}`} type="video/mp4" />
-          </video>
+        {doc.videoEmbed && videoReady && revision && <figure className={styles.tutorialVideo} id="tutorial">
+          <TutorialVideo key={revision} revision={revision} title={doc.videoEmbed.title}
+            poster={doc.videoEmbed.poster ?? '/api/help/tutorial/poster'} />
           <figcaption>{doc.videoEmbed.title}</figcaption>
         </figure>}
         <div className={styles.prose}><MarkdownBody html={doc.bodyHtml} /></div>

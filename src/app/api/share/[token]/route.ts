@@ -16,7 +16,7 @@ import { resolveShareMetadata, isShareLinkActive, incrementShareLinkView, scopeV
 import { SHARE_ERROR_CODES } from '@/lib/share-error-codes'
 import { logShareDenial, requestEndpoint } from '@/lib/share-auth'
 import { isShareSessionRevoked } from '@/lib/session-invalidation'
-import { hasProgressivePlayback, canPlaySourceQuality } from '@/lib/video-playback'
+import { hasProgressivePlayback, canPlaySourceQuality, previewMenuTiers } from '@/lib/video-playback'
 export const runtime = 'nodejs'
 
 
@@ -251,6 +251,7 @@ export async function GET(
       // Must match the content endpoint: an HLS-only video with no preview is
       // a 415, not a progressive fallback (even when the original exists).
       hasProgressivePlayback: hasProgressivePlayback(video as any),
+      previewTiers: previewMenuTiers(video),
       // Expose only the states that can become playable; NONE (legacy uploads)
       // and ERROR stay hidden so the share player does not grow a dead menu.
       ...(video.local1080Status === 'READY' || video.local1080Status === 'PENDING' || video.local1080Status === 'PROCESSING'
@@ -338,6 +339,9 @@ export async function GET(
       thumbnailPath: video.thumbnailPath,
       folderId: video.folderId,
       hasSourceQuality: video.hasSourceQuality,
+      hasHls: video.hasHls,
+      hasProgressivePlayback: video.hasProgressivePlayback,
+      previewTiers: video.previewTiers,
       sourceQualityUnavailableReason: video.sourceQualityUnavailableReason,
     })) : videosSanitizedBase
 
@@ -361,16 +365,10 @@ export async function GET(
         hasSourceQuality: video.hasSourceQuality,
         sourceQualityUnavailableReason: video.sourceQualityUnavailableReason,
         ...((video as any).local1080Status ? { local1080Status: (video as any).local1080Status } : {}),
-        hasHls: Boolean((video as any).hlsPath),
-        hasProgressivePlayback: Boolean(
-          (video as any).preview2160Path ||
-          (video as any).preview1080Path ||
-          (video as any).preview720Path ||
-          (video as any).cleanPreview2160Path ||
-          (video as any).cleanPreview1080Path ||
-          (video as any).cleanPreview720Path ||
-          (!(video as any).hlsPath && video.status === 'READY'),
-        ),
+        // These records have already been stripped of all storage paths.
+        hasHls: video.hasHls,
+        hasProgressivePlayback: video.hasProgressivePlayback,
+        previewTiers: video.previewTiers,
         createdAt: video.createdAt,
         updatedAt: video.updatedAt,
       }))

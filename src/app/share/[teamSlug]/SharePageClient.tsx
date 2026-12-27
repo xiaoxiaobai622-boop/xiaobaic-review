@@ -978,7 +978,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
           // The share menu is available whenever the project payload carries a
           // local-1080 state; 720p stays the default, so mint 1080 in parallel
           // only for videos the worker already finished.
-          video.local1080Status === 'READY' && qualityOrder[0] !== '1080p'
+          video.hasProgressivePlayback !== false && video.local1080Status === 'READY' && qualityOrder[0] !== '1080p'
             ? fetchVideoToken(video.id, '1080p', signal, force)
             : Promise.resolve(''),
         ])
@@ -1006,6 +1006,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
 
         const tokenized = {
           ...video,
+          requestPreview720: (abort: AbortSignal) => fetchVideoToken(video.id, '720p', abort),
           streamUrl720p: streamToken720p ? `/api/content/${streamToken720p}` : '',
           hlsUrl720p: streamTokenHls ? `/api/content/${streamTokenHls}` : '',
           streamUrl1080p: streamToken1080p ? `/api/content/${streamToken1080p}` : '',
@@ -1036,13 +1037,17 @@ export default function SharePageClient({ token }: SharePageClientProps) {
   // can fix by reloading: drop this video's cached mint and sign a fresh one so
   // the player remounts on its own. Returning false hands the refusal back to
   // the player, which then says so.
-  const recoverStreamAuth = useCallback(async (videoId: string) => {
+  const recoverStreamAuth = useCallback(async (videoId: string, kind?: import('@/lib/hls-lease').StreamKind) => {
     tokenCacheRef.current.delete(`${shareToken}:${videoId}:${defaultQuality}`)
     const video = activeVideosRawRef.current.find((item: any) => item.id === videoId)
     if (!video) return false
+    if (kind) {
+      const fresh = await fetchVideoToken(videoId, kind, undefined, true)
+      return fresh ? '/api/content/' + fresh : false
+    }
 
     const [refreshed] = await fetchTokensForVideos([video], 1, undefined, true)
-    if (!refreshed || refreshed === video) return false
+    if (!refreshed || refreshed === video || refreshed.id !== videoId) return false
     if (!refreshed.hlsUrl720p && !refreshed.streamUrl720p &&
         !refreshed.streamUrl1080p && !refreshed.streamUrl2160p && !refreshed.sourceUrl) return false
 
@@ -1050,7 +1055,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
       item.id === videoId ? refreshed : item
     )))
     return true
-  }, [defaultQuality, fetchTokensForVideos, shareToken])
+  }, [defaultQuality, fetchTokensForVideos, fetchVideoToken, shareToken])
 
   // Choosing another version is handled inside the player, which points straight
   // at the URL minted when the page loaded. After the tab has sat idle past the

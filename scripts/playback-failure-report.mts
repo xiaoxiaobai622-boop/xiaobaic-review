@@ -262,3 +262,21 @@ if (breached) {
   )
   process.exitCode = 1
 }
+
+// The live report checks the registered tutorial even when the cursor has
+// no new buckets. Historical reports stay reproducible. This check neither
+// posts a synthetic playback failure nor changes the event cursor.
+if (useCursor || (!explicitBuckets.length && !nowBucketArg) || args.has('check-tutorial')) {
+  try {
+    const { checkTutorialHealth } = await import('../src/lib/tutorial-health')
+    const result = await checkTutorialHealth()
+    if (result.ok) console.log('tutorial-health', JSON.stringify(result))
+    else {
+      console.error('ALERT: tutorial-health', JSON.stringify(result))
+      process.exitCode = 1
+    }
+  } catch {
+    console.error('ALERT: tutorial-health UNAVAILABLE')
+    process.exitCode = 1
+  }
+}

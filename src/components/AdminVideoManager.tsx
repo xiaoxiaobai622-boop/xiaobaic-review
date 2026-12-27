@@ -91,10 +91,14 @@ function formatVideoUploadTime(...candidates: unknown[]): string {
 }
 
 function QuickPreviewPlayer({
+  videoId, projectId, renewStream,
   progressiveUrl,
   hlsUrl,
   onPlaybackError,
 }: {
+  videoId?: string
+  projectId: string
+  renewStream: import('@/lib/hls-lease').RenewStream
   progressiveUrl?: string
   hlsUrl?: string
   onPlaybackError: (cause: PlaybackFailureCause) => void
@@ -103,17 +107,18 @@ function QuickPreviewPlayer({
   // The video lives in a Dialog portal; this component owns both the element
   // and the source attach so the ref is ready before the HLS effect runs.
   useHlsSource({
-    videoRef,
+    videoRef, videoId, projectId, renewStream,
     hlsUrl: hlsUrl || null,
+    playbackSelection: 'quick-preview',
+    progressiveQuality: '720p',
     fallbackUrl: progressiveUrl || null,
     enabled: Boolean(hlsUrl || progressiveUrl),
-    attachmentKey: `${hlsUrl || ''}:${progressiveUrl || ''}`,
+    attachmentKey: videoId || hlsUrl || progressiveUrl,
     onPlaybackError: (info) => onPlaybackError(info.cause),
   })
   return (
     <video
       ref={videoRef}
-      src={progressiveUrl}
       controls
       autoPlay
       playsInline
@@ -276,6 +281,7 @@ export default function AdminVideoManager({
   const [duplicatingVideoId, setDuplicatingVideoId] = useState<string | null>(null)
   const [dropTargetGroup, setDropTargetGroup] = useState<string | null>(null)
   const [preview, setPreview] = useState<{
+    videoId?: string
     name: string
     label: string
     source: QuickPreviewSource
@@ -337,6 +343,12 @@ export default function AdminVideoManager({
     const params = new URLSearchParams({ videoId, projectId, quality })
     return `/api/studio/video-token?${params.toString()}`
   }, [projectId])
+
+  const renewHls = useCallback(async (videoId: string, quality = 'hls') => {
+    const res = await apiFetch(videoTokenUrl(videoId, quality) + '&force=1', { cache: 'no-store' })
+    const body = res.ok ? await res.json() : null
+    return body?.token ? '/api/content/' + body.token : false
+  }, [videoTokenUrl])
 
   useEffect(() => {
     if (uploadRequestKey > 0 && projectStatus !== 'APPROVED') {
@@ -480,6 +492,7 @@ export default function AdminVideoManager({
         return
       }
       setPreview({
+        videoId: latest.id,
         name: groupName,
         label,
         source,
@@ -1723,6 +1736,9 @@ export default function AdminVideoManager({
             </div>
           ) : retainedPreview.value ? (
             <QuickPreviewPlayer
+              videoId={retainedPreview.value.videoId}
+              projectId={projectId}
+              renewStream={renewHls}
               progressiveUrl={retainedPreview.value.source === 'progressive' ? retainedPreview.value.progressiveUrl : undefined}
               hlsUrl={retainedPreview.value.source === 'hls' ? retainedPreview.value.hlsUrl : undefined}
               onPlaybackError={(cause) => {
@@ -1740,6 +1756,8 @@ export default function AdminVideoManager({
         <VideoComparison
           open={comparisonPresence.open}
           videoVersions={comparisonPresence.value}
+          projectId={projectId}
+          renewStream={renewHls}
           comments={comparisonComments}
           defaultQuality="720p"
           onClose={() => {

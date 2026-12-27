@@ -1,5 +1,10 @@
 export interface PlaybackFailureEvent {
+  incidentId?: string
+  stage?: 'mp4-control' | 'mp4-range'
+  probeStatus?: number
+  position?: number
   cause: string
+  errorTarget?: 'source' | 'video'
   httpStatus?: number
   mediaErrorCode?: number
   hlsErrorType?: string
@@ -18,12 +23,14 @@ export interface PlaybackFailureEvent {
  * token, URL or account data: video/project ids and the classification only.
  */
 export function reportPlaybackFailure(event: PlaybackFailureEvent): void {
-  if (typeof navigator === 'undefined' || typeof navigator.sendBeacon !== 'function') return
-
+  if (typeof navigator === 'undefined') return
+  const payload = new Blob([JSON.stringify(event)], { type: 'application/json' })
   try {
-    const payload = JSON.stringify(event)
-    navigator.sendBeacon('/api/playback/failure', new Blob([payload], { type: 'application/json' }))
+    if (typeof navigator.sendBeacon === 'function' && navigator.sendBeacon('/api/playback/failure', payload)) return
   } catch {
-    // Telemetry must never make a failed playback fail louder.
+    // A rejected beacon was not queued. Submit it once using the same endpoint.
+  }
+  if (typeof fetch === 'function') {
+    void fetch('/api/playback/failure', { method: 'POST', body: payload, keepalive: true }).catch(() => {})
   }
 }

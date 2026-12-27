@@ -1037,7 +1037,7 @@ function ProjectWorkspace({ id }: { id: string }) {
     reviewVersionsRef.current = reviewVersions
   }, [reviewVersions])
 
-  const mintReviewToken = useCallback(async (videoId: string, quality: '720p' | 'hls' | 'source' | '1080p', force = false): Promise<string> => {
+  const mintReviewToken = useCallback(async (videoId: string, quality: import('@/lib/hls-lease').StreamKind, force = false): Promise<string> => {
     const cacheKey = `${videoId}:${quality}`
     const cached = reviewTokenCacheRef.current.get(cacheKey)
     if (!force && cached && Date.now() - cached.mintedAt < REVIEW_STREAM_TTL_MS) return cached.token
@@ -1199,9 +1199,14 @@ function ProjectWorkspace({ id }: { id: string }) {
   }, [mintReviewToken, reviewPaneMounted, reviewCommentsMounted, reviewStreamAttempt, reviewVersions, selectedVideoGroupName])
 
   // 空闲过了令牌有效期时，播放器把这一条交回来：删掉本地缓存重签，成功就换上新的 URL 让它自己重载。
-  const recoverReviewStream = useCallback(async (videoId: string) => {
+  const recoverReviewStream = useCallback(async (videoId: string, kind?: import('@/lib/hls-lease').StreamKind) => {
     const video = reviewVersionsRef.current.find((item: any) => item.id === videoId)
     if (!video) return false
+    if (kind) {
+      if (kind === 'hls' && !video.hlsPath) return false
+      const token = await mintReviewToken(videoId, kind, true).catch(() => '')
+      return token ? '/api/content/' + token : false
+    }
     reviewTokenCacheRef.current.delete(`${videoId}:720p`)
     reviewTokenCacheRef.current.delete(`${videoId}:hls`)
     reviewTokenCacheRef.current.delete(`${videoId}:source`)

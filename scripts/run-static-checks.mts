@@ -23,6 +23,7 @@ const CHECKS: Array<{ file: string; args?: string[] }> = [
   { file: 'scripts/check-playback-drift.mts' },
   { file: 'scripts/check-hls-recovery.mts' },
   { file: 'scripts/check-playback-failure.mts' },
+  { file: 'scripts/check-tutorial-gate.mts' },
   { file: 'scripts/check-time-format.mts' },
   { file: 'scripts/check-wechat-phone-bind.mts' },
   { file: 'scripts/check-zod-schemas.mts' },

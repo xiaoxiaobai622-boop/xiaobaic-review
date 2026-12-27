@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { isTimeBuffered } from '@/lib/media-buffer'
+import { comparisonReady } from '@/lib/media-buffer'
 import { computeSyncDecision, frameTargetTime } from '@/lib/dual-video-sync'
 
 const FALLBACK_FPS = 24
@@ -280,7 +280,7 @@ export function useDualVideoSync({
         slaveTime,
         fps: grid,
         speed: speedRef.current,
-        slaveReady: isTimeBuffered(b, slaveLimit > 0 ? Math.min(target, slaveLimit) : target),
+        slaveReady: comparisonReady(b, slaveLimit > 0 ? Math.min(target, slaveLimit) : target, grid),
         seeking: a.seeking || b.seeking,
         slaveDuration: b.duration,
       })

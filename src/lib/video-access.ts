@@ -8,7 +8,7 @@ import { getRedis } from './redis'
 import { isShareSessionRevoked, isShareLinkRevoked } from './session-invalidation'
 import { isAdminSessionRevoked } from './studio-session-registry'
 
-type CachedValue<T> = { value: T; expiresAt: number; version?: string }
+type CachedValue<T> = { value: T; expiresAt: number }
 type SecuritySettingsResult = {
   hotlinkProtection: string
   ipRateLimit: number
@@ -31,15 +31,15 @@ const securitySettingsCache: CachedValue<SecuritySettingsResult> = {
   expiresAt: 0
 }
 
-const TOKEN_CACHE_TTL_MS = 10_000
+const MAX_IDLE_TOUCH_DELAY_MS = 10_000
 // A minted content token is renewed while it keeps being used, but never past
 // this absolute deadline, so a long review cannot outlive the mint. It matches
 // the CDN stream URL lifetime handed out by /api/content.
 const TOKEN_MAX_LIFETIME_SECONDS = 4 * 60 * 60
-const TOKEN_CACHE_MAX_ENTRIES = 500
-type CachedTokenEntry = CachedValue<VideoAccessToken>
-const tokenVerificationCache = new Map<string, CachedTokenEntry>()
-const TOKEN_REV_VERSION_KEY = 'video_token_rev_version'
+// This map can only suppress a redundant EXPIRE. A hit may never
+// authorize a request or substitute for a live session and link check.
+const nextIdleTouch = new Map<string, number>()
+const MAX_IDLE_TOUCH_ENTRIES = 500
 
 function permissionsFingerprint(permissions?: string[]): string {
   return permissions?.length ? permissions.toSorted().join('+') : 'none'
@@ -149,20 +149,11 @@ export async function verifyVideoAccessToken(
   request: NextRequest,
   sessionId: string,
   rawTokenData?: string | null,
+  refreshOnEveryRead = false,
+  touch = true,
 ): Promise<VideoAccessToken | null> {
   const redis = getRedis()
   const now = Date.now()
-
-  const revVersion = (await redis.get(TOKEN_REV_VERSION_KEY)) || '0'
-  const cacheKey = `${token}:${sessionId}:${revVersion}`
-  const cached = tokenVerificationCache.get(cacheKey)
-
-  if (cached) {
-    if (cached.expiresAt > now && cached.version === revVersion) {
-      return cached.value
-    }
-    tokenVerificationCache.delete(cacheKey)
-  }
 
   const key = `video_access:${token}`
   // The content endpoint already fetched this value to obtain the bound
@@ -187,6 +178,8 @@ export async function verifyVideoAccessToken(
     return null
   }
 
+  if (!Number.isFinite(tokenData.createdAt) ||
+      now - tokenData.createdAt >= TOKEN_MAX_LIFETIME_SECONDS * 1000) return null
   const isAdminSession = tokenData.isAdmin === true
 
   if (tokenData.sessionId !== sessionId) {
@@ -218,18 +211,17 @@ export async function verifyVideoAccessToken(
     return null
   }
 
-  tokenVerificationCache.set(cacheKey, {
-    value: tokenData,
-    expiresAt: now + TOKEN_CACHE_TTL_MS,
-    version: revVersion
-  })
-
-  // Keep the in-process verification cache as the rate limiter for these
-  // writes: at most one renewal per token per TOKEN_CACHE_TTL_MS.
-  await renewVideoAccessToken(token, tokenData)
-
-  if (tokenVerificationCache.size > TOKEN_CACHE_MAX_ENTRIES) {
-    tokenVerificationCache.clear()
+  // A revoked studio session can retain its media token, and an account
+  // sign-out can leave the link itself active. Always check both above.
+  // Only coalesce idle writes on the legacy path. A controlled player
+  // receives an exact lease receipt after its explicit renewal.
+  if (touch && (refreshOnEveryRead || now >= (nextIdleTouch.get(token) ?? 0))) {
+    const seconds = await renewVideoAccessToken(token, tokenData)
+    if (!seconds) return null
+    if (!refreshOnEveryRead) {
+      if (nextIdleTouch.size >= MAX_IDLE_TOUCH_ENTRIES) nextIdleTouch.clear()
+      nextIdleTouch.set(token, now + Math.min(MAX_IDLE_TOUCH_DELAY_MS, seconds * 500))
+    }
   }
 
   return tokenData
@@ -243,21 +235,15 @@ export async function verifyVideoAccessToken(
 async function renewVideoAccessToken(
   token: string,
   tokenData: VideoAccessToken
-): Promise<void> {
+): Promise<number> {
   const redis = getRedis()
   const secondsUsed = Math.floor((Date.now() - tokenData.createdAt) / 1000)
   const remaining = TOKEN_MAX_LIFETIME_SECONDS - secondsUsed
-
-  if (remaining <= 0) return
-
+  if (remaining <= 0) return 0
   const lifetime = Math.min(await getClientSessionTimeoutSeconds(), remaining)
-
-  // EXPIRE on a deleted key is a no-op, so a revoked session is never revived.
-  await redis.expire(`video_access:${token}`, lifetime)
-  await redis.expire(
-    `video_token_cache:${tokenData.sessionId}:${tokenData.videoId}:${tokenData.quality}:${permissionsFingerprint(tokenData.permissions)}`,
-    lifetime
-  )
+  // Only touch the actual token, never the lookup slot (which may already
+  // name a replacement token). EXPIRE cannot recreate a removed key.
+  return await redis.expire('video_access:' + token, lifetime) === 1 ? lifetime : 0
 }
 
 // Label-wise comparison, so `vidx.cn.evil.com` is no longer treated as our own
@@ -338,12 +324,26 @@ export async function detectHotlinking(
     } catch (error) {}
   }
 
-  const freqKey = `video_freq:${sessionId}:${videoId}`
-  const count = await redis.incr(freqKey)
-  await redis.expire(freqKey, 300)
+  // Expiring the cumulative INCR on every request turns 5 minutes into
+  // the lifetime of a stream. Keep exactly the most recent 3001 timestamps.
+  // Use Redis time and one atomic operation across processes. A new key
+  // avoids mixing sorted sets and legacy integers during a rolling upgrade.
+  const freqKey = `video_freq_window:${sessionId}:${videoId}`
+  const count = Number(await redis.eval(`
+    local t = redis.call('TIME')
+    local now = t[1] * 1000000 + t[2]
+    redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - 300000000)
+    redis.call('ZADD', KEYS[1], now, ARGV[1])
+    redis.call('ZREMRANGEBYRANK', KEYS[1], 0, -3002)
+    redis.call('EXPIRE', KEYS[1], 301)
+    return redis.call('ZCARD', KEYS[1])
+  `, 1, freqKey, crypto.randomBytes(12).toString('hex')))
 
   if (count > 3000) {
-    if (count % 500 === 0) {
+    const blocked = freqKey + ':blocked'
+    const overflow = await redis.incr(blocked)
+    if (overflow === 1) await redis.expire(blocked, 300)
+    if (overflow % 500 === 0) {
       await logSecurityEvent({
         type: 'SUSPICIOUS_ACTIVITY',
         severity: 'WARNING',
