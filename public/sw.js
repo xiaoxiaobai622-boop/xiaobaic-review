@@ -5,19 +5,12 @@ self.addEventListener('install', () => {
 })
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    Promise.all([
-      self.clients.claim(),
-      caches.keys().then((cacheNames) => {
-        return Promise.all(
-          cacheNames
-            .filter((name) => name !== CACHE_NAME)
-            .map((name) => caches.delete(name))
-        )
-      }),
-    ])
-  )
+  event.waitUntil(self.clients.claim())
 })
+
+// The only opted-in API resource is the controlled video reader. An
+// unavailable module leaves push, existing pages and native delivery intact.
+try { importScripts('/media-range-v1.js') } catch { /* no capability reply */ }
 
 self.addEventListener('push', (event) => {
   if (!event.data) return

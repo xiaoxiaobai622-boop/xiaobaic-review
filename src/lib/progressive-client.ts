@@ -37,7 +37,7 @@ export function attachProgressive(
       if (b.start(i) <= video.currentTime && video.currentTime <= b.end(i)) bufferEnd = b.end(i)
     }
   }
-  function first(incidentId: string, status: number, cause: 'network' | 'auth' = 'auth',
+  function first(incidentId: string, status: number, cause: 'network' | 'auth' | 'unavailable' = 'auth',
     stage: 'mp4-control' | 'mp4-range' = 'mp4-range', rangeFault?: string, rangeResultStatus?: number) {
     const event = { ...context, cause, incidentId, stage, rangeFault, rangeResultStatus, httpStatus: status || undefined,
       sourceQuality: context.quality === 'source', fallback: false }
@@ -88,6 +88,26 @@ export function attachProgressive(
       }
     }
   }
+  // Worker's messages carry only the attachment nonce and incident facts.
+  // The URL and its signature never enter the playback telemetry payload.
+  const worker = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker
+  const onRange = (event: MessageEvent) => {
+    const item = event.data
+    if (closed || event.source !== worker?.controller || !item || item.kind !== 'media-range-v1' ||
+        item.attachment !== nonce || !/^[a-f0-9-]{36}$/.test(item.id) || seen.has(item.id) ||
+        !Number.isInteger(item.status) || !Number.isInteger(item.result)) return
+    seen.add(item.id)
+    const cause = item.fault === 'auth' ? 'auth' : item.fault ? 'network' : 'unavailable'
+    const delivered = first(item.id, item.status, cause, 'mp4-range', item.fault || undefined, item.result)
+    if (!item.renewed) {
+      lastStatus = item.result
+      terminalIncident = true
+    } else if (item.result === 206 && !video.seeking && !video.error &&
+        (cutoff === -Infinity || item.started > performance.timeOrigin + cutoff)) {
+      delivered()
+    }
+  }
+  worker?.addEventListener('message', onRange)
   const observer = typeof PerformanceObserver === 'undefined' ? null :
     new PerformanceObserver(list => read(list.getEntries()))
   observer?.observe({ entryTypes: ['resource'] })
@@ -108,6 +128,7 @@ export function attachProgressive(
     close() {
       closed = true
       access.close()
+      worker?.removeEventListener('message', onRange)
       observer?.disconnect()
       for (const name of discontinuities) video.removeEventListener(name, discardRanges)
       discardRanges()

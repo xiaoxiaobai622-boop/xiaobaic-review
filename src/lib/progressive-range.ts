@@ -1,3 +1,4 @@
+import { cdnMediaUrl, checkCdnRevision, MediaDeliveryError } from './media-cdn'
 import { setTimeout as delay } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
 import { request as http } from 'node:http'
@@ -63,6 +64,7 @@ type Options = {
   key: string
   type: string
   source: boolean
+  cdn?: boolean
   bind: (identity: string, immutable?: string, requireExisting?: boolean) => Promise<boolean>
   hasProof: () => Promise<boolean>
   resolve?: (read: InlineRead) => ReturnType<typeof inlinePlayback>
@@ -246,9 +248,9 @@ async function metadata(key: string, signal: AbortSignal): Promise<Snapshot> {
 // A single request owns a single incident and replay budget. This covers
 // admission HEADs, the immutable upload receipt and all pages of the body.
 function transfer(
-  options: Options, signal: AbortSignal, headers: Headers, initialStart: number,
+  options: Options, signal: AbortSignal, headers: Headers, initialStart: number, replay = false,
 ) {
-  let failed = false
+  let failed = replay
   let retriedHead = false
   let replaced = false
   const { authorized } = options
@@ -356,7 +358,9 @@ export async function progressiveRange(request: Request, options: Options): Prom
     active = true
     signal.throwIfAborted()
     if (waited && !await authorized()) return fail(403)
-    const channel = transfer(options, signal, headers, requestStart)
+    const replay = options.cdn ? request.headers.get('X-Media-Replay') : null
+    if (replay !== null && !/^[a-f0-9]{64}$/.test(replay)) return fail(409)
+    const channel = transfer(options, signal, headers, requestStart, replay !== null)
     const requested = request.headers.get('range')
     const target = Number(/^bytes=(\d+)-/.exec(requested ?? '')?.[1])
     const offset = Number.isSafeInteger(target) ? target : 0
@@ -393,10 +397,31 @@ export async function progressiveRange(request: Request, options: Options): Prom
       headers.set('Content-Range', 'bytes */' + size)
       return fail(416)
     }
+    if (replay && (!versionId || replay !== object.identity)) return fail(409)
     const identity = rendition ? 'verified:' + rendition.revision : object.identity
-    if (!await options.bind(identity, versionId ? object.identity : undefined, channel.retriedHead)) return fail(409)
+    if (!await options.bind(identity, versionId ? object.identity : undefined, channel.retriedHead || replay !== null)) return fail(409)
     const { start } = span
     const end = requested ? Math.min(span.end, start + pageSize - 1) : span.end
+    if (options.cdn) {
+      if (!requested || request.method !== 'GET') return fail(416)
+      const extent = blocks ? aligned({ start, end }, size) : { start, end }
+      // Only the same-origin browser reader receives this metadata. Never
+      // assume versionId is part of a CDN cache key. Pin it at the origin
+      // and compare the CDN HEAD for objects without a trusted block index.
+      const url = cdnMediaUrl(key, 60)
+      if (!blocks) await checkCdnRevision(url, object, signal, !!replay)
+      if (!await authorized()) return fail(403)
+      signal.throwIfAborted()
+      if (channel.replaced) headers.append('Server-Timing', 'mp4renew')
+      headers.set('Referrer-Policy', 'no-referrer')
+      headers.set('X-Media-Plan', '1')
+      return Response.json({
+        url, type, size, start, end, from: extent.start, to: extent.end,
+        identity: object.identity, immutable: !!versionId, etag: object.etag, validator: etag,
+        hashes: blocks?.hashes.slice(extent.start / BLOCK_BYTES, 1 + Math.floor(extent.end / BLOCK_BYTES)),
+        used: channel.replaced,
+      }, { headers })
+    }
     if (requested) headers.set('Content-Range', 'bytes ' + start + '-' + end + '/' + size)
     headers.set('Content-Length', String(end - start + 1))
     headers.set('Content-Type', type)
@@ -448,7 +473,7 @@ export async function progressiveRange(request: Request, options: Options): Prom
     if (error instanceof Refusal && error.delay > 0 && Number.isSafeInteger(error.delay)) {
       headers.set('Retry-After', String(Math.ceil(error.delay / 1000)))
     }
-    return fail(signal.aborted ? 499 : error instanceof Refusal ? error.status :
+    return fail(signal.aborted ? 499 : error instanceof Refusal || error instanceof MediaDeliveryError ? error.status :
       error instanceof PlaybackMismatch ? 409 : 503)
   } finally { if (active) release() }
 }

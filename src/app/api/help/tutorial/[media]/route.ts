@@ -1,3 +1,5 @@
+import { mediaCdnEnabled, MediaDeliveryError } from '@/lib/media-cdn'
+import { redirectVideo } from '@/lib/media-redirect'
 import { verifiedPlayback } from '@/lib/verified-playback'
 import { tutorialPlayback } from '@/lib/playback-rendition'
 import { Readable } from 'node:stream'
@@ -19,6 +21,10 @@ async function serve(request: NextRequest, { params }: Context, head: boolean) {
       if (!playback) return unavailable(503)
       const revision = request.nextUrl?.searchParams.get('v')
       if (revision && revision !== playback.revision) return unavailable(410)
+      if (!head && mediaCdnEnabled()) {
+        // The stable SSR path carries no bearer URL. Sign only on demand.
+        return await redirectVideo(request, playback.path, 3600, playback)
+      }
       const response = await verifiedPlayback(playback.path, playback, request, head,
         revision ? 'public, max-age=3600, immutable' : 'no-cache')
       return response ?? unavailable(404)
@@ -42,6 +48,7 @@ async function serve(request: NextRequest, { params }: Context, head: boolean) {
     const stream = head ? null : Readable.toWeb(await downloadFile(path, range ?? undefined)) as ReadableStream<Uint8Array>
     return new Response(stream, { status: range ? 206 : 200, headers })
   } catch (error) {
+    if (error instanceof MediaDeliveryError) return unavailable(error.status)
     logError('[HELP TUTORIAL] Unable to serve media', error)
     return unavailable(503)
   }

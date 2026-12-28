@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { request } from 'node:http'
+import { request as secureRequest } from 'node:https'
 import type { IncomingMessage } from 'node:http'
 import { onboardingTutorial } from './onboarding-tutorial-manifest'
 import { tutorialPlayback } from './playback-rendition'
@@ -21,6 +22,17 @@ function open(port: number, path: string, signal: AbortSignal, range?: string) {
       method: range ? 'GET' : 'HEAD',
       headers: { 'Cache-Control': 'no-cache, no-store', 'Accept-Encoding': 'identity',
         ...(range ? { Range: 'bytes=' + range } : {}) },
+    }, resolve)
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+function sample(url: URL, signal: AbortSignal, range: string) {
+  return new Promise<IncomingMessage>((resolve, reject) => {
+    const req = secureRequest(url, {
+      agent: false, signal, method: 'GET',
+      headers: { Range: 'bytes=' + range, 'Accept-Encoding': 'identity' },
     }, resolve)
     req.on('error', reject)
     req.end()
@@ -58,12 +70,31 @@ export async function checkTutorialHealth() {
       const start = first * BLOCK_BYTES
       const end = Math.min(copy.size, (final + 1) * BLOCK_BYTES) - 1
       const range = label === 'object' ? undefined : start + '-' + end
-      const response = await open(port, path, signal, range)
+      let response = await open(port, path, signal, range)
+      let validator = '"' + copy.revision + '"'
       try {
         status = response.statusCode
+        if (range && process.env.MEDIA_CDN_ENABLED === 'true') {
+          // Follow exactly one application-issued URL for this revision.
+          // No arbitrary hosts, credentials, second hops or URL in logs.
+          if (status !== 302 || !response.headers.location) return fail(status === 404 ? 'MISSING_COPY' : 'CDN_REQUIRED')
+          const url = new URL(response.headers.location)
+          const tag = response.headers['x-playback-etag']
+          if (url.origin !== 'https://media.vidx.cn' || url.username || url.password || url.hash ||
+              url.pathname !== '/' + copy.path.split('/').map(encodeURIComponent).join('/') ||
+              !/^\?auth_key=\d+-[a-f0-9]+-0-[a-f0-9]{32}$/.test(url.search) ||
+              typeof tag !== 'string' || !/^"[^"\s]+"$/.test(tag)) return fail('INVALID_CDN_LOCATION')
+          validator = tag
+          response.destroy()
+          status = undefined
+          response = await sample(url, signal, range)
+          status = response.statusCode
+        }
         if (status !== (range ? 206 : 200)) return fail(status === 404 ? 'MISSING_COPY' : 'HTTP_STATUS')
         const h = response.headers
-        if (h.etag !== '"' + copy.revision + '"' || h['accept-ranges'] !== 'bytes' ||
+        // A correct 206 proves range support even if the edge omits
+        // Accept-Ranges. Keep the origin HEAD contract and reject conflicts.
+        if (h.etag !== validator || ((!range || h['accept-ranges'] !== undefined) && h['accept-ranges'] !== 'bytes') ||
             // Next's streaming adapter can omit Content-Length even on HEAD.
             // If supplied it must agree with the registered representation.
             (h['content-length'] !== undefined && h['content-length'] !== String(end - start + 1)) ||

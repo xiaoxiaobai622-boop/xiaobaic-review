@@ -7,7 +7,7 @@ import { GET } from '../src/app/api/help/tutorial/[media]/route'
 import { onboardingTutorial } from '../src/lib/onboarding-tutorial-manifest'
 import { tutorialPlayback } from '../src/lib/playback-rendition'
 import { admitPlayback } from '../src/lib/playback-identity'
-import { playbackSnapshot } from '../src/lib/verified-playback'
+import { verifiedPlayback, playbackSnapshot } from '../src/lib/verified-playback'
 import { playbackChecksumScope } from '../src/lib/s3-storage'
 
 let phase = 'configuration'
@@ -47,9 +47,21 @@ try {
 
   phase = 'range'
   const end = copy.size - 1
-  const response = await GET(new NextRequest('http://127.0.0.1/api/help/tutorial/video?v=' + copy.revision, {
+  const request = new NextRequest('http://127.0.0.1/api/help/tutorial/video?v=' + copy.revision, {
     headers: { Range: 'bytes=0-' + end },
-  }), { params: Promise.resolve({ media: 'video' }) })
+  })
+  // The isolated gate container has storage credentials only. Exercise
+  // every registered block without a public HTTP bypass or a redirect.
+  // When CDN config is supplied also require the real route to select it.
+  const response = provider === 's3'
+    ? await verifiedPlayback(copy.path, copy, request, false, 'no-store')
+    : await GET(request, { params: Promise.resolve({ media: 'video' }) })
+  requireVerified(response, 'MISSING_PLAYBACK_COPY')
+  if (process.env.MEDIA_CDN_ENABLED === 'true') {
+    const redirect = await GET(request, { params: Promise.resolve({ media: 'video' }) })
+    requireVerified(redirect.status === 302 && redirect.headers.get('Location')?.startsWith(
+      'https://media.vidx.cn/' + copy.path.split('/').map(encodeURIComponent).join('/') + '?auth_key='), 'CDN_DELIVERY')
+  }
   requireVerified(response.status === 206 && response.body, 'PLAYBACK_HTTP_' + response.status)
   requireVerified(response.headers.get('Content-Range') === 'bytes 0-' + end + '/' + copy.size &&
     response.headers.get('Content-Length') === String(copy.size) &&

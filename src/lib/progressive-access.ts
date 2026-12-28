@@ -1,3 +1,4 @@
+import { hasMediaReader } from './media-reader'
 import type { StreamKind } from './hls-lease'
 
 type Quality = Exclude<StreamKind, 'hls'>
@@ -34,6 +35,7 @@ export function progressiveAccess(
   let busy = false, installed = false
   let current = address.pathname
   let generation = ''
+  let cdn = false
   let lastGrant = -Infinity
   let unavailable: { status: number; confirm: () => void; rechecked: boolean } | undefined
 
@@ -67,6 +69,10 @@ export function progressiveAccess(
       throw new GrantError(response.status, response.status === 403 && h.get('X-Playback-Error') === 'MP4_GRANT_MISSING',
         Math.max(0, after || 0))
     }
+    const delivery = h.get('X-Playback-Delivery')
+    if (delivery && delivery !== 'cdn-v1') throw new GrantError(409)
+    if (installed && cdn !== (delivery === 'cdn-v1')) throw new GrantError(409)
+    cdn = delivery === 'cdn-v1'
     const remaining = Number(h.get('X-Playback-Remaining'))
     const hard = Number(h.get('X-Playback-Absolute'))
     const next = h.get('X-Playback-Generation')
@@ -131,6 +137,13 @@ export function progressiveAccess(
       if (signal.aborted) return
       if (due <= Date.now()) throw new GrantError(403)
       if (!installed) {
+        if (cdn) {
+          const controlled = await hasMediaReader()
+          if (signal.aborted) return
+          if (due <= Date.now()) await control('active')
+          if (signal.aborted) return
+          if (controlled) address.searchParams.set('_edge', '1')
+        }
         installed = true
         lease.install(address.href)
       }

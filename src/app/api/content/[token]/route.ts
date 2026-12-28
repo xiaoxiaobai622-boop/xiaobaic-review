@@ -1,3 +1,6 @@
+import { mediaCdnEnabled, MediaDeliveryError, cdnMediaUrl } from '@/lib/media-cdn'
+import { redirectVideo } from '@/lib/media-redirect'
+import { assertPlaylistLine, playlistKey } from '@/lib/cdn-playlist'
 import { progressiveGrant } from '@/lib/progressive-grant'
 import { progressiveRange } from '@/lib/progressive-range'
 import { digest } from '@/lib/playback-identity'
@@ -266,6 +269,7 @@ async function buildHlsManifest(
   manifestCacheKey: string,
   accessToken: string,
   skipCache = false,
+  cdnRoot?: string,
 ): Promise<string | null> {
   if (!skipCache) {
     const cachedManifest = await redis.get(manifestCacheKey)
@@ -288,11 +292,15 @@ async function buildHlsManifest(
     }
 
     const manifest = Buffer.concat(chunks).toString('utf8')
+    if (cdnRoot && !/^#EXTM3U(?:\r?\n|$)/.test(manifest)) {
+      throw new MediaDeliveryError(409, 'HLS_INVALID_MANIFEST')
+    }
     const signedUriPromises = new Map<string, Promise<string>>()
 
     const signUri = (uri: string): Promise<string> => {
-      const objectKey = resolveHlsObjectKey(hlsPath, uri)
-      if (!objectKey || !isHlsObjectWithinRoot(hlsPath, objectKey)) {
+      const objectKey = cdnRoot ? playlistKey(cdnRoot, hlsPath, uri) : resolveHlsObjectKey(hlsPath, uri)
+      if (!objectKey || !isHlsObjectWithinRoot(cdnRoot || hlsPath, objectKey)) {
+        if (cdnRoot) throw new MediaDeliveryError(409, 'HLS_MEDIA_REFERENCE_INVALID')
         return Promise.resolve(uri)
       }
 
@@ -307,7 +315,9 @@ async function buildHlsManifest(
       const existingPromise = signedUriPromises.get(objectKey)
       if (existingPromise) return existingPromise
 
-      const signedPromise = s3GetPresignedStreamUrl(
+      const signedPromise = cdnRoot
+        ? Promise.resolve(cdnMediaUrl(objectKey, HLS_SEGMENT_URL_TTL_SECONDS, skipCache))
+        : s3GetPresignedStreamUrl(
         objectKey,
         HLS_SEGMENT_URL_TTL_SECONDS,
         'video/mp2t',
@@ -336,7 +346,8 @@ async function buildHlsManifest(
 
     const rewritten = await Promise.all(manifest.split(/\r?\n/).map(async (line) => {
       const trimmed = line.trim()
-      if (!trimmed || /^https?:\/\//i.test(trimmed)) {
+      if (cdnRoot) assertPlaylistLine(trimmed)
+      if (!trimmed || (!cdnRoot && /^https?:\/\//i.test(trimmed))) {
         return line
       }
       if (trimmed.startsWith('#')) return rewriteUriAttributes(line)
@@ -540,6 +551,17 @@ export async function GET(
       return contentRefusal(403, 'Invalid playback permission')
     }
     const hlsPath = (video as any).hlsPath as string | null | undefined
+    const cdn = !isDownload && !assetId && requestedQuality !== 'thumbnail' && mediaCdnEnabled()
+    const planned = request.headers.get('X-Media-Plan') === '1'
+    if (planned && (request.headers.get('sec-fetch-site') && request.headers.get('sec-fetch-site') !== 'same-origin')) {
+      return contentRefusal(403, 'Media plan must be same-origin')
+    }
+    if (planned && (!player || !cdn || request.method !== 'GET' || searchParams.get('_edge') !== '1')) {
+      return contentRefusal(409, 'Controlled CDN playback unavailable')
+    }
+    if (searchParams.has('_edge') && !planned && !grant?.control) {
+      return contentRefusal(409, 'Media reader unavailable', undefined, 'MEDIA_READER_REQUIRED')
+    }
 
     // HLS manifests are served through the authenticated token endpoint. Each
     // media URI is rewritten to a short-lived COS/CDN URL so segment requests
@@ -555,8 +577,11 @@ export async function GET(
       // re-request the manifest several times in quick succession.
       // Nested playlist URLs carry the caller's access token. Keep the cache
       // token-scoped so one viewer never receives another viewer's URL.
-      const manifestCacheKey = `hls_manifest:${manifestPath}:${token}`
-      const rewrittenManifest = await buildHlsManifest(manifestPath, redis, manifestCacheKey, token, isHlsRetry)
+      // Segments signed by an old build or another bucket cannot satisfy this policy.
+      const manifestCacheKey = cdn ? 'hls_manifest:edge-v1:' + digest(JSON.stringify([
+        process.env.S3_ENDPOINT, process.env.S3_BUCKET, hlsPath, manifestPath, token,
+      ])) : 'hls_manifest:' + manifestPath + ':' + token
+      const rewrittenManifest = await buildHlsManifest(manifestPath, redis, manifestCacheKey, token, isHlsRetry, cdn ? hlsPath : undefined)
       if (!rewrittenManifest) {
         return contentRefusal(
           409,
@@ -783,7 +808,7 @@ export async function GET(
     }
     // A real HEAD on an indexed copy keeps its existing whole-file check.
     // Only an authorized native GET opts into paged, receipt-checked reads.
-    const paged = !!player && isS3Mode() && request.method === 'GET'
+    const paged = !!player && isS3Mode() && request.method === 'GET' && (!cdn || planned)
 
     // The token, approval and watermark policy select the input first.
     // A compatibility copy can only replace inline delivery of that input.
@@ -798,12 +823,18 @@ export async function GET(
       }
       if (grant) {
         const control = await grant.accept(verifiedToken, filePath)
-        if (control) return control
+        if (control) {
+          if (control.ok && cdn) control.headers.set('X-Playback-Delivery', 'cdn-v1')
+          return control
+        }
       }
       try {
         const rendition = paged ? null : await inlinePlayback(filePath, video)
         if (rendition) {
           if (!await bind('verified:' + rendition.revision)) return contentRefusal(409, 'Playback revision changed')
+          if (cdn && request.method !== 'HEAD') {
+            return await redirectVideo(request, rendition.path, requestedQuality === 'source' ? 900 : 14400, rendition, canIssueLinks)
+          }
           const response = await verifiedPlayback(rendition.path, rendition, request, request.method === 'HEAD', 'private, no-store')
           if (!response) return contentRefusal(404, 'Missing playback copy', undefined, 'PLAYBACK_RENDITION_REQUIRED')
           if (!isRangeRequest && !isAdminRequest && response.ok) {
@@ -815,6 +846,7 @@ export async function GET(
           return response
         }
       } catch (error) {
+        if (error instanceof MediaDeliveryError) return contentRefusal(error.status, 'CDN unavailable', undefined, error.code)
         logError('[CONTENT] Inline playback verification failed', error)
         return contentRefusal(error instanceof PlaybackMismatch ? 409 : 503,
           'Playback verification failed', undefined, 'PLAYBACK_RENDITION_REQUIRED')
@@ -864,12 +896,12 @@ export async function GET(
 
     // ── S3 mode: redirect browser directly to MinIO ───────────────────────────
     if (isS3Mode()) {
-      if (player) {
+      if (player && (!cdn || planned)) {
         const source = requestedQuality === 'source'
         const fingerprint = (v: VideoMetadata) => JSON.stringify(v, (_, value) =>
           typeof value === 'bigint' ? value.toString() : value)
         const response = await progressiveRange(request, {
-          key: filePath, source, bind,
+          key: filePath, source, bind, cdn,
           hasProof: async () => !!await redis.get(strong) && !!await redis.get(pin),
           resolve: paged ? read => inlinePlayback(filePath, video, read) : undefined,
           type: !source || video.sourceQualityPath ? 'video/mp4' : getVideoContentType(video.originalFileName),
@@ -893,6 +925,19 @@ export async function GET(
             request, quality: requestedQuality, bandwidth: 0, eventType: 'PAGE_VISIT' }).catch(() => {})
         }
         if (grant?.receipt && response.ok) response.headers.append('Server-Timing', grant.receipt)
+        return response
+      }
+      // Old pages, direct inline links and timeline previews still use a
+      // native redirect. Do not let an unmarked request become a COS proxy.
+      const inlineVideo = !isDownload && isInline && assetId && !isThumb &&
+        (contentType.startsWith('video/') || /\.(mp4|m4v|mov|webm|ogv|mkv)$/i.test(filename || filePath))
+      if (cdn || (inlineVideo && mediaCdnEnabled())) {
+        const response = await redirectVideo(request, filePath, requestedQuality === 'source' ? 900 :
+          inlineVideo ? 3600 : 14400, undefined, canIssueLinks)
+        if (!isRangeRequest && !isAdminRequest) {
+          void trackVideoAccess({ videoId: video.id, projectId: video.projectId, sessionId, tokenId: token,
+            request, quality: requestedQuality, bandwidth: 0, eventType: 'PAGE_VISIT', assetId: assetId || undefined }).catch(() => {})
+        }
         return response
       }
       const fileExistsOnS3 = await s3FileExists(filePath)
@@ -1128,6 +1173,7 @@ export async function GET(
       },
     })
   } catch (error) {
+    if (error instanceof MediaDeliveryError) return contentRefusal(error.status, 'CDN unavailable', undefined, error.code)
     // Stream errors are technical issues, not security events
     logError('[STREAM] Video streaming error:', error)
 

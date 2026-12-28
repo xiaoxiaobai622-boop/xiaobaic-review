@@ -627,9 +627,9 @@ export async function s3ProgressiveHead(key: string, signal?: AbortSignal) {
 
 // Reuse the existence HEAD for playback admission. Read the same revision
 // that supplied ContentLength. An ETag is a validator, never a file hash.
-export async function s3PlaybackSnapshot(key: string, checksumScope?: string, cos = false) {
+export async function s3PlaybackSnapshot(key: string, checksumScope?: string, cos: boolean | 'either' = false) {
   const checksum = Boolean(checksumScope && checksumScope === playbackChecksumScope(key))
-  if (cos) playbackChecksumScope(key) // same secure transport requirement
+  if (cos === true) playbackChecksumScope(key) // same secure transport requirement
   const head = await readObjectHead(key, checksum, cos)
   if (!head) return null
   const bucket = getS3Bucket()
@@ -653,6 +653,7 @@ export async function s3PlaybackSnapshot(key: string, checksumScope?: string, co
     /^"[^"\s]+"$/.test(tag) ? createHash('sha256').update(identity).digest('hex') : undefined
   return {
     immutable,
+    etag: tag,
     fullSha256,
     size: head.ContentLength ?? -1,
     versionId: version,
@@ -871,6 +872,14 @@ export async function s3GetPresignedDownloadUrl(
     }),
     { expiresIn: expirySeconds }
   )
+}
+
+// Playback-only entry. Unlike generic presigning this is never allowed to
+// fall through to a bucket URL, even when called during a configuration error.
+export function signCdnPlayback(key: string, ttl: number, fresh: boolean): string {
+  const result = getCdnStreamUrl(key, ttl, fresh ? 'redirect' : false)
+  if (!result) throw new Error('Missing CDN authorization')
+  return result
 }
 
 /** Presigned streaming URL (no Content-Disposition — browser plays inline). */
