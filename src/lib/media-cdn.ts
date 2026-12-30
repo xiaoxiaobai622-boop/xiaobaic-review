@@ -21,12 +21,14 @@ export function mediaCdnEnabled() {
   return true
 }
 
-export function cdnMediaUrl(key: string, ttl: number, fresh = true) {
+export function cdnMediaUrl(
+  key: string, ttl: number, fresh = true, signedUntil?: (unixSeconds: number) => void,
+) {
   if (!mediaCdnEnabled() || !key || /[\\\u0000-\u001f\u007f]/.test(key) ||
       key.split('/').some(p => !p || p === '.' || p === '..') || /%(?:2e|2f|5c|25)/i.test(key)) {
     throw new MediaDeliveryError(409, 'MEDIA_CDN_INVALID_KEY')
   }
-  const signed = signCdnPlayback(key, ttl, fresh)
+  const signed = signCdnPlayback(key, ttl, fresh, signedUntil)
   const url = new URL(signed)
   if (url.origin !== mediaOrigin || url.username || url.password || url.hash ||
       decodeURIComponent(url.pathname.slice(1)) !== key || !url.searchParams.has('auth_key')) {

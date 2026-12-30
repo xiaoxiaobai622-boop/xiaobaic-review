@@ -127,6 +127,8 @@ export async function GET(
       sessionId,
       {
         shareId: token,
+        playbackChain: ['720p', '1080p', '2160p', 'source'].includes(quality)
+          ? shareContext.playbackChain : undefined,
         permissions: linkPermissions(resolved.policy),
         sourceQualityAllowed: quality === 'source',
         skipCacheCheck: quality === 'source' || force ? true : undefined,

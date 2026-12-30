@@ -2,6 +2,7 @@
 
 import { ApiError, attemptRefresh } from './api-client'
 import { getAccessToken } from './token-store'
+import { notifyPlaybackRetirement } from './share-playback-handoff'
 import { SHARE_ERROR_CODES, SHARE_RENEWABLE_CODES } from './share-error-codes'
 
 const PREFIX = 'share_token:'
@@ -97,7 +98,9 @@ export function saveShareToken(slug: string, token: string | null) {
     }
     if (previous !== token) emit(slug, token)
   } catch {
-    // ignore storage failures
+    // Forward a server-issued replacement (or revocation) only to the
+    // existing subscribers for this link. Never cache it across pages.
+    emit(slug, token)
   }
 }
 
@@ -151,7 +154,10 @@ export async function renewShareToken(slug: string, staleToken?: string | null):
       if (!response.ok) return null
       const data = await response.json().catch(() => null)
       const next = typeof data?.shareToken === 'string' ? data.shareToken : null
-      if (next) saveShareToken(slug, next)
+      if (next) {
+        saveShareToken(slug, next)
+        notifyPlaybackRetirement(data.retiredPlayback)
+      }
       return next
     } catch {
       return null

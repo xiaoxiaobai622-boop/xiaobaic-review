@@ -1,4 +1,5 @@
 import { mediaCdnEnabled, MediaDeliveryError } from '@/lib/media-cdn'
+import { progressiveRange } from '@/lib/progressive-range'
 import { redirectVideo } from '@/lib/media-redirect'
 import { verifiedPlayback } from '@/lib/verified-playback'
 import { tutorialPlayback } from '@/lib/playback-rendition'
@@ -21,6 +22,25 @@ async function serve(request: NextRequest, { params }: Context, head: boolean) {
       if (!playback) return unavailable(503)
       const revision = request.nextUrl?.searchParams.get('v')
       if (revision && revision !== playback.revision) return unavailable(410)
+      if (!head && request.headers.has('X-Media-Plan')) {
+        // This is strictly the public, registered revision, never an object
+        // named by the caller. Ordinary GET, HEAD and release checks retain
+        // their existing behaviour. Never redirect a request for metadata.
+        if (request.headers.get('X-Media-Plan') !== '1' || !mediaCdnEnabled() ||
+            revision !== playback.revision || request.nextUrl.searchParams.get('_edge') !== '1' ||
+            !/^[a-f0-9]{32}$/.test(request.nextUrl.searchParams.get('_mp4') || '') ||
+            !playback.path.endsWith('/' + playback.revision + '.mp4')) return unavailable(409)
+        return await progressiveRange(request, {
+          key: playback.path, type: 'video/mp4', source: false, cdn: true,
+          resolve: async () => playback,
+          authorized: async () => !request.signal.aborted && revision === playback.revision,
+          bind: async (identity, immutable) => !!immutable && identity === 'verified:' + playback.revision,
+          hasProof: async () => playback.blocks.revision === playback.revision,
+          // No project/session or private token on this public route. The
+          // transfer supplies Server-Timing for a transient metadata failure.
+          record: () => {},
+        })
+      }
       if (!head && mediaCdnEnabled()) {
         // The stable SSR path carries no bearer URL. Sign only on demand.
         return await redirectVideo(request, playback.path, 3600, playback)
@@ -60,4 +80,21 @@ export function GET(request: NextRequest, context: Context) {
 
 export function HEAD(request: NextRequest, context: Context) {
   return serve(request, context, true)
+}
+
+// A same-origin capability check avoids starting a full video transfer or
+// running the release verifier. An older node returns plain OPTIONS 204.
+export async function OPTIONS(request: NextRequest, context: Context) {
+  const { media } = await context.params
+  const headers = new Headers({ Allow: 'GET, HEAD, OPTIONS', 'Cache-Control': 'no-store' })
+  if (media === 'video' && request.nextUrl.searchParams.get('_edge') === '1') {
+    const copy = onboardingTutorial && tutorialPlayback(onboardingTutorial)
+    if (!copy || request.nextUrl.searchParams.get('v') !== copy.revision) {
+      return new Response(null, { status: 410, headers })
+    }
+    try {
+      if (mediaCdnEnabled()) headers.set('X-Media-Plan', '1')
+    } catch { return new Response(null, { status: 503, headers }) }
+  }
+  return new Response(null, { status: 204, headers })
 }

@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { checkNativeHls } from './native-hls-cases'
 
 // Decode failures are terminal. Unrelated network errors retain their own policy.
 const source = readFileSync(resolve('src/hooks/useHlsSource.ts'), 'utf8')
+const native = readFileSync(resolve('src/lib/native-hls-watch.ts'), 'utf8')
 const failures: string[] = []
 
 function check(ok: boolean, label: string, detail = '') {
@@ -29,8 +31,10 @@ check(
     : '找不到 handleMediaElementError',
 )
 check(
-  Boolean(mediaErrorHandler) && mediaErrorHandler.includes('restartNativeHls()'),
-  'H2 原生 HLS 分支也有独立重载路径（不再一次错误就报网络错误）',
+  mediaErrorHandler.includes('if (nativeWatch) return failNative()') &&
+    !source.includes('restartNativeHls') &&
+    !/activateFallback|setVideoSource|restartHls|\.load\(/.test(between('const failNative', 'function startHlsJs')),
+  'H2 原生 HLS 明确失败后在原位终止，禁止重装和降级',
 )
 check(
   source.includes('const restartHls = () =>') &&
@@ -39,15 +43,13 @@ check(
   'H3 hls.js 重建有 2 次预算，且同一故障只排一次重建（不会把预算瞬间耗光）',
 )
 check(
-  source.includes('const restartNativeHls = () =>') &&
-    source.includes('nativeRestartAttempts >= 2') &&
-    source.includes('nativeRestartTimer !== null') &&
-    source.includes('nativeProbeInFlight') &&
+  source.includes('watchNativeHls(video,') &&
     source.includes("setVideoSource(currentHlsUrl, 'hls')") &&
     source.includes('const atReset = Number.isFinite(media.currentTime) && media.currentTime > 0') &&
     source.includes(': lastPlaybackPosition') &&
-    source.includes('pendingSeekPosition = atReset'),
-  'H4 原生 HLS 重载保留播放位置，且不会并发排多次重载',
+    source.includes('pendingSeekPosition = atReset') &&
+    !/setInterval|\.load\(|\.(src|currentTime)\s*=[^=]/.test(native),
+  'H4 保留原有定位保护，原生监测无轮询、无写入播放地址或位置',
 )
 check(
   Boolean(fragLoadedHandler) &&
@@ -59,9 +61,9 @@ check(
 const playingBlock = between("listenToVideo('playing'", 'listenToVideo(\'loadedmetadata\'')
 check(
   Boolean(playingBlock) &&
-    playingBlock.includes('nativeRestartAttempts = 0') &&
+    playingBlock.includes('if (mediaFailed || nativeWatch) return') &&
     playingBlock.includes('fallbackNetworkAttempts = 0'),
-  'H6 真正播起来后重置原生 HLS 与渐进源的重试预算',
+  'H6 原生 playing 不证明恢复，不重置故障记录，渐进源保持原有预算',
   playingBlock || '找不到 playing 监听',
 )
 check(
@@ -74,8 +76,9 @@ check(
 )
 check(
   source.includes('if (restartTimer !== null) clearTimeout(restartTimer)') &&
-    source.includes('if (nativeRestartTimer !== null) clearTimeout(nativeRestartTimer)'),
-  'H8 组件卸载时清掉两条重载定时器',
+    between('disposed = true', 'video.removeAttribute').includes('nativeWatch?.close()') &&
+    native.includes('cancelVideoFrameCallback') && native.includes('clearTimeout(timer)'),
+  'H8 卸载时清理加载定时器、原生等待与帧订阅',
 )
 const initialAttachBlock = between('window.addEventListener(\'online\', handleOnline)', 'return () => {')
 check(
@@ -96,3 +99,5 @@ if (failures.length > 0) {
 }
 
 console.log('\nHLS 恢复契约 9 项全部通过')
+
+checkNativeHls()

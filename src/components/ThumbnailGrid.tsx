@@ -1,6 +1,6 @@
 'use client'
 
-import Image from 'next/image'
+import { ReviewThumbnail, type ThumbnailSource } from '@/components/share/ReviewThumbnail'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Film, Files, ChevronRight, MessageSquare } from 'lucide-react'
@@ -12,7 +12,7 @@ import VideoReviewStatusBadge from './VideoReviewStatusBadge'
 
 interface ThumbnailGridProps {
   videosByName: Record<string, any[]>
-  thumbnailsByName: Map<string, string>
+  thumbnailsByName: ReadonlyMap<string, ThumbnailSource>
   thumbnailsLoading: boolean
   onVideoSelect: (videoName: string) => void
   projectTitle?: string
@@ -175,7 +175,7 @@ export default function ThumbnailGrid({
                 >
                   <div className="relative w-20 h-12 rounded-md overflow-hidden bg-black border border-border flex-shrink-0">
                     {thumbnailUrl ? (
-                      <Image
+                      <ReviewThumbnail
                         src={thumbnailUrl}
                         alt={name}
                         fill
@@ -247,7 +247,7 @@ export default function ThumbnailGrid({
                     // unoptimized: in S3 mode /api/content/{token} returns a 302 redirect to a
                     // presigned URL — the Next.js image optimizer cannot follow cross-origin
                     // redirects, so we bypass it and let the browser handle the redirect natively.
-                    <Image
+                    <ReviewThumbnail
                       src={thumbnailUrl}
                       alt={name}
                       fill

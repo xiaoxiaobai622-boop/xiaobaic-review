@@ -1,5 +1,5 @@
-// Decide exactly once, before setting src. Restricted contexts and an
-// unresponsive previous worker use the same authorized native CDN redirect.
+// Decide before setting src. Do not wait for a controller if registration
+// is explicitly blocked by the browser or its embedding context.
 let checking: Promise<boolean> | undefined
 export async function hasMediaReader() {
   try {
@@ -26,6 +26,7 @@ export async function hasMediaReader() {
         try {
           const existing = sw.controller
           const reg = await sw.register('/sw.js', { scope: '/', updateViaCache: 'none' })
+          if (!reg) { finish(false); return }
           if (existing && existing === sw.controller && !reg.installing && !reg.waiting) await reg.update()
           if (!finished && sw.controller) probe()
         } catch { finish(false) }

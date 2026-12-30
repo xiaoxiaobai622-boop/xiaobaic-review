@@ -1,14 +1,15 @@
+import { presentedSample, type VideoImpact } from './mp4-impact'
 import type { PlaybackFailureEvent } from './playback-telemetry'
 import { reportObservedFailure } from './playback-observation'
 
 // Called only once the affected control or media request is authorized.
 // A reply or a single "playing" event never establishes recovery.
 export function observeProgressiveAuth(
-  video: HTMLVideoElement, event: PlaybackFailureEvent, done: () => void, after = -1,
+  video: HTMLVideoElement, event: PlaybackFailureEvent, done: () => void, after = -1, impact?: VideoImpact,
 ) {
   if (!video.requestVideoFrameCallback) return () => {}
   let previous = -1, wall = 0, first = 0, start = 0, count = 0
-  let cancelled = false
+  let cancelled = false, witnessed = !impact
   // Keep a separate media timeline even while playing the previous buffer.
   // A missing seeking event must not turn a jump over the affected interval
   // into a new proof one second later. Control-only checks have no byte span.
@@ -24,7 +25,12 @@ export function observeProgressiveAuth(
       }
       cursor = t
     }
-    const valid = t >= after && !video.paused && !video.seeking && Math.abs(t - video.currentTime) < 0.25
+    const playing = !video.paused && !video.seeking && Math.abs(t - video.currentTime) < 0.25
+    if (impact && !witnessed) {
+      if (playing && presentedSample(impact, t)) witnessed = true
+      else if (t > impact.last + 1e-6) { done(); return }
+    }
+    const valid = witnessed && t >= after && playing
     if (!valid || now - wall > 500 || t <= previous || t - previous > 0.4 * Math.max(1, video.playbackRate)) count = 0
     if (valid) {
       if (!count++) { first = now; start = t }

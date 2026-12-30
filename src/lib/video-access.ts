@@ -51,7 +51,8 @@ export async function getCachedVideoAccessToken(
   quality: string,
   sessionId: string,
   permissions?: string[],
-  assetId?: string
+  assetId?: string,
+  playbackChain?: string
 ): Promise<string | null> {
   const redis = getRedis()
   const cacheKey = `video_token_cache:${sessionId}:${videoId}:${quality}:${permissionsFingerprint(permissions)}:${assetId ?? 'none'}`
@@ -60,7 +61,16 @@ export async function getCachedVideoAccessToken(
   if (!cachedToken) return null
 
   const tokenData = await redis.get(`video_access:${cachedToken}`)
-  return tokenData ? cachedToken : null
+  if (!tokenData) return null
+  // The lookup slot is shared by NONE viewers. Its contents must never
+  // transfer another viewer's continuation proof, in either direction.
+  try {
+    const live = JSON.parse(tokenData) as VideoAccessToken
+    if (live.videoId !== videoId || live.projectId !== projectId || live.quality !== quality ||
+        live.sessionId !== sessionId || live.assetId !== assetId || live.playbackChain !== playbackChain ||
+        permissionsFingerprint(live.permissions) !== permissionsFingerprint(permissions)) return null
+    return cachedToken
+  } catch { return null }
 }
 
 interface VideoAccessToken {
@@ -71,6 +81,7 @@ interface VideoAccessToken {
   ipAddress: string
   createdAt: number
   isAdmin: boolean
+  playbackChain?: string
   // Asset-scoped tokens may read that one asset (inline preview or download);
   // playback tokens must never be able to point at an arbitrary asset id.
   assetId?: string
@@ -96,12 +107,12 @@ export async function generateVideoAccessToken(
   quality: string,
   request: NextRequest,
   sessionId: string,
-  options?: { skipCacheCheck?: boolean; shareId?: string; permissions?: string[]; sourceQualityAllowed?: boolean; assetId?: string },
+  options?: { skipCacheCheck?: boolean; playbackChain?: string; shareId?: string; permissions?: string[]; sourceQualityAllowed?: boolean; assetId?: string },
 ): Promise<string> {
   const redis = getRedis()
 
   if (!options?.skipCacheCheck) {
-    const cachedToken = await getCachedVideoAccessToken(videoId, projectId, quality, sessionId, options?.permissions, options?.assetId)
+    const cachedToken = await getCachedVideoAccessToken(videoId, projectId, quality, sessionId, options?.permissions, options?.assetId, options?.playbackChain)
     if (cachedToken) {
       return cachedToken
     }
@@ -120,6 +131,7 @@ export async function generateVideoAccessToken(
     isAdmin: sessionId.startsWith('admin:'),
     assetId: options?.assetId,
     shareId: options?.shareId,
+    playbackChain: options?.playbackChain,
     permissions: options?.permissions,
     sourceQualityAllowed: options?.sourceQualityAllowed === true,
   }

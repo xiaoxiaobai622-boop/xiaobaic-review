@@ -1,4 +1,5 @@
 import { isProtectedStorageDeletion } from './storage-keys'
+import { rangeIdentity } from './playback-identity'
 import {
   S3Client,
   PutObjectCommand,
@@ -139,7 +140,10 @@ export function getCdnObjectUrl(key: string): string {
   return `${baseUrl}/${key.split('/').map(encodeURIComponent).join('/')}`
 }
 
-function getCdnStreamUrl(key: string, expirySeconds: number, refresh: boolean | 'redirect' = false): string | null {
+function getCdnStreamUrl(
+  key: string, expirySeconds: number, refresh: boolean | 'redirect' = false,
+  signedUntil?: (unixSeconds: number) => void,
+): string | null {
   if (process.env.MEDIA_CDN_ENABLED !== 'true') return null
 
   const authKey = process.env.MEDIA_CDN_AUTH_KEY?.trim()
@@ -152,10 +156,12 @@ function getCdnStreamUrl(key: string, expirySeconds: number, refresh: boolean | 
   const cacheKey = `${encodedPath}:${expirySeconds}`
   const cached = cdnUrlCache.get(cacheKey)
   if (!refresh && cached && cached.expiresAt > now + 60) {
+    signedUntil?.(cached.expiresAt)
     return cached.url
   }
 
   const timestamp = now + expirySeconds
+  signedUntil?.(timestamp)
   const rand = refresh ? randomBytes(12).toString('hex') : '0'
   const uid = '0'
   const digest = createHash('md5')
@@ -619,9 +625,7 @@ export async function s3ProgressiveHead(key: string, signal?: AbortSignal) {
       !etag || !/^"[^"\s]+"$/.test(etag) || (versionId && /[,\s]/.test(versionId))) {
     throw new Error('Missing playback validator')
   }
-  const identity = createHash('sha256').update(JSON.stringify([
-    process.env.S3_ENDPOINT, getS3Bucket(), key, versionId, etag, size,
-  ])).digest('hex')
+  const identity = rangeIdentity(process.env.S3_ENDPOINT, getS3Bucket(), key, versionId, etag, size)
   return { size, etag, versionId, identity }
 }
 
@@ -876,8 +880,10 @@ export async function s3GetPresignedDownloadUrl(
 
 // Playback-only entry. Unlike generic presigning this is never allowed to
 // fall through to a bucket URL, even when called during a configuration error.
-export function signCdnPlayback(key: string, ttl: number, fresh: boolean): string {
-  const result = getCdnStreamUrl(key, ttl, fresh ? 'redirect' : false)
+export function signCdnPlayback(
+  key: string, ttl: number, fresh: boolean, signedUntil?: (unixSeconds: number) => void,
+): string {
+  const result = getCdnStreamUrl(key, ttl, fresh ? 'redirect' : false, signedUntil)
   if (!result) throw new Error('Missing CDN authorization')
   return result
 }

@@ -1,3 +1,5 @@
+import { readPreference } from './optional-preferences'
+
 export type ThemeChoice = 'light' | 'mint' | 'dark'
 
 export const THEME_CHOICES: ThemeChoice[] = ['light', 'mint', 'dark']
@@ -10,7 +12,7 @@ function isThemeChoice(value: unknown): value is ThemeChoice {
 }
 
 export function readStoredTheme(): ThemeChoice | null {
-  const saved = localStorage.getItem('theme')
+  const saved = readPreference('theme')
   return isThemeChoice(saved) ? saved : null
 }
 
@@ -41,7 +43,11 @@ export function applyThemeChoice(theme: ThemeChoice): void {
   } else {
     root.removeAttribute('data-theme')
   }
-  document.cookie = 'theme=' + theme + '; path=/; max-age=31536000; SameSite=Lax'
+  try {
+    document.cookie = 'theme=' + theme + '; path=/; max-age=31536000; SameSite=Lax'
+  } catch {
+    // A sandboxed document may only apply its theme in memory.
+  }
 }
 
 /**

@@ -1,5 +1,7 @@
 import Hls, { type HlsConfig, type Loader, type LoaderCallbacks, type LoaderConfiguration, type LoaderContext } from 'hls.js'
 import { interval, responseHeader, retryWait, segmentProblem } from './hls-transfer'
+import { createVodTimeline } from './hls-ts-integrity'
+import { retryWindow } from './hls-retry-window'
 import { reportObservedFailure } from './playback-observation'
 
 export type StreamKind = 'hls' | 'source' | '720p' | '1080p' | '2160p'
@@ -9,6 +11,7 @@ type Lease = {
   videoId: string
   projectId?: string
   manifest: string
+  canRenew?: boolean
   renew: (signal: AbortSignal) => Promise<string | null>
   invalid: () => void
   refuse: (status: number | undefined, details: string, cause: 'auth' | 'unavailable' | 'network') => void
@@ -54,6 +57,23 @@ function checkOwner(url: string, owner: string | null, quality: string | null, v
   if ((owner || content.test(new URL(url).pathname)) && owner !== videoId) throw Error('Different video')
 }
 
+// Only a verified same-origin VOD playlist may supply a relative lifetime.
+// Charge the entire request, including transit and a possible suspended tab.
+// Neither wall clock changes nor sleep on a paused monotonic clock can buy time.
+function clocks() { return { wall: Date.now(), mono: performance.now() } }
+type Deadline = ReturnType<typeof clocks> & { life: number }
+function expiry(raw: string | null, body: string, sent: ReturnType<typeof clocks>): Deadline | undefined {
+  if (!raw || !/^(0|[1-9]\d{0,7})$/.test(raw) || Number(raw) > 14_400_000 ||
+      !/(?:^|\n)#EXT-X-ENDLIST\s*(?:\n|$)/.test(body)) return
+  return { ...sent, life: Number(raw) }
+}
+function left(d: Deadline) {
+  return d.life - Math.max(0, Date.now() - d.wall, performance.now() - d.mono)
+}
+class LeaseRefusal extends Error {
+  constructor(readonly status: number, readonly causeName: 'auth' | 'network' | 'unavailable') { super('Lease refused') }
+}
+
 // One instance per attached MediaSource. A refusal is intercepted before the
 // HLS error controller retries the old URL or destroys buffered data.
 export function hlsLease(options: Lease) {
@@ -91,10 +111,13 @@ export function hlsLease(options: Lease) {
   let lastRenewal = -Infinity
   let auth: Failure | undefined
   let live = false
+  let timeline: ReturnType<typeof createVodTimeline> | undefined
+  let deadline: Deadline | undefined
 
   function record(issue: Failure, recovered: boolean) {
     reportObservedFailure(video, { ...issue, videoId, projectId, quality: 'hls',
-      hlsErrorType: 'networkError', sourceQuality: false, recovered, fallback: false,
+      hlsErrorType: issue.hlsErrorDetails.startsWith('fragTransport') ? 'transportIntegrity' : 'networkError',
+      sourceQuality: false, recovered, fallback: false,
       position: video.currentTime })
   }
 
@@ -165,7 +188,7 @@ export function hlsLease(options: Lease) {
 
   async function refresh(signal: AbortSignal) {
     const result = await options.renew(signal)
-    if (!result || closed || signal.aborted) throw Error('Not authorized')
+    if (!result || closed || signal.aborted) throw new LeaseRefusal(0, 'auth')
     const next = new URL(result, location.href)
     if (next.origin !== new URL(root).origin || next.href === root || next.username || next.password) {
       throw Error('Unchanged or unrelated authorization')
@@ -176,6 +199,7 @@ export function hlsLease(options: Lease) {
           next.searchParams.get('manifest') !== previous.searchParams.get('manifest')) throw Error('Invalid content token')
       next.searchParams.set('_hls_retry', '1')
     }
+    let renewedDeadline: Deadline | undefined
     const updates = new Map([[root, next.href]])
     const replacements = new Map<string, ReturnType<typeof playlistIndex>>()
     // Only the already loaded playlist tree is read. Never switch levels or
@@ -183,10 +207,21 @@ export function hlsLease(options: Lease) {
     for (const [old, index] of playlists) {
       const target = updates.get(old)
       if (!target || target === old) throw Error('Playlist not renewed')
+      const sent = clocks()
       const response = await fetch(target, { signal, cache: 'no-store', redirect: 'error' })
-      if (!response.ok) throw Error('Playlist refused')
+      if (response.status !== 200) {
+        const code = response.status
+        throw new LeaseRefusal(code, code === 401 || code === 403 ? 'auth'
+          : code >= 500 || code === 408 ? 'network' : 'unavailable')
+      }
       checkOwner(target, response.headers.get('X-Playback-Video'), response.headers.get('X-Playback-Quality'), videoId)
-      const updated = playlistIndex(await response.text(), target)
+      const body = await response.text()
+      const updated = playlistIndex(body, target)
+      const url = new URL(target)
+      if (url.origin === location.origin && content.test(url.pathname)) {
+        const end = expiry(response.headers.get('X-Playback-Segment-Ms'), body, sent)
+        if (end && (!renewedDeadline || left(end) < left(renewedDeadline))) renewedDeadline = end
+      }
       if (updated.layout !== index.layout) throw Error('Playlist changed')
       index.urls.forEach((before, i) => updates.set(before, updated.urls[i]))
       replacements.set(target, updated)
@@ -197,7 +232,55 @@ export function hlsLease(options: Lease) {
     playlists.clear()
     for (const [key, value] of replacements) playlists.set(key, value)
     root = next.href
+    deadline = renewedDeadline
     generation++
+  }
+
+  // Offline recovery cannot trust a previously issued CDN URL alone. Read
+  // only the owning media playlist through the live content grant. Require the
+  // same rendition, timeline, segment URI (except signature) and range.
+  async function resumeFragment(sent: string, signal: AbortSignal) {
+    for (const [owner, index] of playlists) {
+      const slot = index.urls.indexOf(sent)
+      if (slot < 0) continue
+      const target = new URL(owner)
+      if (target.origin !== location.origin || !content.test(target.pathname)) break
+      target.searchParams.set('_hls_format', '2')
+      target.searchParams.set('_hls_retry', '1')
+      const response = await fetch(target, {
+        signal, credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', redirect: 'error',
+      })
+      if (response.status !== 200) throw Error('Playlist refused')
+      checkOwner(target.href, response.headers.get('X-Playback-Video'), response.headers.get('X-Playback-Quality'), videoId)
+      const current = playlistIndex(await response.text(), target.href)
+      if (current.layout !== index.layout || !current.urls[slot]) throw Error('Playlist changed')
+      return current.urls[slot]
+    }
+    throw Error('Unverified offline segment')
+  }
+
+  // No periodic polling or speculative media requests. The first pending
+  // read near expiry and any parallel audio/video reads share one exchange.
+  function prepare(ctx: LoaderContext) {
+    if (closed || renewing || live || options.canRenew === false || !deadline || left(deadline) > 60_000) return
+    const fail = (error: unknown) => {
+      if (closed) return
+      const cause = error instanceof LeaseRefusal ? error.causeName :
+        error instanceof TypeError ? 'network' : 'unavailable'
+      const status = error instanceof LeaseRefusal ? error.status : 0
+      refuse(begin(ctx, cause, status, 'manifestLeaseRefreshError'))
+    }
+    if (performance.now() - lastRenewal < 30_000) { fail(new Error('Stale lease')); return }
+    lastRenewal = performance.now()
+    auth = undefined
+    controller = new AbortController()
+    const timer = setTimeout(() => fail(new LeaseRefusal(0, 'network')), 8000)
+    renewing = refresh(controller.signal).then(() => {
+      if (deadline && left(deadline) <= 60_000) throw Error('Stale lease')
+    }).catch(fail).finally(() => {
+      clearTimeout(timer)
+      renewing = null
+    })
   }
 
   function authorize(ctx: LoaderContext, status: number, details: string) {
@@ -238,6 +321,7 @@ export function hlsLease(options: Lease) {
       const fragment = ctx.type === 'media-fragment'
       const details = fragment ? 'fragLoadError' : ctx.type + 'LoadError'
       let issue: Failure | undefined
+      let resumed: string | undefined
       let replacement = false
       const replace = () => {
         if (closed || this.cancelled || replacement) return
@@ -250,8 +334,9 @@ export function hlsLease(options: Lease) {
       }
       const run = () => {
         if (closed || this.cancelled) return
+        const sentAt = playlist ? clocks() : undefined
         const requestGeneration = generation
-        const sent = aliases.get(original) ?? original
+        const sent = resumed ?? aliases.get(original) ?? original
         const request = new URL(sent)
         const localPlaylist = playlist && request.origin === location.origin && content.test(request.pathname)
         if (localPlaylist) request.searchParams.set('_hls_format', '2')
@@ -268,7 +353,8 @@ export function hlsLease(options: Lease) {
           }
           if (status === 401 || status === 403) {
             if (!aliases.has(sent) || aliases.get(sent) === sent) authorize(ctx, status, reason)
-            issue = auth
+            if (closed) return
+            issue = auth ?? begin(ctx, 'auth', status, reason)
             void Promise.resolve(renewing).then(() => {
               if (closed || this.cancelled) return
               if (!aliases.get(original) || aliases.get(original) === sent) { refuse(issue); return }
@@ -283,22 +369,18 @@ export function hlsLease(options: Lease) {
           if (wait === undefined) { refuse(issue); return }
           // Failures are owned by this request. Neither the inner XHR nor
           // the outer hls.js error controller receives another retry budget.
-          const until = performance.now() + wait
-          const attempt = () => {
+          const stop = retryWindow(video, wait, async signal => {
+            if (fragment) resumed = await resumeFragment(sent, signal)
+          }, () => {
             if (closed || this.cancelled) return
             if (generation !== requestGeneration || (aliases.get(original) ?? original) !== sent) {
               refuse(issue)
               return
             }
-            const left = until - performance.now()
-            if (left > 0) { timer = setTimeout(attempt, Math.ceil(left)); return }
             replace()
-          }
-          let timer = setTimeout(attempt, wait)
-          const deadline = setTimeout(() => refuse(issue), 5000)
+          }, () => refuse(issue))
           const cancel = () => {
-            clearTimeout(timer)
-            clearTimeout(deadline)
+            stop()
             retrying.delete(cancel)
             this.cancelRetry = undefined
           }
@@ -326,7 +408,17 @@ export function hlsLease(options: Lease) {
                   /^(?:application|audio)\/(?:vnd\.apple\.mpegurl|x-mpegurl|mpegurl)(?:;|$)/i.test(responseHeader(network, 'Content-Type') ?? '')
                 if (!legacy) checkOwner(sent, owner, quality, videoId)
                 if (typeof response.data !== 'string') throw Error('Missing playlist')
+                if ((context.type === 'manifest' || context.type === 'level') &&
+                    response.data.includes('#EXT-X-TARGETDURATION:')) {
+                  timeline = /(?:^|\n)#EXT-X-ENDLIST\s*(?:\n|$)/.test(response.data) &&
+                    !/#EXT-X-(?:PART:|SKIP:|PLAYLIST-TYPE:EVENT|I-FRAMES-ONLY)/.test(response.data)
+                    ? createVodTimeline() : undefined
+                }
                 playlists.set(sent, playlistIndex(response.data, response.url || sent))
+                if (!legacy && localPlaylist && sentAt && response.url === request.href) {
+                  const end = expiry(responseHeader(network, 'X-Playback-Segment-Ms'), response.data, sentAt)
+                  if (end && (!deadline || left(end) < left(deadline))) deadline = end
+                }
                 if (response.data.includes('#EXT-X-TARGETDURATION:')) live = !/#EXT-X-(ENDLIST|PLAYLIST-TYPE:VOD)/.test(response.data)
               } catch {
                 if (issue) refuse(issue)
@@ -334,7 +426,7 @@ export function hlsLease(options: Lease) {
                 return
               }
             }
-            const invalid = segmentProblem(context, response, network)
+            const invalid = segmentProblem(context, response, network, timeline)
             if (invalid) { refuse(issue ?? begin(ctx, 'unavailable', response.code || 0, invalid)); return }
             if (generation === requestGeneration && !renewing) delivered(issue, context)
             if (typeof response.data === 'string' || response.data instanceof ArrayBuffer) {
@@ -346,8 +438,19 @@ export function hlsLease(options: Lease) {
           onError: (error, _context, network) => failed(error.code, network),
         })
       }
-      if (renewing) void renewing.then(run)
-      else run()
+      if (!playlist) prepare(ctx)
+      if (renewing) {
+        const old = aliases.get(original) ?? original
+        const nearExpiry = !playlist && deadline && left(deadline) <= 60_000
+        void renewing.then(() => {
+          if (closed || this.cancelled) return
+          if (nearExpiry && (aliases.get(original) ?? original) === old) {
+            refuse(begin(ctx, 'unavailable', 0, 'manifestLeaseUnchanged'))
+            return
+          }
+          run()
+        })
+      } else run()
     }
   }
   return { loader: LeaseLoader, close, pending: () => Boolean(renewing || retrying.size) }

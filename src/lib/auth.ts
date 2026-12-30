@@ -80,6 +80,9 @@ interface PlatformRefreshPayload extends jwt.JwtPayload {
 
 export interface SharePayload extends jwt.JwtPayload {
   type: 'share'
+  // Random to each initial bearer, even on NONE links whose accounting
+  // session can be shared by independent browsers behind the same address.
+  playbackChain?: string
   shareId: string
   projectId: string
   permissions: string[]
@@ -180,6 +183,7 @@ function signAdminRefresh(user: AuthUser, sessionId: string, rotationId: string)
 }
 
 export function signShareToken(params: {
+  playbackChain?: string
   shareId: string
   projectId: string
   permissions: string[]
@@ -196,6 +200,7 @@ export function signShareToken(params: {
   const sessionId = params.sessionId || crypto.randomBytes(16).toString('base64url')
   const payload: SharePayload = {
     type: 'share',
+    playbackChain: params.playbackChain ?? crypto.randomBytes(24).toString('base64url'),
     shareId: params.shareId,
     projectId: params.projectId,
     permissions: params.permissions,

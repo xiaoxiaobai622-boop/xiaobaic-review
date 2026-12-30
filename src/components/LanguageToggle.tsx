@@ -1,5 +1,6 @@
 'use client'
 
+import { readPreference, writePreference } from '@/lib/optional-preferences'
 import { Check, ChevronDown, Languages } from 'lucide-react'
 import { useEffect, useState, useCallback, useId, useRef } from 'react'
 import { cn } from '@/lib/utils'
@@ -49,7 +50,7 @@ export default function LanguageToggle({ onChange, className, row = false, compa
       const { defaultLanguage, locales } = await fetchLanguageSettings()
 
       // Priority: localStorage > browser language > admin default
-      const saved = localStorage.getItem('shareLanguage')
+      const saved = readPreference('shareLanguage')
       if (saved) {
         setLocale(saved)
         onChange?.(saved)
@@ -74,7 +75,7 @@ export default function LanguageToggle({ onChange, className, row = false, compa
 
   const changeLanguage = (nextLocale: string) => {
     setLocale(nextLocale)
-    localStorage.setItem('shareLanguage', nextLocale)
+    writePreference('shareLanguage', nextLocale)
     onChange?.(nextLocale)
 
     // Dispatch event for ShareLocaleProvider to pick up

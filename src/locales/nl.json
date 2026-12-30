@@ -1135,6 +1135,8 @@
     "previewQuality": "Voorbeeld",
     "sourceQualityFallback": "Bronkwaliteit is tijdelijk niet beschikbaar. Terug naar voorbeeld.",
     "qualityFallback": "Deze kwaliteit is tijdelijk niet beschikbaar. Overgeschakeld naar voorbeeldkwaliteit.",
+    "nativeGap": "Van {start} tot {end} s is geen nieuw beeld waargenomen. Mogelijk is dit een stilstaand beeld.",
+    "nativeStopped": "Het afspelen liep vast en is gestopt bij {time} seconden.",
     "retryPlayback": "Opnieuw proberen",
     "reconnectingSource": "Opnieuw verbinden met de videobron…",
     "sourceQualityUnavailable": "Bronkwaliteit niet beschikbaar: download het originele bestand.",

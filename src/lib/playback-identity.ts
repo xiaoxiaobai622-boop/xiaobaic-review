@@ -3,6 +3,12 @@ import type { Readable } from 'node:stream'
 
 export const digest = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 export const shaPattern = /^[a-f0-9]{64}$/
+// Keep the existing Range identity byte-for-byte identical. Offline receipts
+// refer to this exact storage snapshot, never to a browser-supplied key.
+export function rangeIdentity(endpoint: string | undefined, bucket: string, key: string,
+  versionId: string | undefined, etag: string, size: number) {
+  return digest(JSON.stringify([endpoint, bucket, key, versionId, etag, size]))
+}
 export type Identity = { bytes: number; sha256: string }
 export type Evidence = { mode: 'version' | 'cos' | 'checksum' | 'local'; proof: string }
 export function needsAvcReview(codec?: string | null, width?: number | null, height?: number | null) {

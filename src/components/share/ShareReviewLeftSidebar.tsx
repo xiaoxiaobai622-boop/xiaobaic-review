@@ -1,6 +1,6 @@
 'use client'
 
-import Image from 'next/image'
+import { ReviewThumbnail, type ThumbnailSource } from '@/components/share/ReviewThumbnail'
 import { useEffect, useMemo } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { Check, CheckCircle2, Film, MessageSquare, PanelLeftClose } from 'lucide-react'
@@ -15,7 +15,7 @@ interface ShareReviewLeftSidebarProps {
   open: boolean
   category: ShareCategory | null
   videosByName: Record<string, any[]>
-  thumbnailsByName: Map<string, string>
+  thumbnailsByName: ReadonlyMap<string, ThumbnailSource>
   activeVideoName: string
   comments?: Array<{ videoId?: string | null }>
   projectId?: string
@@ -158,7 +158,7 @@ export default function ShareReviewLeftSidebar({
                   >
                     <span className="relative block aspect-video w-[72px] shrink-0 overflow-hidden rounded-[4px] bg-black">
                       {thumbnailUrl ? (
-                        <Image
+                        <ReviewThumbnail
                           src={thumbnailUrl}
                           alt={name}
                           fill

@@ -53,18 +53,42 @@ export function observePresentation(video: HTMLVideoElement, id: string, selecti
   }
 }
 
-export function reportObservedFailure(video: HTMLVideoElement | null, event: PlaybackFailureEvent) {
+// One per terminal event, before the source is detached. The media clock
+// is distinct from the PTS of the last picture. A default zero on an empty
+// element is not a confirmed position; never borrow another video's clock.
+export function terminalEvidence(video: HTMLVideoElement | null, videoId?: string, lastPosition?: number) {
+  const record = video ? observed.get(video) : undefined
+  const presented = record && record.id === videoId && record.frame
+  const time = video?.currentTime
+  const position = typeof time === 'number' && Number.isFinite(time) && (time > 0 || (time === 0 && presented))
+    ? time : typeof lastPosition === 'number' && Number.isFinite(lastPosition) && lastPosition > 0
+      ? lastPosition : undefined
+  return {
+    incidentId: globalThis.crypto?.randomUUID?.() ?? Date.now() + '-' + Math.random().toString(36).slice(2),
+    position,
+  }
+}
+
+// Capture only presentation facts, never a reference to a different
+// installation's frame, mutable selection ref or the element itself.
+export function capturePresentation(video: HTMLVideoElement | null, videoId?: string | null) {
   const source = video ? observed.get(video) : undefined
-  const record = source && source.id === event.videoId ? source : undefined
+  const record = source && source.id === videoId ? source : undefined
   const frame = record?.frame
   const selection = record?.selection
-  const requestedQuality = event.quality
-  const actualQuality = presentedTier(frame?.width, frame?.height)
-  const measured = {
-    ...event, requestedQuality, actualQuality, quality: actualQuality,
-    protocol: requestedQuality === 'hls' ? 'hls' : 'progressive',
+  return {
+    actualQuality: presentedTier(frame?.width, frame?.height),
     selection: typeof selection === 'string' ? selection : selection?.current,
     presentedWidth: frame?.width, presentedHeight: frame?.height,
+  }
+}
+
+export function reportObservedFailure(video: HTMLVideoElement | null, event: PlaybackFailureEvent,
+  presentation = capturePresentation(video, event.videoId)) {
+  const requestedQuality = event.quality
+  const measured = {
+    ...event, ...presentation, requestedQuality, quality: presentation.actualQuality,
+    protocol: requestedQuality === 'hls' ? 'hls' : 'progressive',
   }
   reportPlaybackFailure(measured)
 }

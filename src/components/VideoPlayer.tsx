@@ -17,6 +17,7 @@ import AnnotationCanvas from './AnnotationCanvas'
 import AnnotationToolbar from './AnnotationToolbar'
 import { useAnnotationDrawing } from '@/hooks/useAnnotationDrawing'
 import { AnnotationData, type DrawingTool } from '@/types/annotations'
+import { FrameStepClock } from '@/lib/frame-step'
 import { secondsToTimecode } from '@/lib/timecode'
 import { logError } from '@/lib/logging'
 import { filterCommentsForVideo } from '@/lib/video-comment-filter'
@@ -24,7 +25,7 @@ import { useHlsSource, type PlaybackFailureCause, type PlaybackFailureInfo, type
 import { useStorageProvider } from '@/components/StorageConfigProvider'
 import { previewMenuTiers } from '@/lib/video-playback'
 import { presentedTier } from '@/lib/presentation-quality'
-import { reportObservedFailure } from '@/lib/playback-observation'
+import { reportObservedFailure, terminalEvidence } from '@/lib/playback-observation'
 import {
   clipPreferredQuality,
   isLocal1080StatusKnown,
@@ -361,6 +362,7 @@ export default function VideoPlayer({
   const streamAuthRecoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const recoverySeekRef = useRef<PendingSeek | null>(null)
   const lastFailureAtRef = useRef(0)
+  const manualNativeRetry = useRef<NonNullable<PlaybackFailureInfo['nativeIssue']> | null>(null)
   const tRef = useRef(t)
   useEffect(() => {
     tRef.current = t
@@ -420,8 +422,8 @@ export default function VideoPlayer({
   const hasInitiallySeenRef = useRef(false) // Track if initial seek already happened
   const lastTimeUpdateRef = useRef(0) // Throttle cross-component position events
   const currentTimeRef = useRef(0)
-  const presentedTimeRef = useRef<number | null>(null)
-  const drawingEntryPendingRef = useRef(false)
+  const frameClock = useRef(new FrameStepClock())
+  const drawingEntryPendingRef = useRef<(() => void) | null>(null)
   const playIntentRef = useRef(false)
   // 只在“进入审片自动起播”这一种情况下允许一次静音兜底；用户的点播/深链 seek 不走它。
   const autoplayFallbackPendingRef = useRef(false)
@@ -726,7 +728,11 @@ export default function VideoPlayer({
       : currentTimeRef.current > 0
         ? currentTimeRef.current
         : lastInstalledPositionRef.current
-    lastFailureAtRef.current = failureTime
+    lastFailureAtRef.current = info.nativeIssue?.position ?? failureTime
+    if (info.nativeIssue) {
+      currentTimeRef.current = info.nativeIssue.position
+      setCurrentTimeState(info.nativeIssue.position)
+    }
     playIntentRef.current = false
     pendingSeekRef.current = null
     seekDriftRef.current = null
@@ -741,7 +747,8 @@ export default function VideoPlayer({
       setVideoLoadFailure(info)
       setVideoLoadFailed(true)
       if (info.reported) return
-      reportObservedFailure(videoRef.current, {
+      reportObservedFailure(videoAtError, {
+        ...terminalEvidence(videoAtError, selectedVideo?.id),
         cause: info.cause,
         httpStatus: info.httpStatus,
         probeStatus: info.probeStatus,
@@ -853,7 +860,7 @@ export default function VideoPlayer({
     }
   }, [selectedVideo?.id, projectId, resolvedPlaybackQuality])
 
-  const { isUsingHls } = useHlsSource({
+  const { isUsingHls, nativeWait, nativeReview } = useHlsSource({
     videoRef,
     hlsUrl: activeHlsUrl,
     videoId: selectedVideo?.id,
@@ -869,7 +876,7 @@ export default function VideoPlayer({
     onPlaybackError: handlePlaybackError,
     onPlaybackRecovered: handlePlaybackRecovered,
     onPlaybackRecovering: () => setReconnectingSource(true),
-    initialPosition: retryStartTime,
+    initialPosition: retryStartTime, manualNativeRetry, nativeVersion: selectedVideoData?.version,
   })
 
   useEffect(() => {
@@ -932,24 +939,32 @@ export default function VideoPlayer({
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
+    const tracker = frameClock.current
+    const fps = selectedVideo?.fps || 24
+    tracker.reset()
     let active = true
-    const onSeeked = () => {
-      presentedTimeRef.current = video.currentTime
+    let handle: number | undefined
+    const clear = () => tracker.seek(video.currentTime, fps, video)
+    const release = () => { if (!video.paused) tracker.resume() }
+    const onPresented: VideoFrameRequestCallback = (_now, meta) => {
+      if (!active || videoRef.current !== video) return
+      if (tracker.present(meta.mediaTime, video.currentTime, fps, video.seeking, video)) {
+        drawingEntryPendingRef.current?.()
+      }
+      handle = video.requestVideoFrameCallback(onPresented)
     }
-    const onPresented = (_now: number, meta: { mediaTime: number }) => {
-      if (!active) return
-      presentedTimeRef.current = meta.mediaTime
-      video.requestVideoFrameCallback(onPresented)
-    }
-    video.addEventListener('seeked', onSeeked)
-    if (typeof video.requestVideoFrameCallback === 'function') {
-      video.requestVideoFrameCallback(onPresented)
-    }
+    video.addEventListener('seeking', clear)
+    video.addEventListener('play', release)
+    if (typeof video.requestVideoFrameCallback === 'function') handle = video.requestVideoFrameCallback(onPresented)
     return () => {
       active = false
-      video.removeEventListener('seeked', onSeeked)
+      if (handle !== undefined) video.cancelVideoFrameCallback?.(handle)
+      video.removeEventListener('seeking', clear)
+      video.removeEventListener('play', release)
+      drawingEntryPendingRef.current = null
+      tracker.reset()
     }
-  }, [activeVideoUrl, activeHlsUrl])
+  }, [activeVideoUrl, activeHlsUrl, selectedVideo?.id, selectedVideo?.fps])
 
   // 播控条和评论输入框跟着 16:9 画面走，而不是铺满更宽的播放器栏。
   useLayoutEffect(() => {
@@ -975,11 +990,8 @@ export default function VideoPlayer({
   const visibleFrameTime = useCallback(() => {
     const video = videoRef.current
     if (!video) return currentTimeRef.current
-    // A seek in flight has not presented its target frame yet, but currentTime
-    // already holds that target.
-    if (video.seeking || presentedTimeRef.current === null) return video.currentTime
-    return presentedTimeRef.current
-  }, [])
+    return frameClock.current.annotationTime(video, selectedVideo?.fps || 24)
+  }, [selectedVideo?.fps])
 
   useEffect(() => {
     const handleEnterDrawing = (event: Event) => {
@@ -995,7 +1007,7 @@ export default function VideoPlayer({
       const fps = selectedVideo?.fps || 24
       const video = videoRef.current
       const begin = (seconds: number) => {
-        drawingEntryPendingRef.current = false
+        drawingEntryPendingRef.current = null
         setDrawingTimecodeStart(secondsToTimecode(seconds, fps))
         setDrawingTimecodeEnd(detail?.timecodeEnd || null)
         setIsDrawingMode(true)
@@ -1006,17 +1018,14 @@ export default function VideoPlayer({
       // Freeze first: pausing can still leave one more frame on screen, and the
       // reviewer annotates whatever the drawing surface ends up showing.
       pausePlayback()
-      drawingEntryPendingRef.current = true
-
       if (video && typeof video.requestVideoFrameCallback === 'function') {
-        const timer = window.setTimeout(() => {
-          if (drawingEntryPendingRef.current) begin(presentedTimeRef.current ?? video.currentTime)
-        }, 150)
-        video.requestVideoFrameCallback((_now, meta) => {
+        const ready = () => {
+          if (drawingEntryPendingRef.current !== ready) return
           window.clearTimeout(timer)
-          if (!drawingEntryPendingRef.current) return
-          begin(meta.mediaTime)
-        })
+          begin(visibleFrameTime())
+        }
+        const timer = window.setTimeout(ready, 150)
+        drawingEntryPendingRef.current = ready
         return
       }
 
@@ -1027,7 +1036,7 @@ export default function VideoPlayer({
     return () => {
       window.removeEventListener('enterDrawingMode', handleEnterDrawing)
     }
-  }, [selectedVideo?.fps, isDrawingMode, annotationDrawing, pausePlayback])
+  }, [selectedVideo?.fps, isDrawingMode, annotationDrawing, pausePlayback, visibleFrameTime])
 
   const handleDrawingCancel = useCallback(() => {
     setIsDrawingMode(false)
@@ -1288,9 +1297,10 @@ export default function VideoPlayer({
 
   const retryPlayback = useCallback(() => {
     const video = videoRef.current
-    const at = lastFailureAtRef.current ||
+    manualNativeRetry.current = activeHlsUrl ? (videoLoadFailed ? videoLoadFailure?.nativeIssue ?? null : nativeReview) : null
+    const at = manualNativeRetry.current?.position ?? (lastFailureAtRef.current ||
       (video && Number.isFinite(video.currentTime) ? video.currentTime : 0) ||
-      currentTimeRef.current
+      currentTimeRef.current)
     setRetryStartTime(at > 0.1 ? at : null)
     playIntentRef.current = true
     streamAuthRetryRef.current = null
@@ -1300,7 +1310,7 @@ export default function VideoPlayer({
     setQualityFallbackNotice(null)
     setForcePreviewForQuality(false)
     setRetryNonce((value) => value + 1)
-  }, [])
+  }, [activeHlsUrl, videoLoadFailed, videoLoadFailure, nativeReview])
 
   useLayoutEffect(() => {
     playbackSelection.current = 'default'
@@ -1556,6 +1566,17 @@ export default function VideoPlayer({
   }, [playbackSpeed])
 
 
+  const handleFrameStep = useCallback((direction: 'forward' | 'backward') => {
+    const video = videoRef.current
+    if (!video || !selectedVideo?.fps || video.error) return
+    const target = frameClock.current.step(video.currentTime, selectedVideo.fps,
+      video.duration, direction === 'forward', video.seeking)
+    handleTimelineSeek(target, false)
+    window.dispatchEvent(new CustomEvent('videoTimeUpdated', {
+      detail: { time: target, videoId: selectedVideoIdRef.current },
+    }))
+  }, [handleTimelineSeek, selectedVideo?.fps])
+
   // Keyboard shortcuts: Ctrl+Space (play/pause), Ctrl+,/. (speed), Ctrl+/ (reset speed), Ctrl+J/L (frame step)
   useEffect(() => {
     const handleKeyboard = (e: KeyboardEvent) => {
@@ -1604,36 +1625,10 @@ export default function VideoPlayer({
         return
       }
 
-      // Ctrl+J: Go back one frame
-      if (e.ctrlKey && e.code === 'KeyJ') {
+      if (e.ctrlKey && (e.code === 'KeyJ' || e.code === 'KeyL')) {
         e.preventDefault()
         e.stopPropagation()
-        if (!selectedVideo?.fps) return
-
-        const frameDuration = 1 / selectedVideo.fps
-        const newTime = Math.max(0, video.currentTime - frameDuration)
-        handleTimelineSeek(newTime, false)
-        window.dispatchEvent(new CustomEvent('videoTimeUpdated', {
-          detail: { time: currentTimeRef.current, videoId: selectedVideoIdRef.current }
-        }))
-        return
-      }
-
-      // Ctrl+L: Go forward one frame
-      if (e.ctrlKey && e.code === 'KeyL') {
-        e.preventDefault()
-        e.stopPropagation()
-        if (!selectedVideo?.fps) return
-
-        const frameDuration = 1 / selectedVideo.fps
-        const duration = Number.isFinite(video.duration) ? video.duration : undefined
-        const newTime = duration
-          ? Math.min(duration, video.currentTime + frameDuration)
-          : video.currentTime + frameDuration
-        handleTimelineSeek(newTime, false)
-        window.dispatchEvent(new CustomEvent('videoTimeUpdated', {
-          detail: { time: currentTimeRef.current, videoId: selectedVideoIdRef.current }
-        }))
+        handleFrameStep(e.code === 'KeyL' ? 'forward' : 'backward')
         return
       }
     }
@@ -1643,11 +1638,11 @@ export default function VideoPlayer({
     return () => {
       window.removeEventListener('keydown', handleKeyboard, { capture: true })
     }
-  }, [selectedVideo, togglePlayback, handleTimelineSeek])
+  }, [selectedVideo, togglePlayback, handleFrameStep])
 
   const handleTimeUpdate = useCallback(() => {
     const video = videoRef.current
-    if (!video) return
+    if (!video || (!video.hasAttribute('src') && !video.currentSrc && lastFailureAtRef.current > 0)) return
 
     const time = clampMediaTime(video, video.currentTime)
     const previousSample = previousSampleRef.current
@@ -1792,24 +1787,6 @@ export default function VideoPlayer({
     }
   }, [])
 
-  const handleFrameStep = useCallback((direction: 'forward' | 'backward') => {
-    if (!videoRef.current || !selectedVideo?.fps) return
-
-    const frameDuration = 1 / selectedVideo.fps
-    const newTime = direction === 'forward'
-      ? Math.min(videoDuration, videoRef.current.currentTime + frameDuration)
-      : Math.max(0, videoRef.current.currentTime - frameDuration)
-
-    handleTimelineSeek(newTime, false)
-    
-    window.dispatchEvent(new CustomEvent('videoTimeUpdated', {
-      detail: { time: currentTimeRef.current, videoId: selectedVideoIdRef.current }
-    }))
-    window.dispatchEvent(new CustomEvent('videoPositionChanged', {
-      detail: { time: currentTimeRef.current, videoId: selectedVideoIdRef.current }
-    }))
-  }, [handleTimelineSeek, selectedVideo?.fps, videoDuration])
-
   const resetControlsTimeout = useCallback(() => {
     if (controlsTimeoutRef.current) {
       clearTimeout(controlsTimeoutRef.current)
@@ -1882,7 +1859,7 @@ export default function VideoPlayer({
     }
     const handlePause = () => {
       setIsPlaying(false)
-      if (Number.isFinite(video.currentTime)) {
+      if (Number.isFinite(video.currentTime) && (video.hasAttribute('src') || video.currentSrc || !lastFailureAtRef.current)) {
         const pendingSeek = pendingSeekRef.current
         const actualTime = clampMediaTime(video, video.currentTime)
         // A pause emitted during a source reset can still expose the previous
@@ -2124,7 +2101,12 @@ export default function VideoPlayer({
 
   const handleApprove = useCallback(async () => {
     if (activeVideoName) {
-      sessionStorage.setItem('approvedVideoName', activeVideoName)
+      try {
+        sessionStorage.setItem('approvedVideoName', activeVideoName)
+      } catch {
+        // Remembering the last selection is optional. Approval still goes
+        // through its original authorized handler below.
+      }
     }
     if (onApprove) {
       await onApprove()
@@ -2146,7 +2128,7 @@ export default function VideoPlayer({
       {/* Video Player Container */}
       <div
         ref={containerRef}
-        aria-busy={isBuffering}
+        aria-busy={isBuffering || Boolean(nativeWait)}
         className={`relative w-full ${
                   fillContainer ? 'lg:flex lg:min-h-0 lg:flex-1 lg:flex-col' : 'flex-shrink min-h-0 lg:order-1'
         } ${isPlaying && !showControls ? 'cursor-none' : ''}`}
@@ -2194,7 +2176,7 @@ export default function VideoPlayer({
               <GuideOverlay videoRef={videoRef} containerRef={videoWrapperRef} aspect={guideAspect} maskVisible={guideMaskVisible} />
               <PlatformPreviewOverlay videoRef={videoRef} containerRef={videoWrapperRef} platform={previewPlatform} />
 
-              {isBuffering && !videoLoadFailed && (
+              {(isBuffering || nativeWait) && !videoLoadFailed && (
                 <div
                   className="pointer-events-none absolute inset-0 z-[15] flex items-center justify-center"
                   role="status"
@@ -2202,18 +2184,22 @@ export default function VideoPlayer({
                 >
                   <span className="inline-flex items-center justify-center rounded-full bg-black/55 p-3 text-white shadow-lg">
                     <LoaderCircle className="h-6 w-6 animate-spin" aria-hidden="true" />
-                    <span className="sr-only">{t('loadingVideo')}</span>
+                    {nativeWait ? (
+                      <span className="ml-2 text-sm">视频数据尚未到达，正在等待播放。</span>
+                    ) : <span className="sr-only">{t('loadingVideo')}</span>}
                   </span>
                 </div>
               )}
 
               {videoLoadFailed && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background/80 p-4 text-center text-sm text-muted-foreground">
-                  <div>{PLAYBACK_FAILURE_MESSAGES[
-                    videoLoadFailure?.cause === 'unsupported' && typeof navigator !== 'undefined' && navigator.onLine === false
-                      ? 'network'
-                      : (videoLoadFailure?.cause ?? 'network')
-                  ]}</div>
+                  <div role="alert">{videoLoadFailure?.nativeIssue && videoLoadFailure.nativeIssue.hlsErrorDetails !== 'nativeHlsMediaError'
+                    ? t('nativeStopped', { time: videoLoadFailure.nativeIssue.position.toFixed(3) })
+                    : PLAYBACK_FAILURE_MESSAGES[
+                        videoLoadFailure?.cause === 'unsupported' && typeof navigator !== 'undefined' && navigator.onLine === false
+                          ? 'network'
+                          : (videoLoadFailure?.cause ?? 'network')
+                      ]}</div>
                   <button
                     type="button"
                     onClick={(event) => {
@@ -2233,9 +2219,18 @@ export default function VideoPlayer({
                 </div>
               )}
 
-              {qualityFallbackNotice && !videoLoadFailed && (
+              {(qualityFallbackNotice || nativeReview) && !videoLoadFailed && !reconnectingSource && (
                 <div className="pointer-events-none absolute left-1/2 top-3 z-[16] -translate-x-1/2 rounded-md bg-black/80 px-3 py-1.5 text-center text-xs text-white shadow-lg">
-                  {qualityFallbackNotice}
+                  {nativeReview?.presentationEnd !== undefined ? (
+                    <>
+                      <span role="status">{t('nativeGap', { start: nativeReview.position.toFixed(3),
+                        end: nativeReview.presentationEnd.toFixed(3) })}</span>
+                      <button type="button" className="pointer-events-auto ms-2 rounded px-2 py-1.5 underline focus-visible:ring-2"
+                        onClick={event => { event.stopPropagation(); retryPlayback() }}>
+                        {t('retryPlayback')}
+                      </button>
+                    </>
+                  ) : qualityFallbackNotice}
                 </div>
               )}
 

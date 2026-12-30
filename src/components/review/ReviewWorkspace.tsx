@@ -1,5 +1,7 @@
 'use client'
 
+import type { ThumbnailSource } from '@/components/share/ReviewThumbnail'
+
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Check, GitCompareArrows, Share2 } from 'lucide-react'
 import { useTranslations } from 'next-intl'
@@ -40,7 +42,7 @@ export interface ReviewWorkspaceProps {
   }
   videos: any[]
   videosByName: Record<string, any[]>
-  thumbnailsByName: Map<string, string>
+  thumbnailsByName: ReadonlyMap<string, ThumbnailSource>
   activeVideoName: string
   comments: any[]
   capabilities: ReviewCapabilities

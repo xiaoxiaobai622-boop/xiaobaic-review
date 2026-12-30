@@ -1,6 +1,6 @@
 'use client'
 
-import Image from 'next/image'
+import { ReviewThumbnail, type ThumbnailSource } from '@/components/share/ReviewThumbnail'
 import { useId, useRef, useEffect, useState, useMemo, useCallback } from 'react'
 import { useTranslations } from 'next-intl'
 import { Check, CheckCircle2, ChevronLeft, ChevronRight, FileDown, Film, ArrowLeft, GitCompareArrows, MessageSquare, Sparkles } from 'lucide-react'
@@ -18,7 +18,7 @@ import { countCommentsByLatestVideoName, getLatestVideo } from '@/lib/video-comm
 
 interface ThumbnailReelProps {
   videosByName: Record<string, any[]>
-  thumbnailsByName: Map<string, string>
+  thumbnailsByName: ReadonlyMap<string, ThumbnailSource>
   activeVideoName: string
   onVideoSelect: (videoName: string) => void
   versionSelection?: {
@@ -439,7 +439,7 @@ export default function ThumbnailReel({
                 >
                 <span className="relative block aspect-video w-[72px] shrink-0 overflow-hidden rounded-[4px] bg-black">
                   {thumbnailUrl ? (
-                    <Image
+                    <ReviewThumbnail
                       src={thumbnailUrl}
                       alt={name}
                       fill

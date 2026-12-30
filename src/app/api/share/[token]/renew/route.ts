@@ -121,7 +121,18 @@ export async function POST(
     await revokeShareSession(payload.sessionId, retirementTtl)
   }
 
+  // Only this verified, single-use exchange may transfer an attachment.
+  // Never accept a lineage from the caller. A policy change starts a new one.
+  const policyFingerprint = sharePolicyFingerprint(resolved.policy, resolved.project) ?? undefined
+  const chain = payload.policyFingerprint && payload.policyFingerprint === policyFingerprint &&
+    payload.authFingerprint === currentAuth ? payload.playbackChain : undefined
+  // This is only a matching hint for an already-open player. No bearer,
+  // access token or session id is sent to its listeners.
+  const retiredPlayback = payload.playbackChain && payload.sessionId && !payload.sessionId.startsWith('none:')
+    ? crypto.createHash('sha256').update(JSON.stringify([payload.playbackChain, payload.sessionId])).digest('hex')
+    : undefined
   const shareToken = signShareToken({
+    playbackChain: chain,
     shareId: token,
     projectId: resolved.project.id,
     permissions,
@@ -130,13 +141,14 @@ export async function POST(
     recipientId: payload.recipientId,
     authMode: resolved.policy.authMode,
     adminOverride: payload.adminOverride,
-    policyFingerprint: sharePolicyFingerprint(resolved.policy, resolved.project) ?? undefined,
+    policyFingerprint,
     authFingerprint: currentAuth ?? undefined,
     ttlSeconds,
   })
 
   return NextResponse.json({
     success: true,
+    retiredPlayback,
     shareToken,
     permissions,
     expiresAt: Date.now() + ttlSeconds * 1000,

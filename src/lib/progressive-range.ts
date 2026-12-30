@@ -5,6 +5,8 @@ import { request as http } from 'node:http'
 import { request as https } from 'node:https'
 import { signProgressiveRange, s3ProgressiveHead } from './s3-storage'
 import { BLOCK_BYTES, type PlaybackIndex } from './playback-index'
+import approved from './approved-mp4.json'
+import { approvedBlocks } from './mp4-proofs'
 import { digest } from './playback-identity'
 import type { InlineRead, inlinePlayback } from './inline-playback'
 import { PlaybackMismatch } from './playback-block-stream'
@@ -20,6 +22,7 @@ const pageSize = limit(process.env.MP4_RANGE_KIB, 1024, 512, 2048) * 1024
 const capacity = limit(process.env.MP4_RANGE_CONCURRENCY, 16, 1, 64)
 let inFlight = 0
 const queue = new Set<() => void>()
+const ordinaryBlocks = approvedBlocks(approved)
 
 // Directly hand off the slot to the oldest waiter. Pending requests retain
 // no object buffers. No new arrival can pass an older live request.
@@ -359,7 +362,13 @@ export async function progressiveRange(request: Request, options: Options): Prom
     signal.throwIfAborted()
     if (waited && !await authorized()) return fail(403)
     const replay = options.cdn ? request.headers.get('X-Media-Replay') : null
-    if (replay !== null && !/^[a-f0-9]{64}$/.test(replay)) return fail(409)
+    // A 503 before the plan arrives leaves the browser without its digest.
+    // This mode can only consume an existing, immutable per-attachment pin.
+    // Re-read authorization and compare both digests in bind() below. It
+    // must never create a pin or enable an extra HEAD/body retry.
+    const pinned = replay === 'pinned'
+    if (pinned && !await options.hasProof()) return fail(409)
+    if (!pinned && replay !== null && !/^[a-f0-9]{64}$/.test(replay)) return fail(409)
     const channel = transfer(options, signal, headers, requestStart, replay !== null)
     const requested = request.headers.get('range')
     const target = Number(/^bytes=(\d+)-/.exec(requested ?? '')?.[1])
@@ -385,7 +394,8 @@ export async function progressiveRange(request: Request, options: Options): Prom
     signal.throwIfAborted()
     if (inspected && key === options.key && object.identity !== inspected.identity) throw new Refusal(409)
     const { size, versionId } = object
-    const blocks = rendition?.blocks
+    const blocks = rendition ? rendition.blocks : ordinaryBlocks(key, object)
+    if (blocks === null) throw new Refusal(409)
     if (rendition && (!blocks || size !== rendition.size || blocks.size !== size ||
         blocks.revision !== rendition.revision || blocks.blockBytes !== BLOCK_BYTES ||
         blocks.hashes.length !== Math.ceil(size / BLOCK_BYTES))) throw new Refusal(409)
@@ -397,7 +407,7 @@ export async function progressiveRange(request: Request, options: Options): Prom
       headers.set('Content-Range', 'bytes */' + size)
       return fail(416)
     }
-    if (replay && (!versionId || replay !== object.identity)) return fail(409)
+    if (replay && (!versionId || (!pinned && replay !== object.identity))) return fail(409)
     const identity = rendition ? 'verified:' + rendition.revision : object.identity
     if (!await options.bind(identity, versionId ? object.identity : undefined, channel.retriedHead || replay !== null)) return fail(409)
     const { start } = span
@@ -407,19 +417,21 @@ export async function progressiveRange(request: Request, options: Options): Prom
       const extent = blocks ? aligned({ start, end }, size) : { start, end }
       // Only the same-origin browser reader receives this metadata. Never
       // assume versionId is part of a CDN cache key. Pin it at the origin
-      // and compare the CDN HEAD for objects without a trusted block index.
+      // and retain the CDN HEAD check for all ordinary objects, including
+      // explicitly indexed originals. A proof never changes selection.
       const url = cdnMediaUrl(key, 60)
-      if (!blocks) await checkCdnRevision(url, object, signal, !!replay)
+      if (!rendition) await checkCdnRevision(url, object, signal, !!replay)
       if (!await authorized()) return fail(403)
       signal.throwIfAborted()
       if (channel.replaced) headers.append('Server-Timing', 'mp4renew')
       headers.set('Referrer-Policy', 'no-referrer')
       headers.set('X-Media-Plan', '1')
+      if (pinned) headers.set('X-Media-Replay', 'pinned')
       return Response.json({
         url, type, size, start, end, from: extent.start, to: extent.end,
         identity: object.identity, immutable: !!versionId, etag: object.etag, validator: etag,
         hashes: blocks?.hashes.slice(extent.start / BLOCK_BYTES, 1 + Math.floor(extent.end / BLOCK_BYTES)),
-        used: channel.replaced,
+        used: pinned || channel.replaced,
       }, { headers })
     }
     if (requested) headers.set('Content-Range', 'bytes ' + start + '-' + end + '/' + size)

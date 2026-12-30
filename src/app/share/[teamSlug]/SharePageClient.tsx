@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useCallback, type ReactNode } from 'react'
 import { useTranslations } from 'next-intl'
 import { useSearchParams, usePathname, useRouter } from 'next/navigation'
+import { shareThumbnails, type ThumbnailSource } from '@/components/share/ReviewThumbnail'
 import ThumbnailGrid from '@/components/ThumbnailGrid'
 import ReviewBetaBanner from '@/components/ReviewBetaBanner'
 import { OTPInput } from '@/components/OTPInput'
@@ -46,8 +47,6 @@ interface ProjectRefreshOptions {
   skipComments?: boolean
 }
 
-const THUMBNAIL_TOKEN_CACHE_PREFIX = 'share-thumb-token:'
-const THUMBNAIL_URL_CACHE_PREFIX = 'share-thumb-url:'
 const VIDEO_SEEK_CACHE_PREFIX = 'share-video-seek:'
 const COMMENT_REFRESH_INTERVAL_MS = 30_000
 // A minted stream token is only alive server-side for the client session
@@ -129,46 +128,6 @@ async function mapWithConcurrency<T, R>(
   return results
 }
 
-function getThumbnailTokenCacheKey(token: string, videoId: string): string {
-  return `${THUMBNAIL_TOKEN_CACHE_PREFIX}${token}:${videoId}`
-}
-
-function readCachedThumbnailToken(token: string, videoId: string): string | null {
-  try {
-    return sessionStorage.getItem(getThumbnailTokenCacheKey(token, videoId))
-  } catch {
-    return null
-  }
-}
-
-function writeCachedThumbnailToken(token: string, videoId: string, value: string): void {
-  try {
-    sessionStorage.setItem(getThumbnailTokenCacheKey(token, videoId), value)
-  } catch {
-    // Session storage can be unavailable in private browsing; ignore.
-  }
-}
-
-function getThumbnailUrlCacheKey(token: string, videoId: string): string {
-  return `${THUMBNAIL_URL_CACHE_PREFIX}${token}:${videoId}`
-}
-
-function readCachedThumbnailUrl(token: string, videoId: string): string | null {
-  try {
-    return sessionStorage.getItem(getThumbnailUrlCacheKey(token, videoId))
-  } catch {
-    return null
-  }
-}
-
-function writeCachedThumbnailUrl(token: string, videoId: string, value: string): void {
-  try {
-    sessionStorage.setItem(getThumbnailUrlCacheKey(token, videoId), value)
-  } catch {
-    // Session storage can be unavailable in private browsing; ignore.
-  }
-}
-
 function getVideoSeekCacheKey(token: string, videoId: string): string {
   return `${VIDEO_SEEK_CACHE_PREFIX}${token}:${videoId}`
 }
@@ -243,8 +202,6 @@ export default function SharePageClient({ token }: SharePageClientProps) {
   const refetchForIdentityRef = useRef<() => void>(() => {})
   const [hideComments, setHideComments] = useState(false)
   const [viewState, setViewState] = useState<'grid' | 'player'>(() => (urlVideoName ? 'player' : 'grid'))
-  const [thumbnailsByName, setThumbnailsByName] = useState<Map<string, string>>(new Map())
-  const [thumbnailsLoading, setThumbnailsLoading] = useState(true)
   const [viewMode, setViewMode] = useState<ShareViewMode>('grid')
   const [imageCount, setImageCount] = useState<number | null>(null)
   const [reviewPhotoId, setReviewPhotoId] = useState<string | null>(null)
@@ -618,7 +575,15 @@ export default function SharePageClient({ token }: SharePageClientProps) {
   const accountRefetchedRef = useRef(false)
   useEffect(() => {
     if (accountRefetchedRef.current || !isAuthenticated || !shareToken) return
-    if (!getRefreshToken() && !getAccessToken()) return
+    if (!getAccessToken()) {
+      try {
+        if (!getRefreshToken()) return
+      } catch {
+        // A restricted page has no account credential to restore. The
+        // server-approved share session remains its only authority.
+        return
+      }
+    }
     accountRefetchedRef.current = true
     void fetchProjectData()
   }, [isAuthenticated, shareToken, fetchProjectData])
@@ -794,12 +759,14 @@ export default function SharePageClient({ token }: SharePageClientProps) {
           videoNameToUse = urlVideoName
         }
         else {
-          const savedVideoName = sessionStorage.getItem('approvedVideoName')
-          if (savedVideoName) {
-            sessionStorage.removeItem('approvedVideoName')
-            if (project.videosByName[savedVideoName]) {
-              videoNameToUse = savedVideoName
+          try {
+            const savedVideoName = sessionStorage.getItem('approvedVideoName')
+            if (savedVideoName) {
+              sessionStorage.removeItem('approvedVideoName')
+              if (project.videosByName[savedVideoName]) videoNameToUse = savedVideoName
             }
+          } catch {
+            // A blocked storage API must not prevent an authorized selection.
           }
         }
 
@@ -1134,89 +1101,31 @@ export default function SharePageClient({ token }: SharePageClientProps) {
     }
   }, [activeVideosRaw, fetchTokensForVideos, initialVideoIndex, shareToken, viewState])
 
+  // Mint only when a grid or sidebar image actually enters the viewport.
+  // Keep selection, seek, view changes and equivalent catalog refreshes out
+  // of the pool's lifetime. A new bearer must start with fresh permissions.
+  const thumbnailPool = useRef<ReturnType<typeof shareThumbnails> | null>(null)
+  const [thumbnailCatalog, setThumbnailCatalog] = useState<{
+    bearer: string | null, link: string, images: Map<string, ThumbnailSource>
+  }>()
   useEffect(() => {
-    let isMounted = true
-    let thumbnailTimer: number | null = null
-
-    async function loadThumbnails() {
-      if (!project?.videosByName || !shareToken) {
-        return
-      }
-
-      const newThumbnails = new Map<string, string>()
-      const groups = Object.entries(project.videosByName as Record<string, any[]>)
-      const hasAllCached = groups.every(([, videos]) => {
-        const videoWithThumb = videos.find((v: any) => v.thumbnailPath)
-        return videoWithThumb && Boolean(
-          readCachedThumbnailUrl(token, videoWithThumb.id) ||
-          readCachedThumbnailToken(token, videoWithThumb.id)
-        )
-      })
-      if (!hasAllCached) {
-        setThumbnailsLoading(true)
-      }
-
-      try {
-        const thumbnailConcurrency = urlVideoName ? 2 : 4
-        await mapWithConcurrency(groups, thumbnailConcurrency, async ([name, videos]) => {
-            // Find a video with a thumbnail
-            const videoWithThumb = videos.find((v: any) => v.thumbnailPath)
-            if (videoWithThumb) {
-              const cachedThumbnailUrl = readCachedThumbnailUrl(token, videoWithThumb.id)
-              if (cachedThumbnailUrl) {
-                newThumbnails.set(name, cachedThumbnailUrl)
-                return
-              }
-
-              const cachedThumbToken = readCachedThumbnailToken(token, videoWithThumb.id)
-              const thumbToken = cachedThumbToken || await fetchVideoToken(videoWithThumb.id, 'thumbnail')
-              if (thumbToken && isMounted) {
-                if (!cachedThumbToken) {
-                  writeCachedThumbnailToken(token, videoWithThumb.id, thumbToken)
-                }
-                const contentUrl = `/api/content/${thumbToken}`
-                let finalUrl = contentUrl
-                try {
-                  const probe = await fetch(contentUrl, { cache: 'force-cache', redirect: 'follow' })
-                  if (probe.ok && probe.url) {
-                    finalUrl = probe.url
-                  }
-                  probe.body?.cancel()
-                } catch {
-                  // Fall back to the token URL if the redirect cannot be resolved.
-                }
-                writeCachedThumbnailUrl(token, videoWithThumb.id, finalUrl)
-                newThumbnails.set(name, finalUrl)
-              }
-            }
-          })
-
-        if (isMounted) {
-          setThumbnailsByName(newThumbnails)
-        }
-      } catch {
-        // Failed to load thumbnails
-      } finally {
-        if (isMounted) {
-          setThumbnailsLoading(false)
-        }
+    thumbnailPool.current = shareToken
+      ? shareThumbnails((id, signal) => fetchVideoToken(id, 'thumbnail', signal))
+      : null
+  }, [fetchVideoToken, shareToken])
+  useEffect(() => {
+    const thumbnailFor = thumbnailPool.current
+    const images = new Map<string, ThumbnailSource>()
+    if (thumbnailFor && project?.videosByName) {
+      for (const [name, versions] of Object.entries(project.videosByName as Record<string, any[]>)) {
+        const video = versions.find(item => item.thumbnailPath)
+        if (video) images.set(name, thumbnailFor(video))
       }
     }
-
-    // A deep link opens the player immediately. Defer the non-critical
-    // thumbnail fan-out so it cannot contend with the first playback token
-    // and media request.
-    if (urlVideoName) {
-      thumbnailTimer = window.setTimeout(() => { void loadThumbnails() }, 250)
-    } else {
-      void loadThumbnails()
-    }
-
-    return () => {
-      isMounted = false
-      if (thumbnailTimer !== null) window.clearTimeout(thumbnailTimer)
-    }
-  }, [project?.videosByName, shareToken, token, fetchVideoToken, urlVideoName])
+    setThumbnailCatalog({ bearer: shareToken, link: token, images })
+  }, [project?.videosByName, shareToken, fetchVideoToken, token])
+  const thumbnailsByName = thumbnailCatalog?.bearer === shareToken && thumbnailCatalog.link === token
+    ? thumbnailCatalog.images : new Map<string, ThumbnailSource>()
 
   useEffect(() => {
     if (viewState !== 'player') {
@@ -1772,7 +1681,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
                   <ThumbnailGrid
                     videosByName={project.videosByName}
                     thumbnailsByName={thumbnailsByName}
-                    thumbnailsLoading={thumbnailsLoading}
+                    thumbnailsLoading={thumbnailsByName !== thumbnailCatalog?.images}
                     onVideoSelect={handleVideoSelect}
                     projectDescription={isGuest ? undefined : project.description}
                     allowAssetDownload={canDownload}

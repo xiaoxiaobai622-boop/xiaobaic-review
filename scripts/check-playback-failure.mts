@@ -3,6 +3,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { terminalEvidence } from '../src/lib/playback-observation'
 import { hasProgressivePlayback } from '../src/lib/video-playback'
 
 /**
@@ -52,8 +53,11 @@ check(
 check(
   hook.includes('const probePlaybackStatus = async') &&
     hook.includes('await probePlaybackStatus(fallbackUrl)') &&
-    hook.includes('probePlaybackStatus(currentHlsUrl).then'),
-  'P2 渐进源与原生 HLS 失败时都探测真实 HTTP 状态',
+    hook.includes('probePlaybackStatus(currentHlsUrl).then') &&
+    hook.includes('mediaErrorCode: code, probeStatus') &&
+    hook.includes("hlsErrorType: 'nativeMedia', hlsErrorDetails: 'nativeHlsMediaError'") &&
+    hook.includes("position, projectId, videoId, quality: 'hls'"),
+  'P2 保留渐进源诊断，原生 HLS 起播失败分开记录探测状态、真实协议和媒体错误',
 )
 
 check(
@@ -329,10 +333,24 @@ check(
   'P24 XHR status 0 归一化为 undefined、MSE MediaError 4 归为 decode、CSP 放行 blob Worker 与 CDN connect-src',
 )
 
+const failureClock = { currentTime: 122.537826 } as HTMLVideoElement
+const firstError = terminalEvidence(failureClock, 'first')
+const otherError = terminalEvidence(failureClock, 'second')
+check(
+  firstError.position === failureClock.currentTime &&
+    /^[a-zA-Z0-9_-]{1,64}$/.test(firstError.incidentId) && firstError.incidentId !== otherError.incidentId &&
+    terminalEvidence(null).position === undefined &&
+    terminalEvidence({ currentTime: 0 } as HTMLVideoElement).position === undefined &&
+    terminalEvidence({ currentTime: NaN } as HTMLVideoElement, 'first', 121.875).position === 121.875 &&
+    hook.includes('terminalEvidence(video, videoId, lastPlaybackPosition)') &&
+    player.includes('terminalEvidence(videoAtError, selectedVideo?.id)'),
+  'P25 终态错误保留真实时钟和独立编号，未取到位置时不填默认零秒',
+)
+
 if (failures.length > 0) {
   console.error(`\n播放失败分类契约 ${failures.length} 项不满足：`)
   for (const failure of failures) console.error(`  ${failure}`)
   process.exit(1)
 }
 
-console.log('\n播放失败分类契约 24 项全部通过')
+console.log('\n播放失败分类契约 25 项全部通过')

@@ -19,9 +19,10 @@ assert.ok(readFileSync('Dockerfile', 'utf8').includes('/app/' + gate + ' ./' + g
 const lab = realpathSync(mkdtempSync(join(tmpdir(), 'tutorial-gate-')))
 try {
   for (const file of ['tsconfig.json', 'package.json', gate, 'src/app/api/help/tutorial/[media]/route.ts',
+    'src/lib/approved-mp4.json', 'src/lib/mp4-proofs.ts',
     ...['playback-identity', 'playback-index', 'playback-block-stream', 'playback-rendition',
       'verified-playback', 'storage', 'storage-keys', 's3-storage', 'transfer-tuning',
-      'logging', 'download-names', 'media-cdn', 'media-redirect'].map(name => 'src/lib/' + name + '.ts')]) {
+      'logging', 'download-names', 'media-cdn', 'media-redirect', 'progressive-range'].map(name => 'src/lib/' + name + '.ts')]) {
     mkdirSync(dirname(join(lab, file)), {recursive: true})
     copyFileSync(file, join(lab, file))
   }

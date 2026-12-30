@@ -1614,6 +1614,12 @@ function CustomVideoControls({
 
   const handleTimelineKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
     if (!videoDuration) return
+    if (videoFps && !event.shiftKey && videoRef.current?.paused &&
+        (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      event.preventDefault()
+      onFrameStep(event.key === 'ArrowRight' ? 'forward' : 'backward')
+      return
+    }
     const step = videoFps ? 1 / videoFps : 1
     let nextTime: number | null = null
     if (event.key === 'ArrowLeft') nextTime = Math.max(0, mediaCurrentTime - (event.shiftKey ? 5 : step))
@@ -1623,7 +1629,7 @@ function CustomVideoControls({
     if (nextTime === null) return
     event.preventDefault()
     onSeek(nextTime, isPlaying || !videoRef.current?.paused)
-  }, [isPlaying, mediaCurrentTime, onSeek, videoDuration, videoFps, videoRef])
+  }, [isPlaying, mediaCurrentTime, onFrameStep, onSeek, videoDuration, videoFps, videoRef])
 
   useEffect(() => {
     const finishPointerInteraction = () => {

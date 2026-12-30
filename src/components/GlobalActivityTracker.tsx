@@ -1,5 +1,6 @@
 'use client'
 
+import { writePreference } from '@/lib/optional-preferences'
 import { useEffect, useRef } from 'react'
 import { apiFetch } from '@/lib/api-client'
 import { getRefreshToken } from '@/lib/token-store'
@@ -10,7 +11,7 @@ const HEARTBEAT_INTERVAL = 5 * 60 * 1000
 
 function writeNow() {
   if (typeof window === 'undefined') return
-  window.localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()))
+  writePreference(LAST_ACTIVITY_KEY, String(Date.now()))
 }
 
 function heartbeatEligible() {

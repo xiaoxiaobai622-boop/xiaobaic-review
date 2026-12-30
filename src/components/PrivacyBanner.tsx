@@ -1,5 +1,6 @@
 'use client'
 
+import { readPreference, writePreference } from '@/lib/optional-preferences'
 import { useState, useEffect } from 'react'
 import { useTranslations } from 'next-intl'
 import { ShieldCheck, ChevronDown } from 'lucide-react'
@@ -27,7 +28,7 @@ export default function PrivacyBanner({ customText, slug, shareToken }: PrivacyB
   const detailsPresence = usePresence(expanded, 200)
 
   useEffect(() => {
-    const stored = localStorage.getItem(PRIVACY_STORAGE_KEY)
+    const stored = readPreference(PRIVACY_STORAGE_KEY)
     // Show banner only if user hasn't made a choice yet
     setDismissed(stored === 'true' || stored === 'declined')
   }, [])
@@ -48,13 +49,13 @@ export default function PrivacyBanner({ customText, slug, shareToken }: PrivacyB
   }
 
   const handleAccept = () => {
-    localStorage.setItem(PRIVACY_STORAGE_KEY, 'true')
+    writePreference(PRIVACY_STORAGE_KEY, 'true')
     sendConsent(true)
     setDismissed(true)
   }
 
   const handleDecline = () => {
-    localStorage.setItem(PRIVACY_STORAGE_KEY, 'declined')
+    writePreference(PRIVACY_STORAGE_KEY, 'declined')
     sendConsent(false)
     setDismissed(true)
   }

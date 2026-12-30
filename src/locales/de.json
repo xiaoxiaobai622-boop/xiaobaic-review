@@ -1135,6 +1135,8 @@
     "previewQuality": "Vorschau",
     "sourceQualityFallback": "Quellqualität ist vorübergehend nicht verfügbar. Zur Vorschau zurückgekehrt.",
     "qualityFallback": "Diese Qualität ist vorübergehend nicht verfügbar. Zur Vorschauqualität gewechselt.",
+    "nativeGap": "Von {start} bis {end} s wurde kein neues Bild erfasst. Möglicherweise ist es ein Standbild.",
+    "nativeStopped": "Die Wiedergabe stockte und wurde bei {time} Sekunden angehalten.",
     "retryPlayback": "Erneut versuchen",
     "reconnectingSource": "Verbindung zur Videoquelle wird wiederhergestellt…",
     "sourceQualityUnavailable": "Quellqualität nicht verfügbar: Bitte die Originaldatei herunterladen.",

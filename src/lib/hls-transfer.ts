@@ -1,4 +1,5 @@
 import type { LoaderContext, LoaderResponse } from 'hls.js'
+import type { createVodTimeline } from './hls-ts-integrity'
 
 // Only consume a complete response. The default hls.js XHR loader offers
 // the payload to onProgress before invoking onSuccess, even on a short 206.
@@ -23,7 +24,10 @@ export function interval(ctx: LoaderContext): [number, number] | undefined {
   }
 }
 
-export function segmentProblem(ctx: LoaderContext, response: LoaderResponse, network: unknown) {
+export function segmentProblem(
+  ctx: LoaderContext, response: LoaderResponse, network: unknown,
+  timeline?: ReturnType<typeof createVodTimeline>,
+) {
   if (ctx.type !== 'media-fragment') return
   const data = response.data
   if (!(data instanceof ArrayBuffer) || !data.byteLength) return 'fragEmpty'
@@ -59,6 +63,7 @@ export function segmentProblem(ctx: LoaderContext, response: LoaderResponse, net
     }
     if (offset >= view.length || (view.length - offset) % 188 !== 0) return 'fragTransportLength'
     for (let i = offset; i < view.length; i += 188) if (view[i] !== 0x47) return 'fragTransportSync'
+    if (frag && timeline) return timeline(view, offset, frag)
   }
 }
 

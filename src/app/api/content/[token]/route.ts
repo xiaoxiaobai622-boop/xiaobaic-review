@@ -38,6 +38,22 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const CONTENT_SESSION_WINDOW_SECONDS = 60
+// Keep the existing single fixed-window key and ceiling, including during a
+// rolling upgrade. Refused artwork must neither spend a playback slot nor
+// extend the window. Check + debit is atomic across all app instances.
+const ADMIT_SESSION_REQUEST = `
+local used = tonumber(redis.call('GET', KEYS[1]) or '0')
+local ttl = redis.call('TTL', KEYS[1])
+if ttl == -1 then
+  redis.call('EXPIRE', KEYS[1], ARGV[2])
+  ttl = tonumber(ARGV[2])
+end
+if used >= tonumber(ARGV[1]) then return math.max(1, ttl) end
+if redis.call('INCR', KEYS[1]) == 1 then
+  redis.call('EXPIRE', KEYS[1], ARGV[2])
+end
+return 0
+`
 const HLS_MANIFEST_CACHE_TTL_SECONDS = 300
 // A VOD playlist is parsed once and hls.js keeps using its segment URLs while
 // playback continues. Match the progressive stream lifetime so a review that
@@ -146,7 +162,8 @@ async function getVideoMetadata(videoId: string, projectId: string): Promise<Vid
 // A page can mount more than one player (or issue duplicate manifest loads
 // while the first response is still in flight). Coalesce those requests in a
 // process so COS and URL-signing work is done once per manifest cache miss.
-const hlsManifestInflight = new Map<string, Promise<string | null>>()
+type HlsDocument = { body: string; signedUntil?: number }
+const hlsManifestInflight = new Map<string, Promise<HlsDocument | null>>()
 
 const hlsManifestHeaders = {
   'Content-Type': 'application/vnd.apple.mpegurl',
@@ -270,10 +287,20 @@ async function buildHlsManifest(
   accessToken: string,
   skipCache = false,
   cdnRoot?: string,
-): Promise<string | null> {
+): Promise<HlsDocument | null> {
   if (!skipCache) {
     const cachedManifest = await redis.get(manifestCacheKey)
-    if (cachedManifest) return cachedManifest
+    if (cachedManifest) {
+      if (!cdnRoot) return { body: cachedManifest }
+      // Store the actual earliest signature expiry alongside its playlist.
+      // Never grant another four hours merely because Redis served the text.
+      try {
+        const item = JSON.parse(cachedManifest) as HlsDocument
+        if (typeof item.body === 'string' && item.body.startsWith('#EXTM3U') &&
+            (item.signedUntil === undefined || (Number.isSafeInteger(item.signedUntil) &&
+              item.signedUntil > Date.now() + 60000))) return item
+      } catch { /* A stale or incomplete cache entry is a miss. */ }
+    }
   }
 
   const existing = skipCache ? undefined : hlsManifestInflight.get(manifestCacheKey)
@@ -294,6 +321,10 @@ async function buildHlsManifest(
     const manifest = Buffer.concat(chunks).toString('utf8')
     if (cdnRoot && !/^#EXTM3U(?:\r?\n|$)/.test(manifest)) {
       throw new MediaDeliveryError(409, 'HLS_INVALID_MANIFEST')
+    }
+    let signedUntil: number | undefined
+    const signed = (unixSeconds: number) => {
+      signedUntil = Math.min(signedUntil ?? Infinity, unixSeconds * 1000)
     }
     const signedUriPromises = new Map<string, Promise<string>>()
 
@@ -316,7 +347,7 @@ async function buildHlsManifest(
       if (existingPromise) return existingPromise
 
       const signedPromise = cdnRoot
-        ? Promise.resolve(cdnMediaUrl(objectKey, HLS_SEGMENT_URL_TTL_SECONDS, skipCache))
+        ? Promise.resolve(cdnMediaUrl(objectKey, HLS_SEGMENT_URL_TTL_SECONDS, skipCache, signed))
         : s3GetPresignedStreamUrl(
         objectKey,
         HLS_SEGMENT_URL_TTL_SECONDS,
@@ -357,13 +388,14 @@ async function buildHlsManifest(
 
     // Cache is an optimization; a transient Redis write failure must not turn
     // an otherwise valid manifest into a playback error.
+    const result: HlsDocument = { body: rewrittenManifest, signedUntil }
     await redis.setex(
       manifestCacheKey,
       HLS_MANIFEST_CACHE_TTL_SECONDS,
-      rewrittenManifest,
+      cdnRoot ? JSON.stringify(result) : rewrittenManifest,
     ).catch(() => undefined)
 
-    return rewrittenManifest
+    return result
   })()
 
   hlsManifestInflight.set(manifestCacheKey, buildPromise)
@@ -474,27 +506,23 @@ export async function GET(
       return contentRefusal(403, shareMessages.accessDenied || 'Access denied')
     }
 
-    // Session-based content rate limiting.
-    // Range requests (video scrubbing/seeking) are normal browser behaviour and are
-    // already guarded by the IP rate limit, hotlink detection, and the per-video
-    // frequency counter in detectHotlinking (>3000 req / 5 min). Only count
-    // non-range requests (initial video loads, downloads, thumbnails) against the
-    // session budget so that scrubbing never triggers a 429.
+    // Ordinary video scrubbing remains protected by the IP and per-video
+    // limits. A Range header cannot make an image or playlist a video seek.
     const rangeHeader = request.headers.get('range')
     const isRangeRequest = !!rangeHeader
-
-    if (!isRangeRequest) {
-      const sessionCounterKey = `content-session-count:${sessionId}`
-      const sessionCount = await redis.incr(sessionCounterKey)
-      if (sessionCount === 1) {
-        await redis.expire(sessionCounterKey, CONTENT_SESSION_WINDOW_SECONDS)
-      }
-
+    const requestedQuality = verifiedToken.quality
+    if (!isRangeRequest || requestedQuality === 'thumbnail' || requestedQuality === 'hls') {
       const sessionRateLimit = isAdminRequest
         ? securitySettings.sessionRateLimit
         : securitySettings.shareSessionRateLimit
-
-      if (sessionCount > sessionRateLimit) {
+      // Reserve the last tenth for verified playback only. Never infer the
+      // resource class from a client-supplied format flag or Sec-Fetch-Dest.
+      const playback = !isDownload && !isInline && !isThumb && !assetId && !verifiedToken.assetId &&
+        ['hls', '720p', '1080p', '2160p', 'source'].includes(requestedQuality)
+      const ceiling = playback ? sessionRateLimit : sessionRateLimit - Math.floor(sessionRateLimit / 10)
+      const retryAfter = await redis.eval(ADMIT_SESSION_REQUEST, 1,
+        `content-session-count:${sessionId}`, ceiling, CONTENT_SESSION_WINDOW_SECONDS) as number
+      if (retryAfter > 0) {
         void logSecurityEvent({
           type: 'RATE_LIMIT_HIT',
           severity: 'INFO',
@@ -510,7 +538,7 @@ export async function GET(
 
         return contentRefusal(429,
           shareMessages.videoStreamingRateLimitExceeded || 'Video streaming rate limit exceeded. Please wait a moment.',
-          { 'Retry-After': String(CONTENT_SESSION_WINDOW_SECONDS) })
+          { 'Retry-After': String(retryAfter) })
       }
     }
 
@@ -546,7 +574,6 @@ export async function GET(
     }
 
     const originalPath = video.originalStoragePath
-    const requestedQuality = verifiedToken.quality
     if (player && (!['720p', '1080p', '2160p', 'source'].includes(requestedQuality) || verifiedToken.assetId)) {
       return contentRefusal(403, 'Invalid playback permission')
     }
@@ -578,7 +605,7 @@ export async function GET(
       // Nested playlist URLs carry the caller's access token. Keep the cache
       // token-scoped so one viewer never receives another viewer's URL.
       // Segments signed by an old build or another bucket cannot satisfy this policy.
-      const manifestCacheKey = cdn ? 'hls_manifest:edge-v1:' + digest(JSON.stringify([
+      const manifestCacheKey = cdn ? 'hls_manifest:edge-v2:' + digest(JSON.stringify([
         process.env.S3_ENDPOINT, process.env.S3_BUCKET, hlsPath, manifestPath, token,
       ])) : 'hls_manifest:' + manifestPath + ':' + token
       const rewrittenManifest = await buildHlsManifest(manifestPath, redis, manifestCacheKey, token, isHlsRetry, cdn ? hlsPath : undefined)
@@ -591,7 +618,11 @@ export async function GET(
         )
       }
       if (!await canIssueLinks()) return contentRefusal(403, shareMessages.accessDenied || 'Access denied')
-      const response = new NextResponse(rewrittenManifest, { headers: hlsManifestHeaders })
+      const response = new NextResponse(rewrittenManifest.body, { headers: hlsManifestHeaders })
+      if (cdn && rewrittenManifest.signedUntil !== undefined) {
+        const remaining = Math.max(0, rewrittenManifest.signedUntil - Date.now())
+        response.headers.set('X-Playback-Segment-Ms', String(remaining))
+      }
       response.headers.set('X-Playback-Video', verifiedToken.videoId)
       response.headers.set('X-Playback-Quality', 'hls')
       return response

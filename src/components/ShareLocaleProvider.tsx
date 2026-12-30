@@ -1,5 +1,6 @@
 'use client'
 
+import { readPreference } from '@/lib/optional-preferences'
 import { useState, useEffect, useCallback } from 'react'
 import { NextIntlClientProvider } from 'next-intl'
 
@@ -41,7 +42,7 @@ export default function ShareLocaleProvider({ children }: ShareLocaleProviderPro
 
   // Initial load: check localStorage for saved preference
   useEffect(() => {
-    const saved = localStorage.getItem('shareLanguage')
+    const saved = readPreference('shareLanguage')
     if (saved) {
       loadMessages(saved)
     }

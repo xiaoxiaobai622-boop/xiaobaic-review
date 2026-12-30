@@ -1,5 +1,6 @@
 'use client'
 
+import { readPreference, writePreference } from '@/lib/optional-preferences'
 import { useEffect, useLayoutEffect, useCallback } from 'react'
 import { applyThemeChoice, readStoredTheme, readThemeFromDom, resolveDefaultTheme } from '@/lib/theme'
 
@@ -22,7 +23,7 @@ export function AccentColorProvider() {
         const data = await response.json()
         const defaultTheme = data.defaultTheme || 'dark'
 
-        localStorage.setItem('adminDefaultTheme', defaultTheme)
+        writePreference('adminDefaultTheme', defaultTheme)
 
         if (!readStoredTheme()) {
           applyThemeChoice(resolveDefaultTheme(defaultTheme))
@@ -50,7 +51,7 @@ export function AccentColorProvider() {
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
     const handleSystemChange = () => {
       if (!readStoredTheme()) {
-        applyThemeChoice(resolveDefaultTheme(localStorage.getItem('adminDefaultTheme')))
+        applyThemeChoice(resolveDefaultTheme(readPreference('adminDefaultTheme')))
       }
     }
 

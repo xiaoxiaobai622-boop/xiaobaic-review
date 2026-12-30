@@ -35,7 +35,12 @@ export function progressiveGrant(request: NextRequest, root: string, attachment:
 
   async function accept(grant: Grant, filePath: string) {
     const redis = getRedis()
-    const actor = digest(JSON.stringify([grant.sessionId, grant.isAdmin, grant.shareId, grant.videoId,
+    // The mint already checked the current session and the link. Old
+    // session ids are still revoked, never revived here. Only server-signed
+    // succession can share this actor across those changing session ids.
+    const chain = grant.shareId && !grant.isAdmin && !grant.assetId && grant.playbackChain
+    const viewer = chain ? ['renewal', chain] : grant.sessionId
+    const actor = digest(JSON.stringify([viewer, grant.isAdmin, grant.shareId, grant.videoId,
       grant.projectId, grant.quality, !!grant.sourceQualityAllowed, [...(grant.permissions ?? [])].sort(), filePath]))
     if (control && (request.headers.get('X-Playback-Video') !== grant.videoId ||
         request.headers.get('X-Playback-Quality') !== grant.quality ||
@@ -62,6 +67,9 @@ export function progressiveGrant(request: NextRequest, root: string, attachment:
       'X-Playback-Quality': grant.quality, 'X-Playback-Remaining': String(remaining),
       'X-Playback-Absolute': String(hard), 'X-Playback-Generation': generation,
     })
+    if (chain && !grant.sessionId.startsWith('none:')) {
+      headers.set('X-Playback-Holder', digest(JSON.stringify([chain, grant.sessionId])))
+    }
     if (token !== root) {
       const secure = /^https:/.test(request.headers.get('origin')!) ? '; Secure' : ''
       headers.set('Set-Cookie', name + '=' + token + '; Path=' + request.nextUrl.pathname +

@@ -1,5 +1,6 @@
 'use client'
 
+import { writePreference } from '@/lib/optional-preferences'
 import { Check, ChevronDown, Leaf, Moon, Sun } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslations } from 'next-intl'
@@ -41,7 +42,7 @@ export default function ThemeToggle({ className, compact = false, row = false }:
   }
 
   const chooseTheme = (next: ThemeChoice) => {
-    localStorage.setItem('theme', next)
+    writePreference('theme', next)
     applyThemeChoice(next)
     setCompactOpen(false)
   }
@@ -59,7 +60,7 @@ export default function ThemeToggle({ className, compact = false, row = false }:
           value={theme}
           onChange={(event) => {
             const next = event.target.value as ThemeChoice
-            localStorage.setItem('theme', next)
+            writePreference('theme', next)
             applyThemeChoice(next)
           }}
           className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
@@ -161,7 +162,7 @@ export default function ThemeToggle({ className, compact = false, row = false }:
         value={theme}
         onChange={(event) => {
           const next = event.target.value as ThemeChoice
-          localStorage.setItem('theme', next)
+          writePreference('theme', next)
           applyThemeChoice(next)
         }}
         className="max-w-28 cursor-pointer bg-transparent text-xs font-medium text-foreground outline-none"

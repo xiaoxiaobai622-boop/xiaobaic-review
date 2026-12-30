@@ -1,5 +1,6 @@
 'use client'
 
+import { readPreference, writePreference } from '@/lib/optional-preferences'
 import { useEffect, useState } from 'react'
 import { cn } from '@/lib/utils'
 
@@ -20,7 +21,7 @@ function BrandLogo({ size = 64, height, className, ariaHidden = false, alt }: Br
   const resolvedHeight = height || size
 
   useEffect(() => {
-    const cached = typeof window !== 'undefined' ? localStorage.getItem('brandingLogoUrl') : null
+    const cached = typeof window !== 'undefined' ? readPreference('brandingLogoUrl') : null
     if (cached) setLogoUrl(cached)
 
     const controller = new AbortController()
@@ -31,10 +32,10 @@ function BrandLogo({ size = 64, height, className, ariaHidden = false, alt }: Br
         if (data.brandingLogoPath) {
           const url = '/api/branding/logo'
           setLogoUrl(url)
-          localStorage.setItem('brandingLogoUrl', url)
+          writePreference('brandingLogoUrl', url)
         } else {
           setLogoUrl(null)
-          localStorage.removeItem('brandingLogoUrl')
+          writePreference('brandingLogoUrl', null)
         }
       })
       .catch(() => {})
@@ -55,7 +56,7 @@ function BrandLogo({ size = 64, height, className, ariaHidden = false, alt }: Br
         onError={() => {
           setLogoUrl(null)
           try {
-            localStorage.removeItem('brandingLogoUrl')
+            writePreference('brandingLogoUrl', null)
           } catch {
             // Storage may be unavailable in privacy-restricted browsers.
           }

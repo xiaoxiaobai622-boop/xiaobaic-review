@@ -1173,6 +1173,8 @@
     "previewQuality": "Preview",
     "sourceQualityFallback": "Source quality is unavailable. Switched back to preview.",
     "qualityFallback": "This quality is temporarily unavailable. Switched to preview quality.",
+    "nativeGap": "No new frame was observed from {start} to {end} s. This may be a held frame.",
+    "nativeStopped": "Playback stalled and stopped at {time} seconds.",
     "retryPlayback": "Retry",
     "reconnectingSource": "Reconnecting to the video source…",
     "sourceQualityUnavailable": "Source quality unavailable: download the original file instead.",

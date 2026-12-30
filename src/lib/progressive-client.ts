@@ -1,3 +1,6 @@
+import type { BufferIssue } from './mp4-buffer-error'
+import type { ConfirmRange, VideoImpact } from './mp4-impact'
+import type { PageIncident, RangeNotice } from './cdn-mp4'
 import { reportObservedFailure } from './playback-observation'
 import { observeProgressiveAuth } from './progressive-auth'
 import { contentAddress, progressiveAccess, type ProgressiveContext } from './progressive-access'
@@ -6,7 +9,7 @@ import { contentAddress, progressiveAccess, type ProgressiveContext } from './pr
 // load(), play(), seek or pause is needed to renew a viable stream.
 export function attachProgressive(
   video: HTMLVideoElement, source: string, context: ProgressiveContext,
-  renew: () => Promise<string | boolean>, refused: (status: number, reported: boolean) => void,
+  renew: () => Promise<string | boolean>, refused: (status: number, reported: boolean, issue?: BufferIssue) => void,
   exactPreview = false,
 ) {
   const url = contentAddress(source)
@@ -19,10 +22,19 @@ export function attachProgressive(
   let lastStatus: number | undefined
   let closed = false
   let terminalIncident = false
+  let stopReader: (() => void) | undefined
   let bufferEnd = 0
   const ranges = new Set<() => void>()
-  const discontinuities = ['seeking', 'seeked', 'emptied', 'abort', 'error'] as const
+  const discontinuities = ['seeking', 'seeked', 'emptied', 'abort', 'error', 'ended'] as const
   let cutoff = -Infinity
+  const notices = new Map<string, { detail: RangeNotice; position?: number }>()
+  const currentRequest = (start: number) => !video.seeking && (cutoff === -Infinity || start > performance.timeOrigin + cutoff)
+  const mediaPosition = () => Number.isFinite(video.currentTime) && video.currentTime > 0 ? video.currentTime : undefined
+  const noticed = (detail: RangeNotice) => {
+    if (closed || notices.size >= 16 || seen.has(detail.id) || notices.has(detail.id)) return
+    const position = currentRequest(detail.started) ? mediaPosition() : undefined
+    notices.set(detail.id, { detail, position })
+  }
   const discardRanges = () => {
     // Resource timing can arrive after a seek has already completed. Compare
     // the request's start (same performance timeline), not its response time.
@@ -31,6 +43,12 @@ export function attachProgressive(
     for (const cancel of ranges) cancel()
     ranges.clear()
   }
+  const halt = () => {
+    terminalIncident = true
+    discardRanges()
+    for (const cancel of stop) cancel()
+    stop.clear()
+  }
   const buffer = () => {
     const b = video.buffered
     for (let i = 0; i < b.length; i++) {
@@ -38,18 +56,19 @@ export function attachProgressive(
     }
   }
   function first(incidentId: string, status: number, cause: 'network' | 'auth' | 'unavailable' = 'auth',
-    stage: 'mp4-control' | 'mp4-range' = 'mp4-range', rangeFault?: string, rangeResultStatus?: number) {
-    const event = { ...context, cause, incidentId, stage, rangeFault, rangeResultStatus, httpStatus: status || undefined,
+    stage: 'mp4-control' | 'mp4-range' = 'mp4-range', rangeFault?: string, rangeResultStatus?: number, integrityMismatch?: boolean,
+    at?: { position?: number }) {
+    const event = { ...context, cause, incidentId, stage, rangeFault, rangeResultStatus, integrityMismatch, httpStatus: status || undefined,
       sourceQuality: context.quality === 'source', fallback: false }
-    reportObservedFailure(video, { ...event, position: video.currentTime, recovered: false })
-    return () => {
-      if (closed) return
+    reportObservedFailure(video, { ...event, position: at ? at.position : video.currentTime, recovered: false })
+    return (impact?: VideoImpact) => {
+      if (closed || terminalIncident) return
       // A confirmed control exchange needs continuous presentation *after*
       // revalidation. A rejected media interval also has to cross the edge
       // of the old buffer. Cached frames alone cannot prove new bytes played.
-      const after = stage === 'mp4-control' ? video.currentTime : bufferEnd
+      const after = stage === 'mp4-control' ? video.currentTime : impact?.last ?? bufferEnd
       const active = stage === 'mp4-control' ? stop : ranges
-      const cancel = observeProgressiveAuth(video, event, () => active.delete(cancel), after)
+      const cancel = observeProgressiveAuth(video, event, () => active.delete(cancel), after, impact)
       active.add(cancel)
     }
   }
@@ -84,27 +103,55 @@ export function attachProgressive(
           // is neither evidence of recovery nor a terminal media failure.
           const current = cutoff === -Infinity || result.startTime > cutoff
           if (current && !video.seeking && !video.error) delivered()
-        } else terminalIncident = true
+        } else halt()
       }
     }
   }
   // Worker's messages carry only the attachment nonce and incident facts.
   // The URL and its signature never enter the playback telemetry payload.
-  const worker = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker
+  let worker: ServiceWorkerContainer | undefined
+  try { worker = navigator.serviceWorker } catch { /* Restricted storage policy. */ }
+  const consumeWitness = (item: PageIncident, confirm: ConfirmRange) => {
+    void import('./mp4-witness').then(({ workerImpact }) => {
+      if (closed || terminalIncident) return
+      const proof = workerImpact(item)
+      if (proof) confirm(proof)
+    }).catch(() => { /* No sample evidence. Preserve only the original failure. */ })
+  }
   const onRange = (event: MessageEvent) => {
     const item = event.data
-    if (closed || event.source !== worker?.controller || !item || item.kind !== 'media-range-v1' ||
+    if (closed || !worker?.controller || event.source !== worker.controller || !item ||
         item.attachment !== nonce || !/^[a-f0-9-]{36}$/.test(item.id) || seen.has(item.id) ||
-        !Number.isInteger(item.status) || !Number.isInteger(item.result)) return
+        !Number.isInteger(item.status)) return
+    if (item.kind === 'media-range-notice-v1') {
+      if (Number.isFinite(item.started) && ['plan', 'http', 'reset', 'timeout', 'truncated', 'auth'].includes(item.fault)) noticed(item)
+      return
+    }
+    if (item.kind !== 'media-range-v1' || !Number.isInteger(item.result)) return
+    const confirm = handleRange(item)
+    if (confirm) consumeWitness(item, confirm)
+  }
+  function handleRange(item: PageIncident): ConfirmRange | undefined {
+    if (closed || seen.has(item.id)) return
     seen.add(item.id)
-    const cause = item.fault === 'auth' ? 'auth' : item.fault ? 'network' : 'unavailable'
-    const delivered = first(item.id, item.status, cause, 'mp4-range', item.fault || undefined, item.result)
-    if (!item.renewed) {
+    const cause = item.fault === 'auth' ? 'auth' : item.fault && item.fault !== 'integrity' ? 'network' : 'unavailable'
+    // A late result must not relabel the seek destination as the failure time.
+    // Older workers send no early notice. Leave the position unknown on a cut.
+    const at = notices.get(item.id) ?? { position: currentRequest(item.started) && !item.cancelled ? mediaPosition() : undefined }
+    notices.delete(item.id)
+    const delivered = first(item.id, item.status, cause, 'mp4-range', item.fault || undefined, item.cancelled ? undefined : item.result,
+      item.integrityMismatch === true || undefined, at)
+    if (item.cancelled) return
+    if (!item.renewed || item.integrityMismatch || item.fault === 'integrity') {
       lastStatus = item.result
-      terminalIncident = true
-    } else if (item.result === 206 && !video.seeking && !video.error &&
-        (cutoff === -Infinity || item.started > performance.timeOrigin + cutoff)) {
-      delivered()
+      halt()
+      return
+    }
+    const valid = () => !closed && !terminalIncident && !video.error && currentRequest(item.started)
+    if (item.result === 206 && valid()) return impact => {
+      // A seek may have completed while the replacement was being checked,
+      // or between reading a page and appending its final fragment.
+      if (valid() && video.currentTime <= impact.last) delivered(impact)
     }
   }
   worker?.addEventListener('message', onRange)
@@ -114,9 +161,23 @@ export function attachProgressive(
   for (const name of discontinuities) video.addEventListener(name, discardRanges)
   video.addEventListener('progress', buffer)
   video.addEventListener('timeupdate', buffer)
+  const terminate = (status: number, reported: boolean, issue?: BufferIssue) => {
+    halt()
+    refused(status, reported, issue)
+  }
   const access = progressiveAccess(url, video, context, {
-    renew, refused,
-    install: href => { if (!closed) video.src = href },
+    renew, refused: terminate,
+    install: (href, pageReader) => {
+      const native = () => { if (!closed) video.src = href }
+      if (!pageReader) { native(); return }
+      void import('./cdn-mp4').then(({ attachCdnMp4 }) => {
+        if (closed) return
+        stopReader = attachCdnMp4(video, href, {
+          ready: () => access.ready(), native, noticed, fault: handleRange,
+          refused: (status, _source, issue) => { if (!closed) terminate(status, terminalIncident, issue) },
+        })
+      }).catch(() => { if (!closed) terminate(0, false) })
+    },
     incident: (cause, status) => first(crypto.randomUUID(), status, cause, 'mp4-control'),
   })
   return {
@@ -126,9 +187,17 @@ export function attachProgressive(
       return { httpStatus: lastStatus, reported: terminalIncident }
     },
     close() {
+      // A detached reader may never report the outcome. Keep its known
+      // first error exactly once, with no invented result or recovery.
+      for (const { detail } of notices.values()) {
+        handleRange({ ...detail, cancelled: true, renewed: false, result: 0 })
+      }
+      notices.clear()
       closed = true
       access.close()
+      stopReader?.()
       worker?.removeEventListener('message', onRange)
+      try { worker?.controller?.postMessage({ kind: 'release-video-index', attachment: nonce }) } catch { /* Closed worker. */ }
       observer?.disconnect()
       for (const name of discontinuities) video.removeEventListener(name, discardRanges)
       discardRanges()

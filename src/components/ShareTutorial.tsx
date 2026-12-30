@@ -1,5 +1,6 @@
 'use client'
 
+import { readPreference, writePreference } from '@/lib/optional-preferences'
 import { useEffect, useCallback, useState, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { driver, type DriveStep, type Config } from 'driver.js'
@@ -40,7 +41,7 @@ export function ShareTutorial({
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      setHasCompleted(localStorage.getItem(storageKey) === 'done')
+      setHasCompleted(readPreference(storageKey) === 'done')
     }
   }, [storageKey])
 
@@ -165,7 +166,7 @@ export function ShareTutorial({
             description: t('versionsDescription'),
           },
         })
-        localStorage.setItem(stepKey('version-selector'), 'done')
+        writePreference(stepKey('version-selector'), 'done')
       }
 
       if (watermarkEnabled && document.querySelector('[data-tutorial="video-player"]')) {
@@ -214,7 +215,7 @@ export function ShareTutorial({
               description: t('approveDescription'),
             },
           })
-          localStorage.setItem(stepKey('approve-btn'), 'done')
+          writePreference(stepKey('approve-btn'), 'done')
         }
       }
 
@@ -229,7 +230,7 @@ export function ShareTutorial({
               description: t('downloadDescription'),
             },
           })
-          localStorage.setItem(stepKey('download-btn'), 'done')
+          writePreference(stepKey('download-btn'), 'done')
         }
       }
     }
@@ -276,7 +277,7 @@ export function ShareTutorial({
     if (steps.length === 0) return
 
     runDriver(steps, () => {
-      localStorage.setItem(storageKey, 'done')
+      writePreference(storageKey, 'done')
       setHasCompleted(true)
     })
   }, [buildSteps, runDriver, storageKey])
@@ -302,7 +303,7 @@ export function ShareTutorial({
 
       for (const step of DEFERRED_STEPS) {
         // Skip steps the user has already seen
-        if (localStorage.getItem(stepKey(step)) === 'done') continue
+        if (readPreference(stepKey(step)) === 'done') continue
 
         // Skip steps that don't apply to this project config
         if (step === 'approve-btn' && !clientCanApprove) continue
@@ -315,7 +316,7 @@ export function ShareTutorial({
 
           deferredRunningRef.current = true
           runDriver([built], () => {
-            localStorage.setItem(stepKey(step), 'done')
+            writePreference(stepKey(step), 'done')
             deferredRunningRef.current = false
           })
           break // one at a time

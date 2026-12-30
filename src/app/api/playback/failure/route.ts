@@ -39,7 +39,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false }, { status: 400, headers: { 'Cache-Control': 'no-store' } })
   }
 
-  const cause = typeof body.cause === 'string' && PLAYBACK_FAILURE_CAUSES.has(body.cause) ? body.cause : 'unknown'
   const measured = body.protocol === 'progressive' || body.protocol === 'hls'
   const requestedQuality = typeof body.requestedQuality === 'string' && PLAYBACK_QUALITIES.has(body.requestedQuality)
     ? body.requestedQuality : 'unknown'
@@ -56,14 +55,53 @@ export async function POST(request: NextRequest) {
   const sourceQuality = body.sourceQuality === true
   const recovered = body.recovered === true
   const fallback = body.fallback === true
-  const bucket = hourBucket()
+  const mismatch = body.integrityMismatch === true || body.rangeFault === 'integrity'
+  if (mismatch && (body.protocol !== 'progressive' || body.stage !== 'mp4-range' ||
+      recovered || fallback || body.rangeResultStatus !== 409 ||
+      (body.rangeFault === 'integrity' && httpStatus !== 206))) {
+    return NextResponse.json({ ok: false }, { status: 400, headers: { 'Cache-Control': 'no-store' } })
+  }
   const incidentId = typeof body.incidentId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(body.incidentId)
     ? body.incidentId : null
+  if (body.rangeFault === 'plan' && (!incidentId || body.protocol !== 'progressive' ||
+      body.stage !== 'mp4-range' || body.cause !== 'network' || httpStatus !== 503 || fallback ||
+      body.mediaErrorCode != null || body.probeStatus != null ||
+      (recovered && body.rangeResultStatus !== 206))) {
+    return NextResponse.json({ ok: false }, { status: 400, headers: { 'Cache-Control': 'no-store' } })
+  }
+  const bufferIssue = body.stage === 'mp4-append' || body.stage === 'mp4-remove'
+  if (bufferIssue && (!incidentId || body.protocol !== 'progressive' || recovered || fallback ||
+      body.httpStatus != null || body.probeStatus != null || body.rangeFault != null || body.rangeResultStatus != null ||
+      (body.mediaErrorCode != null && (mediaErrorCode === null || mediaErrorCode < 1 || mediaErrorCode > 4)) ||
+      typeof body.bufferSignal !== 'string' || !['error', 'abort', 'exception'].includes(body.bufferSignal) ||
+      body.cause !== (mediaErrorCode === 3 ? 'decode' : mediaErrorCode === 2 ? 'network'
+        : mediaErrorCode === 4 ? 'unsupported' : 'unavailable'))) {
+    return NextResponse.json({ ok: false }, { status: 400, headers: { 'Cache-Control': 'no-store' } })
+  }
+  const bucket = hourBucket()
+  // An observed long picture may be intentional VFR. Its two phases have
+  // independent counters; do not put either in failure/recovery thresholds.
+  const range = body.protocol === 'hls' && hlsErrorDetails === 'nativeHlsPresentationGap' &&
+    typeof body.position === 'number' && Number.isFinite(body.position) && body.position >= 0 &&
+    typeof body.presentationEnd === 'number' && Number.isFinite(body.presentationEnd) &&
+    body.presentationEnd > body.position
+  const observation = range && Boolean(incidentId) && body.cause === 'observation' &&
+    hlsErrorType === 'nativeMedia' && requestedQuality === 'hls' && !fallback && !sourceQuality &&
+    mediaErrorCode === null && httpStatus === null && body.probeStatus == null &&
+    (!recovered || (typeof body.verifiedThrough === 'number' && Number.isFinite(body.verifiedThrough) &&
+      body.verifiedThrough >= Number(body.presentationEnd)))
+  if (body.cause === 'observation' && !observation) {
+    return NextResponse.json({ ok: false }, { status: 400, headers: { 'Cache-Control': 'no-store' } })
+  }
+  const cause = observation ? 'observation'
+    : typeof body.cause === 'string' && PLAYBACK_FAILURE_CAUSES.has(body.cause) ? body.cause : 'unknown'
   // A correlated recovery is a second phase, not a second auth incident.
   // Keep the historical one-message convention for untagged clients.
   const recoveryOnly = incidentId && recovered
 
-  const keys = recoveryOnly ? [`playback_failure:hour:${bucket}:recovered`] : [
+  const keys = observation
+    ? [`playback_observation:hour:${bucket}:${recovered ? 'verified' : 'interval'}`]
+    : recoveryOnly ? [`playback_failure:hour:${bucket}:recovered`] : [
     `playback_failure:hour:${bucket}:total`,
     `playback_failure:hour:${bucket}:cause:${cause}`,
     `playback_failure:hour:${bucket}:quality:${quality}`,
@@ -71,7 +109,7 @@ export async function POST(request: NextRequest) {
     recovered ? `playback_failure:hour:${bucket}:recovered` : `playback_failure:hour:${bucket}:failed`,
   ]
   if (fallback) keys.push(`playback_failure:hour:${bucket}:fallback`)
-  if (videoId && !recoveryOnly) {
+  if (videoId && !recoveryOnly && !observation) {
     keys.push(`playback_failure:video:${videoId}:${bucket}`)
     if (!recovered) keys.push(`playback_failure:video_failed:${videoId}:${bucket}`)
   }
@@ -100,7 +138,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
   }
 
-  logMessage('[PLAYBACK_FAILURE]', {
+  logMessage(observation ? '[PLAYBACK_OBSERVATION]' : '[PLAYBACK_FAILURE]', {
     cause,
     probeStatus: Number.isInteger(body.probeStatus) ? Number(body.probeStatus) : null,
     incidentId,
@@ -108,8 +146,11 @@ export async function POST(request: NextRequest) {
       typeof body.fragmentStart === 'number' && Number.isFinite(body.fragmentStart) &&
       typeof body.fragmentEnd === 'number' && Number.isFinite(body.fragmentEnd) &&
       body.fragmentEnd > body.fragmentStart && { fragmentStart: body.fragmentStart, fragmentEnd: body.fragmentEnd }),
+    ...(range && { presentationEnd: body.presentationEnd }),
+    ...(observation && recovered && { verifiedThrough: body.verifiedThrough }),
     ...(body.stage === 'mp4-range' && {
-      rangeFault: typeof body.rangeFault === 'string' && ['auth', 'http', 'reset', 'truncated', 'timeout'].includes(body.rangeFault)
+      ...(mismatch && { integrityMismatch: true }),
+      rangeFault: typeof body.rangeFault === 'string' && ['auth', 'http', 'reset', 'truncated', 'timeout', 'integrity', 'plan'].includes(body.rangeFault)
         ? body.rangeFault : null,
       rangeResultStatus: Number.isInteger(body.rangeResultStatus) && Number(body.rangeResultStatus) >= 200 &&
         Number(body.rangeResultStatus) < 600 ? Number(body.rangeResultStatus) : null,
@@ -121,7 +162,8 @@ export async function POST(request: NextRequest) {
       selection: typeof body.selection === 'string' && ['default', 'explicit', 'policy', 'comparison', 'quick-preview'].includes(body.selection)
         ? body.selection : null,
     }),
-    stage: body.stage === 'mp4-control' || body.stage === 'mp4-range' ? body.stage : null,
+    ...(bufferIssue && { bufferSignal: body.bufferSignal }),
+    stage: bufferIssue || body.stage === 'mp4-control' || body.stage === 'mp4-range' ? body.stage : null,
     position: typeof body.position === 'number' && Number.isFinite(body.position) ? body.position : null,
     httpStatus,
     mediaErrorCode,

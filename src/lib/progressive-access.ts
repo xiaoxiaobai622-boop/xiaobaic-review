@@ -1,3 +1,4 @@
+import { onPlaybackRetirement } from './share-playback-handoff'
 import { hasMediaReader } from './media-reader'
 import type { StreamKind } from './hls-lease'
 
@@ -5,7 +6,7 @@ type Quality = Exclude<StreamKind, 'hls'>
 export type ProgressiveContext = { videoId: string; projectId?: string; quality: Quality }
 type Lease = {
   renew: () => Promise<string | boolean>
-  install: (url: string) => void
+  install: (url: string, pageReader: boolean) => void
   refused: (status: number, reported: boolean) => void
   incident: (cause: 'auth' | 'network', status: number) => () => void
 }
@@ -32,9 +33,12 @@ export function progressiveAccess(
   let timer: ReturnType<typeof setTimeout> | undefined
   let deadline: ReturnType<typeof setTimeout> | undefined
   let due = Infinity, expires = 0, absolute = Infinity
+  let inFlight: Promise<void> | undefined
   let busy = false, installed = false
   let current = address.pathname
   let generation = ''
+  let holder: string | null = null
+  let retired: string | null = null
   let cdn = false
   let lastGrant = -Infinity
   let unavailable: { status: number; confirm: () => void; rechecked: boolean } | undefined
@@ -83,13 +87,15 @@ export function progressiveAccess(
       throw new GrantError(409)
     }
     generation = next
+    holder = h.get('X-Playback-Holder')
+    if (holder !== retired) retired = null
     // Until the browser returns the new cookie, a Set-Cookie response alone
     // cannot establish which grant the next native Range will carry.
     if (action !== 'rotate') valid(sent, remaining, hard)
   }
 
   const acquire = async () => {
-    if (signal.aborted || performance.now() - lastGrant < 5000) throw new GrantError(403)
+    if (signal.aborted || (!retired && performance.now() - lastGrant < 5000)) throw new GrantError(403)
     lastGrant = performance.now()
     let timeout: ReturnType<typeof setTimeout> | undefined
     try {
@@ -122,7 +128,7 @@ export function progressiveAccess(
       }, absolute - Date.now())
     }
     try {
-      if (installed && absolute - Date.now() <= 60_000 && !unavailable) {
+      if (installed && (retired || (absolute - Date.now() <= 60_000 && !unavailable))) {
         await acquire()
       } else {
         try {
@@ -137,15 +143,20 @@ export function progressiveAccess(
       if (signal.aborted) return
       if (due <= Date.now()) throw new GrantError(403)
       if (!installed) {
+        let pageReader = false
         if (cdn) {
           const controlled = await hasMediaReader()
           if (signal.aborted) return
           if (due <= Date.now()) await control('active')
           if (signal.aborted) return
           if (controlled) address.searchParams.set('_edge', '1')
+          else pageReader = window.isSecureContext && typeof MediaSource !== 'undefined' &&
+            typeof MediaSource.isTypeSupported === 'function' && !!globalThis.crypto?.subtle &&
+            typeof AbortSignal.any === 'function' && typeof AbortSignal.timeout === 'function' &&
+            MediaSource.isTypeSupported('video/mp4; codecs="avc1.42c028"')
         }
         installed = true
-        lease.install(address.href)
+        lease.install(address.href, pageReader)
       }
       auth?.()
       unavailable?.confirm()
@@ -182,15 +193,37 @@ export function progressiveAccess(
       lease.refused(unavailable.status, true)
       return
     }
-    void check()
+    inFlight = check().finally(() => { inFlight = undefined })
   }
 
+  // A share bearer can rotate much sooner than the four-hour video
+  // credential. Only the player that used the retired session acts. Join
+  // any pending rotation and drop its late notification after a handoff.
+  const unsubscribe = onPlaybackRetirement(previous => {
+    if (!holder || previous !== holder || retired || signal.aborted) return
+    retired = previous
+    const replace = () => {
+      if (signal.aborted || retired !== previous || !installed) return
+      due = 0
+      wake()
+    }
+    if (inFlight) void inFlight.then(replace)
+    else replace()
+  })
   const onWake = () => { if (document.visibilityState === 'visible') wake() }
   video.addEventListener('play', wake)
   video.addEventListener('seeking', wake)
   document.addEventListener('visibilitychange', onWake)
-  void check()
+  inFlight = check().finally(() => { inFlight = undefined })
   return {
+    // A visibility/play wake and the page's next Range can race after
+    // suspension. Join the existing check before asking for fresh bytes.
+    async ready() {
+      if (!busy && Date.now() >= due) wake()
+      await inFlight
+      signal.throwIfAborted()
+      if (Date.now() >= expires) throw new GrantError(403)
+    },
     // Measured from the start of the native request, not from completion
     // of a slow transfer. Ignore stale responses crossing a grant change.
     receipt(sent: number, key: string, remaining: number, hard: number) {
@@ -207,6 +240,7 @@ export function progressiveAccess(
       schedule()
     },
     close() {
+      unsubscribe()
       controller.abort()
       clearTimeout(deadline)
       clearTimeout(timer)

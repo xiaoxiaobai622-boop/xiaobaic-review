@@ -222,6 +222,31 @@ for (const [bucket, row] of ordered) {
   ].join('\t'))
 }
 
+// Native rVFC gaps can also be intentionally long pictures. Only read
+// the two observation counters for the selected hours. A replay can be
+// verified in a different hour, so never subtract, or mix with failures.
+const observationHours = [...wantedBuckets].sort()
+const observationKeys = observationHours.flatMap(hour => [
+  'playback_observation:hour:' + hour + ':interval',
+  'playback_observation:hour:' + hour + ':verified',
+])
+const observations = observationKeys.length ? await redis.mget(...observationKeys) : []
+console.log('\nNative HLS picture intervals (observations only, excluded from failure thresholds)')
+console.log('hour\tintervals\tverifiedReplays')
+let intervals = 0
+let verifiedReplays = 0
+observationHours.forEach((hour, index) => {
+  const observed = Number(observations[index * 2] ?? 0)
+  const verified = Number(observations[index * 2 + 1] ?? 0)
+  if (![observed, verified].every(n => Number.isSafeInteger(n) && n >= 0)) {
+    throw Error('Invalid playback observation counter')
+  }
+  intervals += observed
+  verifiedReplays += verified
+  if (observed || verified) console.log([hour, observed, verified].join('\t'))
+})
+console.log('nativeIntervals=' + intervals + ' verifiedReplays=' + verifiedReplays)
+
 const topVideos = [...videoTotals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10)
 const failedVideoAlerts = [...failedVideoMaxPerBucket.entries()]
   .filter(([, count]) => count >= videoThreshold)
