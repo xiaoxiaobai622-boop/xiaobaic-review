@@ -418,13 +418,15 @@ export async function GET(
           'X-Content-Type-Options': 'nosniff',
         }
         if ('manifest' in hls) {
-          // The browser receives scoped part URLs. CDN signatures are only
-          // created on the server when a part is requested, never embedded in
-          // the playlist. Its renewable deadline is the live content lease.
+          // The part URLs carry the content token, not a CDN signature.
+          // Signal its fixed renewal deadline. The rolling idle TTL can
+          // itself be 60s (the client's renewal lead time). Check it live
+          // here and on every read, never reset or advertise it as a new lease.
           const ttl = await redis.pttl(tokenKey)
-          const hard = verifiedToken.createdAt + TOKEN_MAX_LIFETIME_SECONDS * 1000 - Date.now()
-          const remaining = Math.min(ttl, hard)
-          if (!Number.isSafeInteger(remaining) || remaining <= 0) return denied()
+          const maximum = TOKEN_MAX_LIFETIME_SECONDS * 1000
+          const remaining = verifiedToken.createdAt + maximum - Date.now()
+          if (!Number.isSafeInteger(ttl) || ttl <= 0 || !Number.isSafeInteger(remaining) ||
+              remaining <= 0 || remaining > maximum) return denied()
           return new NextResponse(request.method === 'HEAD' ? null : hls.manifest, {
             headers: { ...headers, 'Content-Type': 'application/vnd.apple.mpegurl',
               'X-Playback-Segment-Ms': String(remaining) },
