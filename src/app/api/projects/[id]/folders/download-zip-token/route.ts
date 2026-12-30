@@ -1,9 +1,11 @@
+import { studioMediaIdentity } from '@/lib/studio-media-grant'
 import { NextRequest, NextResponse } from 'next/server'
 import crypto from 'crypto'
 import { prisma, LIVE_VIDEO } from '@/lib/db'
 import { requireProjectAction } from '@/lib/project-authorization'
 import { getRedis } from '@/lib/redis'
 import { getLatestVideo } from '@/lib/video-comment-counts'
+import { requireProjectCapability } from '@/lib/team-entitlements'
 
 export const runtime = 'nodejs'
 
@@ -11,6 +13,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { id: projectId } = await params
   const access = await requireProjectAction(request, projectId, 'download')
   if (access instanceof Response) return access
+
+  const planDenied = await requireProjectCapability(projectId, 'asset_download')
+  if (planDenied) return planDenied
 
   const body = await request.json().catch(() => ({}))
   const folderId = typeof body.folderId === 'string' ? body.folderId : ''
@@ -30,11 +35,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     .map((versions) => getLatestVideo(versions)!)
     .sort((a, b) => a.name.localeCompare(b.name))
   const token = crypto.randomBytes(32).toString('hex')
-  const sessionId = `admin:${projectId}`
   await getRedis().setex(`folder_zip_download:${token}`, 300, JSON.stringify({
     projectId,
     folderId,
-    sessionId,
+    ...studioMediaIdentity(access.user),
     videos: latestVideos.map((video) => ({ id: video.id, name: video.name, versionLabel: video.versionLabel, path: video.originalStoragePath, fileName: video.originalFileName })),
   }))
 

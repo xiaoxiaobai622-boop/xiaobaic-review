@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -96,3 +97,59 @@ if (failures.length > 0) {
 }
 
 console.log('\nHLS 恢复契约 9 项全部通过')
+
+import { isPreviewManifest } from '../src/lib/plan-preview'
+import { resolvePlanPreview } from '../src/lib/resolve-plan-preview'
+import { tutorialPlayback } from '../src/lib/playback-rendition'
+import { onboardingTutorial } from '../src/lib/onboarding-tutorial-manifest'
+
+assert.ok(onboardingTutorial)
+const original = onboardingTutorial.videoStoragePath
+const verified = tutorialPlayback(onboardingTutorial)
+assert.ok(verified && verified.path !== original)
+assert.equal(tutorialPlayback({ ...onboardingTutorial, fileSize: 1 }), null)
+const sample = {
+  id: 'sample', originalStoragePath: original, originalFileSize: BigInt(onboardingTutorial.fileSize),
+  width: 3840, height: 2160, approved: false, status: 'READY', sourceQualityPath: null, hlsPath: null,
+  preview720Path: original, preview1080Path: original, preview2160Path: original,
+  cleanPreview720Path: original, cleanPreview1080Path: original, cleanPreview2160Path: original,
+  project: { watermarkEnabled: false, applyPreviewLut: true },
+}
+for (const tier of ['720p', '1080p'] as const) {
+  const selected = await resolvePlanPreview(sample, tier, false)
+  assert.equal(selected, original.slice(0, -4) + '-' + tier + '.mp4')
+  assert.notEqual(selected, verified.path)
+  assert.equal(await resolvePlanPreview({ ...sample, project: { ...sample.project, watermarkEnabled: true } }, tier, false), null)
+}
+assert.equal(await resolvePlanPreview({ ...sample, preview720Path: null }, '720p', false), null)
+assert.equal(await resolvePlanPreview({ ...sample, preview720Path: 'hd.mp4', preview1080Path: 'hd.mp4' }, '720p', false), null)
+assert.ok(isPreviewManifest('#EXT-X-STREAM-INF:RESOLUTION=1280x720,BANDWIDTH=1000'))
+assert.ok(isPreviewManifest('#EXT-X-STREAM-INF:BANDWIDTH=1000,RESOLUTION=720x1280'))
+assert.ok(!isPreviewManifest('#EXT-X-STREAM-INF:BANDWIDTH=1000'))
+assert.ok(!isPreviewManifest('#EXT-X-STREAM-INF:RESOLUTION=1920x1080'))
+assert.ok(!isPreviewManifest('#EXT-X-I-FRAME-STREAM-INF:RESOLUTION=3840x2160'))
+console.log('PASS tutorial previews, source identity, watermark, conflict and HLS dimension guards')
+
+import { parsePlaylist } from '../src/lib/plan-hls'
+import { segmentTier } from '../src/lib/plan-media-probe'
+import { execFileSync } from 'node:child_process'
+
+const master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000,RESOLUTION=1280x720\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000,RESOLUTION=1920x1080\nhigh.m3u8'
+assert.deepEqual(parsePlaylist('root/index.m3u8', master, false)?.children, ['root/low.m3u8'])
+assert.deepEqual(parsePlaylist('root/index.m3u8', master, true)?.children, ['root/low.m3u8', 'root/high.m3u8'])
+const playlist = (uri: string) => '#EXTM3U\n#EXTINF:2,\n' + uri + '\n#EXT-X-ENDLIST'
+assert.equal(parsePlaylist('a.m3u8', playlist('sample.ts'), false)?.parts[0].key, 'sample.ts')
+assert.throws(() => parsePlaylist('root/a.m3u8', playlist('%2e%2e/sibling.ts'), false))
+assert.throws(() => parsePlaylist('root/a.m3u8', playlist('https://example.invalid/video.ts'), false))
+assert.equal(parsePlaylist('a.m3u8', playlist('original.mp4'), false), null)
+assert.equal(await segmentTier(Buffer.from('unverified')), null)
+for (const [size, expected] of [
+  ['1280x720', '720p'], ['720x1280', '720p'], ['1600x900', null],
+  ['1920x1080', '1080p'], ['1080x1920', '1080p'], ['3840x2160', null],
+] as const) {
+  const segment = execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi',
+    '-i', 'color=size=' + size, '-frames:v', '4', '-c:v', 'libx264', '-threads', '2',
+    '-preset', 'ultrafast', '-f', 'mpegts', 'pipe:1'])
+  assert.equal(await segmentTier(segment), expected, 'actual HLS bytes for ' + size)
+}
+console.log('PASS HLS master scope, actual horizontal/vertical frames, rejected unknown, 900 and 4K segments')

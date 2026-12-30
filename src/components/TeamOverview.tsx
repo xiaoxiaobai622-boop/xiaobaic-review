@@ -1,5 +1,7 @@
 'use client'
 
+import { type TeamGiftInfo, giftedPlanLabel } from '@/lib/beta-gift'
+import { useBetaGiftBoundary } from '@/hooks/useBetaGiftBoundary'
 import { useEffect, useState } from 'react'
 import { Activity, Check, FolderKanban, HardDrive, Users } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -9,6 +11,12 @@ import { useSmoothLoading } from '@/hooks/useSmoothLoading'
 
 type OverviewData = {
   team: { name: string; avatarUrl: string | null; status: string; createdAt: string; subscriptionPlan: string; subscriptionExpiresAt: string | null }
+  entitlements?: TeamGiftInfo & {
+    displayPlan: 'FREE' | 'ENTERPRISE'
+    entitlementTier: 'ENTERPRISE' | 'LEGACY_PRESERVED' | 'FREE'
+    isEnterprise: boolean
+    hasLegacyEntitlement: boolean
+  }
   quota: { maxMembers: number; maxProjects: number; maxVideos: number; maxStorageGB: number }
   usage: {
     members: number; projects: number; videos: number; usedBytes: string; recycleBinBytes: string
@@ -37,10 +45,14 @@ function formatDate(value: string) {
   return new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value))
 }
 
-function formatSubscription(team: OverviewData['team']) {
-  // 免费内测期没有到期日：库里的旧到期日不再对用户报倒计时。
-  if (team.status !== 'ACTIVE') return '已停用'
-  return '长期有效'
+function formatSubscription(data: Pick<OverviewData, 'team' | 'entitlements'>) {
+  if (data.team.status !== 'ACTIVE') return '已停用'
+  const gift = giftedPlanLabel(data.entitlements)
+  if (gift) return gift
+  if (data.entitlements?.isEnterprise) return '企业版'
+  if (data.entitlements?.betaGift?.status === 'SCHEDULED') return '免费版（内测赠送待生效）'
+  if (data.entitlements?.hasLegacyEntitlement) return data.entitlements.betaGift ? '免费版（有独立授权）' : '免费版（原内测权益已保留）'
+  return '免费版'
 }
 
 function DonutChart({ percent }: { percent: number }) {
@@ -73,6 +85,7 @@ function DonutChart({ percent }: { percent: number }) {
 
 export default function TeamOverview({ teamId, showHeading = true }: { teamId: string; showHeading?: boolean }) {
   const [data, setData] = useState<OverviewData | null>(null)
+  const giftRevision = useBetaGiftBoundary(data?.entitlements)
   const [loading, setLoading] = useState(true)
   const showSkeleton = useSmoothLoading(loading)
   const [error, setError] = useState('')
@@ -98,7 +111,7 @@ export default function TeamOverview({ teamId, showHeading = true }: { teamId: s
     return () => {
       cancelled = true
     }
-  }, [teamId])
+  }, [teamId, giftRevision])
 
   const liveBytes = data ? Number(data.usage.usedBytes) : 0
   const recycleBinBytes = data ? Number(data.usage.recycleBinBytes) : 0
@@ -154,8 +167,8 @@ export default function TeamOverview({ teamId, showHeading = true }: { teamId: s
                 </div>
               ))}
               <div className="border-l border-border pl-4">
-                <div className="flex items-center gap-1.5 text-xs text-muted-foreground"><Check className="h-3.5 w-3.5" />团队有效期</div>
-                <p className={`mt-1 text-lg font-medium ${data.team.status !== 'ACTIVE' ? 'text-destructive' : 'text-primary'}`}>{formatSubscription(data.team)}</p>
+                <div className="flex items-center gap-1.5 text-xs text-muted-foreground"><Check className="h-3.5 w-3.5" />当前版本</div>
+                <p className={`mt-1 text-lg font-medium ${data.team.status !== 'ACTIVE' ? 'text-destructive' : 'text-primary'}`}>{formatSubscription(data)}</p>
               </div>
             </CardContent>
           </Card>

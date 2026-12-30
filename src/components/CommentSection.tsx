@@ -66,6 +66,8 @@ interface CommentSectionProps {
   showVisibilitySelector?: boolean
   /** 访客等无可见范围权限的身份：选择器保留但不可点。 */
   visibilitySelectorDisabled?: boolean
+  canUseInternalComments?: boolean
+  onInternalCommentRestricted?: () => void
   /** 底部输入框是否展开；审片页收起右侧批注栏时一起折叠，但保留输入状态。 */
   showComposer?: boolean
   /** 「Enter 发送」提示 + 发送钮搬进输入框内、和画笔同一排；页内批注栏传 true，审片页保持原样。 */
@@ -99,6 +101,8 @@ export default function CommentSection({
   infoContent,
   showVisibilitySelector = true,
   visibilitySelectorDisabled = false,
+  canUseInternalComments = true,
+  onInternalCommentRestricted,
   showComposer = true,
   sendInsideComposer = false,
   onMobileExpandedChange,
@@ -983,6 +987,10 @@ export default function CommentSection({
                       comment={{ ...comment, resolved: isResolved } as any}
                       isReply={false}
                       onReply={() => {
+                        if (!canUseInternalComments && (comment as any).visibility === 'INTERNAL') {
+                          onInternalCommentRestricted?.()
+                          return
+                        }
                         if (replyingToCommentId === comment.id && replyClosingId !== comment.id) {
                           handleCancelReply(comment.id)
                           return
@@ -1001,7 +1009,13 @@ export default function CommentSection({
                       timecodeEndLabel={timecodeEndLabel}
                       hasAnnotation={hasAnnotation}
                       shareToken={shareToken}
-                      onToggleResolved={(resolved) => handleToggleResolvedWithAuth(comment.id, resolved)}
+                      onToggleResolved={(resolved) => {
+                        if (!canUseInternalComments && (comment as any).visibility === 'INTERNAL') {
+                          onInternalCommentRestricted?.()
+                          return
+                        }
+                        handleToggleResolvedWithAuth(comment.id, resolved)
+                      }}
                       inlineReplyClosing={isReplyClosing}
                       inlineReply={isReplying ? (
                         <div id={`inline-reply-${comment.id}`}>
@@ -1055,6 +1069,8 @@ export default function CommentSection({
             onVisibilityChange={setCommentVisibility}
             showVisibilitySelector={showVisibilitySelector}
             visibilitySelectorDisabled={visibilitySelectorDisabled}
+            canUseInternalComments={canUseInternalComments}
+            onInternalCommentRestricted={onInternalCommentRestricted}
             sendInsideComposer={sendInsideComposer}
             selectedTimestamp={selectedTimestamp}
             selectedVideoFps={selectedVideoFps}

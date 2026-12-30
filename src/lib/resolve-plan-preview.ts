@@ -1,0 +1,113 @@
+import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, posix } from 'node:path'
+import { promisify } from 'node:util'
+import { fileExists, getStoredFileSize, getVideoProbeSource, moveFile } from './storage'
+import { resolvePreviewLutPath } from './ffmpeg'
+import { previewMatches } from './plan-media-probe'
+import { tutorialPreview, within720 } from './plan-preview'
+
+const exec = promisify(execFile)
+type Tier = '720p' | '1080p'
+type Preview = {
+  id: string
+  originalStoragePath: string
+  originalFileSize: bigint
+  sourceQualityPath: string | null
+  preview720Path: string | null
+  cleanPreview720Path: string | null
+  preview1080Path: string | null
+  cleanPreview1080Path: string | null
+  preview2160Path: string | null
+  cleanPreview2160Path: string | null
+  status: string
+  hlsPath: string | null
+  width: number
+  height: number
+  approved: boolean
+  project: { watermarkEnabled: boolean; applyPreviewLut: boolean }
+}
+
+export const previewSelection = {
+  id: true, originalStoragePath: true, originalFileSize: true, sourceQualityPath: true,
+  preview720Path: true, cleanPreview720Path: true, preview1080Path: true, cleanPreview1080Path: true,
+  preview2160Path: true, cleanPreview2160Path: true, status: true, hlsPath: true, width: true,
+  height: true, approved: true, project: { select: { watermarkEnabled: true, applyPreviewLut: true } },
+} as const
+
+const jobs = new Map<string, Promise<boolean>>()
+
+// Only for a historical aliased preview after access checks. No change to
+// the source, the upload row or the worker's normal rendition lifecycle.
+async function derive(video: Preview, quality: Tier, target: string) {
+  const dir = await mkdtemp(join(tmpdir(), 'review-preview-'))
+  try {
+    const input = await getVideoProbeSource(video.originalStoragePath)
+    const dest = join(dir, 'preview.mp4')
+    const short = quality === '720p' ? 720 : 1080
+    const long = quality === '720p' ? 1280 : 1920
+    let filter = "scale=w='min(iw,if(gte(iw,ih),"+long+","+short+"))':h='min(ih,if(gte(iw,ih),"+short+","+long+"))':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1"
+    const lut = video.project.applyPreviewLut && resolvePreviewLutPath()
+    if (lut) filter += ',format=yuv420p,lut3d=' + lut.replace(/\\/g, '\\\\').replace(/:/g, '\\:')
+    await exec('ffmpeg', ['-nostdin', '-v', 'error', '-xerror', '-i', input,
+      '-map', '0:v:0', '-map', '0:a:0?', '-map_metadata', '-1', '-map_chapters', '-1',
+      '-vf', filter, '-c:v', 'libx264', '-threads', '2', '-preset', 'veryfast', '-crf', '21',
+      '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', dest],
+    { timeout: 90000, killSignal: 'SIGKILL' })
+    const probe = await exec('ffprobe', ['-v','error','-select_streams','v:0','-show_entries',
+      'stream=width,height','-of','json',dest], { timeout: 10000 })
+    const { width, height } = JSON.parse(probe.stdout).streams[0]
+    if (quality === '720p' ? !within720(width, height) :
+      Math.min(width, height) !== 1080 || Math.max(width, height) > 1920) return false
+    const { size } = await stat(dest)
+    await moveFile(dest, target, size, 'video/mp4')
+    return await getStoredFileSize(target) === size
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
+export async function resolvePlanPreview(video: Preview, quality: Tier, mint: boolean): Promise<string | null> {
+  const path = await selectPreview(video, quality, mint)
+  return path && (!mint || await previewMatches(path, quality)) ? path : null
+}
+
+async function selectPreview(video: Preview, quality: Tier, mint: boolean): Promise<string | null> {
+  const hd = quality === '1080p'
+  const clean = hd ? video.cleanPreview1080Path : video.cleanPreview720Path
+  const marked = hd ? video.preview1080Path : video.preview720Path
+  let path = (video.approved && clean) || marked
+  if (!path && !hd && video.status === 'READY' && !video.hlsPath && within720(video.width, video.height)) {
+    path = video.originalStoragePath
+  }
+  if (!path) return null
+  const alias = path === video.originalStoragePath
+  if (!video.approved && video.project.watermarkEnabled && (alias || path === clean)) return null
+  if (!alias && ([video.sourceQualityPath, video.preview2160Path, video.cleanPreview2160Path,
+    ...(hd ? [video.preview720Path, video.cleanPreview720Path] : [video.preview1080Path, video.cleanPreview1080Path])]
+    .includes(path))) return null
+  if (alias) {
+    const sample = tutorialPreview(path, quality)
+    if (sample) path = sample
+    else {
+      if (video.status !== 'READY') return null
+      const rev = createHash('sha256').update(JSON.stringify([video.id, path, String(video.originalFileSize), video.project.applyPreviewLut, quality])).digest('hex')
+      const target = posix.join(posix.dirname(path), 'playback', 'preview-' + rev + '.mp4')
+      if (!mint) return target
+      const peer = jobs.get(target)
+      if (peer) return await peer ? target : null
+      if ((await getStoredFileSize(target) ?? 0) > 0) return target
+      if (!await fileExists(path)) return null
+      let pending = jobs.get(target)
+      if (!pending) {
+        if (jobs.size >= 2) return null
+        pending = derive(video, quality, target).catch(() => false).finally(() => jobs.delete(target))
+        jobs.set(target, pending)
+      }
+      return await pending ? target : null
+    }
+  }
+  return path
+}

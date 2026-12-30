@@ -1,3 +1,4 @@
+import { ordinaryVideoAsset } from '@/lib/comment-asset-policy'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyProjectAccess } from '@/lib/project-access'
@@ -9,6 +10,7 @@ import crypto from 'crypto'
 import { z } from 'zod'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import { logError } from '@/lib/logging'
+import { requireProjectCapability } from '@/lib/team-entitlements'
 
 export const runtime = 'nodejs'
 
@@ -85,12 +87,15 @@ export async function POST(
     const scopeDenied = await enforceShareVideoScope(request, project.id, videoId, accessCheck.isAdmin)
     if (scopeDenied) return scopeDenied
 
+    const planDenied = await requireProjectCapability(project.id, 'asset_download')
+    if (planDenied) return planDenied
+
     // Every requested asset must belong to this video and be fully uploaded.
     const assets = await prisma.videoAsset.findMany({
       where: {
+        ...ordinaryVideoAsset,
         id: { in: assetIds },
         videoId,
-        uploadCompletedAt: { not: null },
       },
       select: { id: true },
     })
@@ -123,7 +128,10 @@ export async function POST(
       ipAddress,
       userAgentHash,
       createdAt: Date.now(),
+      studioUserId: accessCheck.studioUserId,
       isAdmin: accessCheck.isAdmin || false,
+      shareId: accessCheck.shareId,
+      policyFingerprint: accessCheck.policyFingerprint,
     }
 
     await redis.setex(

@@ -1,3 +1,4 @@
+import { getTeamEntitlements } from './team-entitlements'
 import { randomUUID } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -40,11 +41,13 @@ export async function listPhotos(request: NextRequest, projectId: string, albumI
     },
   })
   const latest = auth.project.restrictCommentsToLatestVersion ? new Set(await latestReadyPhotoIds(projectId, auth.where)) : null
+  const entitlements = await getTeamEntitlements(auth.project.teamId)
   const contentToken = await generatePhotoAccessToken(auth, request)
   return NextResponse.json({
     contentToken,
     scope,
-    canDownload: !access.isGuest && auth.project.allowPhotoDownload && (access.isAdmin || access.permissions?.includes('download')),
+    canUseInternalComments: access.isAdmin && entitlements.canUseInternalComments,
+    canDownload: entitlements.canDownloadAssets && !access.isGuest && auth.project.allowPhotoDownload && (access.isAdmin || access.permissions?.includes('download')),
     canComment: !access.isGuest && (access.isAdmin || (!auth.project.hideFeedback && access.permissions?.includes('comment'))),
     canApprove: !access.isGuest && (access.isAdmin || (auth.project.clientCanApprove && access.permissions?.includes('approve'))),
     canAttach: !access.isGuest && (access.isAdmin || (auth.project.allowClientAssetUpload && !auth.project.hideFeedback && access.permissions?.includes('attach') && access.permissions.includes('comment'))),

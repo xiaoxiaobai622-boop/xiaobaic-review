@@ -1,3 +1,4 @@
+import { visibleVideoAssets } from '@/lib/comment-asset-policy'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { requireProjectAction } from '@/lib/project-authorization'
@@ -80,7 +81,7 @@ export async function GET(
 
     // Get all assets for this video
     const assets = await prisma.videoAsset.findMany({
-      where: { videoId, uploadCompletedAt: { not: null } },
+      where: { ...visibleVideoAssets(accessCheck.isAdmin, accessCheck.permissions, videoId), videoId, uploadCompletedAt: { not: null } },
       orderBy: { createdAt: 'desc' },
     })
 

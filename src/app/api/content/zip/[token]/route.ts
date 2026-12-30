@@ -1,3 +1,5 @@
+import { ordinaryVideoAsset } from '@/lib/comment-asset-policy'
+import { currentMediaGrant } from '@/lib/video-access'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { downloadFile } from '@/lib/storage'
@@ -11,6 +13,7 @@ import { Readable } from 'stream'
 import crypto from 'crypto'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import { logError, logMessage } from '@/lib/logging'
+import { requireProjectCapability } from '@/lib/team-entitlements'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -58,6 +61,9 @@ export async function GET(
     }
 
     const tokenData = JSON.parse(rawTokenData)
+    if (!await currentMediaGrant(tokenData)) {
+      return NextResponse.json({ error: 'Share authorization expired' }, { status: 403 })
+    }
     const { videoId, projectId, assetIds, includeVideo, sessionId, ipAddress, userAgentHash } = tokenData
 
     // Bind token usage to the requester fingerprint that generated it
@@ -90,14 +96,18 @@ export async function GET(
       return NextResponse.json({ error: shareMessages.accessDenied || 'Access denied' }, { status: 403 })
     }
 
+    const planDenied = await requireProjectCapability(projectId, 'asset_download')
+    if (planDenied) return planDenied
+
     const assets = await prisma.videoAsset.findMany({
       where: {
+        ...ordinaryVideoAsset,
         id: { in: assetIds },
         videoId,
       },
     })
 
-    if (assets.length === 0) {
+    if (assets.length !== new Set(assetIds).size || !assets.length) {
       return NextResponse.json({ error: shareMessages.noValidAssetsFound || 'No valid assets found' }, { status: 404 })
     }
 

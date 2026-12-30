@@ -7,7 +7,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const PLAYBACK_FAILURE_CAUSES = new Set(['auth', 'network', 'decode', 'unsupported', 'unavailable'])
-const PLAYBACK_QUALITIES = new Set(['720p', '1080p', '2160p', 'source', 'hls'])
+const PLAYBACK_QUALITIES = new Set(['720p', '1080p', 'source', 'hls'])
 const COUNTER_TTL_SECONDS = 7 * 24 * 60 * 60
 
 function cleanId(value: unknown): string {

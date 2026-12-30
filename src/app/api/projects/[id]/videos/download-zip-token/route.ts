@@ -1,3 +1,4 @@
+import { studioMediaIdentity } from '@/lib/studio-media-grant'
 import { NextRequest, NextResponse } from 'next/server'
 import crypto from 'crypto'
 import { prisma, LIVE_VIDEO } from '@/lib/db'
@@ -5,6 +6,7 @@ import { requireProjectAction } from '@/lib/project-authorization'
 import { getRedis } from '@/lib/redis'
 import { fileExists } from '@/lib/storage'
 import { getLatestVideo } from '@/lib/video-comment-counts'
+import { requireProjectCapability } from '@/lib/team-entitlements'
 
 export const runtime = 'nodejs'
 
@@ -12,6 +14,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { id: projectId } = await params
   const access = await requireProjectAction(request, projectId, 'download')
   if (access instanceof Response) return access
+
+  const planDenied = await requireProjectCapability(projectId, 'asset_download')
+  if (planDenied) return planDenied
 
   const body = await request.json().catch(() => ({}))
   const rawIds: unknown[] = Array.isArray(body?.videoIds) ? body.videoIds : []
@@ -45,7 +50,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const token = crypto.randomBytes(32).toString('hex')
   await getRedis().setex(`video_zip_download:${token}`, 300, JSON.stringify({
     projectId,
-    sessionId: `admin:${projectId}`,
+    ...studioMediaIdentity(access.user),
     videos: availableVideos.map((video) => ({
       id: video.id,
       name: video.name,

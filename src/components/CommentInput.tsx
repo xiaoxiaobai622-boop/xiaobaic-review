@@ -31,6 +31,8 @@ interface CommentInputProps {
   showVisibilitySelector?: boolean
   /** 不能改可见范围时仍保留选择器，置灰不可点。 */
   visibilitySelectorDisabled?: boolean
+  canUseInternalComments?: boolean
+  onInternalCommentRestricted?: () => void
   /** 「Enter 发送」提示 + 发送钮搬进输入框内、和左下角画笔同一圈；页内批注栏传 true，审片页保持原样。 */
   sendInsideComposer?: boolean
 
@@ -96,6 +98,8 @@ export default function CommentInput({
   onVisibilityChange,
   showVisibilitySelector = true,
   visibilitySelectorDisabled = false,
+  canUseInternalComments = true,
+  onInternalCommentRestricted,
   sendInsideComposer = false,
   selectedTimestamp,
   selectedVideoFps,
@@ -990,20 +994,34 @@ export default function CommentInput({
                   {([
                     ['PUBLIC', Globe, '公开评论', '所有成员及共享链接查看者均可见'],
                     ['INTERNAL', Users, '内部评论', '仅限拥有权限的成员查看'],
-                  ] as const).map(([value, Icon, label, description]) => (
+                  ] as const).map(([value, Icon, label, description]) => {
+                    const lockedInternal = value === 'INTERNAL' && !canUseInternalComments
+                    return (
                     <button key={value} type="button" role="menuitemradio" aria-checked={visibility === value} data-hover-item=""
-                      onClick={() => { onVisibilityChange?.(value); setVisOpen(false) }}
+                      onClick={() => {
+                        if (lockedInternal) {
+                          setVisOpen(false)
+                          onInternalCommentRestricted?.()
+                          return
+                        }
+                        onVisibilityChange?.(value)
+                        setVisOpen(false)
+                      }}
                       className={`${styles.item} ${styles.visibilityItem}`}>
                       <Icon className="mt-0.5 h-4 w-4 shrink-0" />
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center justify-between gap-2 font-medium">
-                          {label}
-                          {visibility === value && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+                          <span>{label}</span>
+                          {lockedInternal ? (
+                            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-300">企业版</span>
+                          ) : visibility === value ? (
+                            <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                          ) : null}
                         </span>
                         <span className={styles.description}>{description}</span>
                       </span>
                     </button>
-                  ))}
+                  )})}
                 </SharedHover>
               </ReviewPopup>
             )}

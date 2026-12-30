@@ -1,11 +1,14 @@
 'use client'
 
+import { type TeamGiftInfo, giftedPlanLabel } from '@/lib/beta-gift'
+import { useBetaGiftBoundary } from '@/hooks/useBetaGiftBoundary'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ArrowRight, Building2, CheckCircle2, Pencil, Plus, UserRound } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
 import { appPrompt } from '@/components/AppDialogProvider'
 import TeamOverview from '@/components/TeamOverview'
+import TeamPlanPanel from '@/components/TeamPlanPanel'
 import TeamDangerZone from '@/components/TeamDangerZone'
 import { TeamPushSetup } from '@/components/TeamPushSetup'
 import { useAuth } from '@/components/AuthProvider'
@@ -33,6 +36,12 @@ type TeamData = TeamCenterItem['team'] & {
   status: string
   members: TeamMemberProfile[]
   quota?: { maxMembers: number; maxProjects: number; maxVideos: number; maxStorageGB: number } | null
+  entitlements?: TeamGiftInfo & {
+    displayPlan: 'FREE' | 'ENTERPRISE'
+    entitlementTier: 'ENTERPRISE' | 'LEGACY_PRESERVED' | 'FREE'
+    isEnterprise: boolean
+    hasLegacyEntitlement: boolean
+  }
 }
 type TeamMemberProfile = {
   id: string
@@ -45,27 +54,33 @@ type TeamMemberProfile = {
   user: { id: string; name: string | null; email: string; phone: string | null; avatarUrl: string | null }
 }
 
-function formatTeamExpiry(team: Pick<TeamData, 'status'>) {
-  // 免费内测期没有到期日这回事：库里的旧到期日还在，但不再对用户报倒计时。
+function formatTeamExpiry(team: Pick<TeamData, 'status' | 'entitlements'>) {
   if (team.status !== 'ACTIVE') return '已停用'
+  const gift = giftedPlanLabel(team.entitlements)
+  if (gift) return gift
   return '长期有效'
 }
 
-/** 内测额度的那句话：数字一律从团队真实 quota 读，「不限」按 0/负数口径判。 */
-function describeBetaQuota(team: TeamData) {
+/** 额度说明：数字一律从团队真实 quota 读，「不限」按 0/负数口径判。 */
+function describeTeamQuota(team: TeamData) {
   const quota = team.quota
-  if (!quota) return '免费内测：额度由团队设置给出，稍后重新加载可查看具体数值。'
+  if (!quota) return '额度由团队设置给出，稍后重新加载可查看具体数值。'
   const unlimited = (value: number) => !(value > 0)
   const seats = `${quota.maxMembers} 名成员`
   const storage = `${quota.maxStorageGB} GB 存储`
   const projects = unlimited(quota.maxProjects) ? '项目数量不限' : `最多 ${quota.maxProjects} 个项目`
   const videos = unlimited(quota.maxVideos) ? '视频数量不限' : `最多 ${quota.maxVideos} 条视频`
-  return `免费内测：${seats}、${storage}，${projects}、${videos}。`
+  return `${seats}、${storage}，${projects}、${videos}。`
 }
 
-function describeSubscriptionPlan(team: Pick<TeamData, 'status'>) {
+function describeSubscriptionPlan(team: Pick<TeamData, 'status' | 'entitlements'>) {
   if (team.status !== 'ACTIVE') return '当前团队已停用'
-  return '当前为免费内测'
+  const gift = giftedPlanLabel(team.entitlements)
+  if (gift) return gift
+  if (team.entitlements?.isEnterprise) return '当前为企业版'
+  if (team.entitlements?.betaGift?.status === 'SCHEDULED') return '当前为免费版，内测赠送待生效'
+  if (team.entitlements?.hasLegacyEntitlement) return team.entitlements.betaGift ? '当前为免费版（有独立授权）' : '当前为免费版（原内测权益已保留）'
+  return '当前为免费版'
 }
 
 function TeamInfoPanel({ team, role, onSaved }: { team: TeamData; role: TeamRole | null; onSaved?: () => void }) {
@@ -130,7 +145,23 @@ function TeamInfoPanel({ team, role, onSaved }: { team: TeamData; role: TeamRole
       </div>
     </CardContent></Card>
     <Card><CardHeader><CardTitle className="text-base">团队规模</CardTitle></CardHeader><CardContent className="grid grid-cols-2 gap-4 sm:grid-cols-4"><div><p className="text-xs text-muted-foreground">成员</p><p className="mt-1 text-xl font-semibold">{team._count?.members ?? 0}</p></div><div><p className="text-xs text-muted-foreground">项目</p><p className="mt-1 text-xl font-semibold">{team._count?.projects ?? 0}</p></div><div><p className="text-xs text-muted-foreground">创建时间</p><p className="mt-1 text-sm">{new Date(team.createdAt).toLocaleDateString('zh-CN')}</p></div><div><p className="text-xs text-muted-foreground">团队有效期</p><p className={`mt-1 text-sm font-medium ${team.status !== 'ACTIVE' ? 'text-destructive' : 'text-primary'}`}>{formatTeamExpiry(team)}</p></div></CardContent></Card>
-    <Card><CardHeader><CardTitle className="text-base">当前套餐</CardTitle></CardHeader><CardContent><div className="flex items-start gap-3 rounded-md border border-primary/20 bg-primary-visible p-3"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><div><p className="text-sm font-medium">{describeSubscriptionPlan(team)}</p><p className="mt-1 text-xs text-muted-foreground">{describeBetaQuota(team)}</p></div></div></CardContent></Card>
+    <Card lang="zh-CN">
+      <CardHeader className="flex flex-row items-center justify-between space-y-0">
+        <CardTitle className="text-base">当前套餐</CardTitle>
+        <Button asChild variant="outline" size="sm" className="max-sm:min-h-[50px] [@media(any-pointer:coarse)]:min-h-[50px]">
+          <Link href="/studio/team?tab=plan">套餐与权益</Link>
+        </Button>
+      </CardHeader>
+      <CardContent>
+        <div className="flex items-start gap-3 rounded-md border border-primary/20 bg-primary-visible p-3">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+          <div>
+            <p className="text-sm font-medium">{describeSubscriptionPlan(team)}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{describeTeamQuota(team)}</p>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
   </div>
 }
 
@@ -194,6 +225,7 @@ export default function TeamPage() {
   const [teams, setTeams] = useState<TeamCenterItem[]>([])
   const [activeTeamId, setActiveTeamIdState] = useState<string | null>(getActiveTeamId())
   const [team, setTeam] = useState<TeamData | null>(null)
+  const giftRevision = useBetaGiftBoundary(team?.entitlements)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const showSkeleton = useSmoothLoading(loading)
@@ -215,7 +247,7 @@ export default function TeamPage() {
           const teamResponse = await apiFetch(`/api/teams/${nextId}`, { cache: 'no-store' })
           if (teamResponse.ok && !cancelled) {
             const teamData = await teamResponse.json()
-            setTeam(teamData.team)
+            if (!cancelled) setTeam(teamData.team)
           }
         }
       } catch (reason) {
@@ -223,7 +255,7 @@ export default function TeamPage() {
       } finally { if (!cancelled) setLoading(false) }
     })()
     return () => { cancelled = true }
-  }, [activeTeamId])
+  }, [activeTeamId, giftRevision])
 
   const reloadTeam = useCallback(() => {
     if (!activeTeamId) return
@@ -250,10 +282,10 @@ export default function TeamPage() {
   if (showSkeleton) return <StudioPageSkeleton label="正在加载团队管理..." variant={tab === 'overview' ? 'overview' : 'form'} />
 
   return <div className="space-y-6">
-    <div className="flex items-center justify-between gap-3">{tab === 'overview' ? <div><h1 className="text-2xl font-semibold tracking-normal">团队概览</h1></div> : <span aria-hidden="true" />}<Button variant="outline" onClick={createTeam}><Plus className="h-4 w-4" />新建团队</Button></div>
+    <div className="flex items-center justify-between gap-3">{tab === 'overview' ? <div><h1 className="text-2xl font-semibold tracking-normal">团队概览</h1></div> : <span aria-hidden="true" />}<Button variant="outline" className="[@media(any-pointer:coarse)]:min-h-[50px]" onClick={createTeam}><Plus className="h-4 w-4" />新建团队</Button></div>
     {error && <div role="alert" className="rounded-md border border-destructive/30 bg-destructive-visible p-3 text-sm text-destructive">{error}</div>}
     {team && team.status !== 'ACTIVE' && <div role="status" className="rounded-md border border-warning/30 bg-warning-visible p-3 text-sm text-foreground">该团队当前已停用，项目和团队接口暂不可用。请联系平台运营启用团队。</div>}
-    {!team ? <Card><CardContent className="py-16 text-center"><Building2 className="mx-auto h-10 w-10 text-muted-foreground" /><p className="mt-3 text-sm text-muted-foreground">还没有团队，先创建一个团队开始管理。</p><Button className="mt-4" onClick={createTeam}><Plus className="h-4 w-4" />创建团队</Button></CardContent></Card> : tab === 'team' ? <TeamInfoPanel team={team} role={activeRole} onSaved={reloadTeam} /> : tab === 'personal' ? <PersonalInfoPanel team={team} onSaved={reloadTeam} /> : team.status !== 'ACTIVE' ? <Card><CardContent className="py-16 text-center"><Building2 className="mx-auto h-10 w-10 text-muted-foreground" /><p className="mt-3 text-sm font-medium">团队已停用</p><p className="mt-1 text-sm text-muted-foreground">团队数据仍然保留，启用后即可继续使用项目和视频。</p><Button className="mt-4" variant="outline" onClick={() => { window.history.replaceState(null, '', '/studio/team?tab=team'); window.dispatchEvent(new PopStateEvent('popstate')) }}>查看团队信息</Button></CardContent></Card> : <TeamOverview teamId={team.id} showHeading={false} />}
+    {!team ? <Card><CardContent className="py-16 text-center"><Building2 className="mx-auto h-10 w-10 text-muted-foreground" /><p className="mt-3 text-sm text-muted-foreground">还没有团队，先创建一个团队开始管理。</p><Button className="mt-4" onClick={createTeam}><Plus className="h-4 w-4" />创建团队</Button></CardContent></Card> : tab === 'plan' ? <TeamPlanPanel key={team.id} teamId={team.id} teamName={team.name} teamStatus={team.status} entitlements={team.entitlements} /> : tab === 'team' ? <TeamInfoPanel team={team} role={activeRole} onSaved={reloadTeam} /> : tab === 'personal' ? <PersonalInfoPanel team={team} onSaved={reloadTeam} /> : team.status !== 'ACTIVE' ? <Card><CardContent className="py-16 text-center"><Building2 className="mx-auto h-10 w-10 text-muted-foreground" /><p className="mt-3 text-sm font-medium">团队已停用</p><p className="mt-1 text-sm text-muted-foreground">团队数据仍然保留，启用后即可继续使用项目和视频。</p><Button className="mt-4" variant="outline" onClick={() => { window.history.replaceState(null, '', '/studio/team?tab=team'); window.dispatchEvent(new PopStateEvent('popstate')) }}>查看团队信息</Button></CardContent></Card> : <TeamOverview teamId={team.id} showHeading={false} />}
     {team && team.status === 'ACTIVE' && (activeRole === 'OWNER' || activeRole === 'ADMIN') && <TeamPushSetup />}
     {team && activeRole && team.status === 'ACTIVE' && <TeamDangerZone team={team} role={activeRole} />}
   </div>

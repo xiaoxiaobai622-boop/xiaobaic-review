@@ -28,6 +28,7 @@ import { createPhotoComment, listPhotoComments } from '@/lib/photo-comments-api'
 import { logError } from '@/lib/logging'
 import { emitCommentInAppNotifications, logInAppEmitResult } from '@/lib/in-app-notifications/emit'
 import { intersectMentionedViewers, resolveProjectViewers } from '@/lib/in-app-notifications/recipients'
+import { requireProjectCapability } from '@/lib/team-entitlements'
 export const runtime = 'nodejs'
 
 
@@ -435,6 +436,32 @@ export async function POST(request: NextRequest) {
     // If version is omitted, infer from current video record
     const finalVideoVersion = videoVersion || video.version
 
+    const parentComment = parentId
+      ? await prisma.comment.findFirst({
+          where: { id: parentId, projectId, videoId, ...LIVE_COMMENT },
+          select: { id: true, visibility: true },
+        })
+      : null
+    if (parentId && !parentComment) {
+      return NextResponse.json({ error: commentsMessages.commentNotFound || 'Parent comment not found' }, { status: 404 })
+    }
+    if ((visibility === 'INTERNAL' || parentComment?.visibility === 'INTERNAL') && !accessCheck.isAdmin) {
+      return NextResponse.json(
+        { error: shareMessages.accessDenied || 'Access denied', code: SHARE_ERROR_CODES.PERMISSION_DENIED },
+        { status: 403 }
+      )
+    }
+
+    const effectiveVisibility =
+      parentComment?.visibility === 'INTERNAL' || (accessCheck.isAdmin && visibility === 'INTERNAL')
+        ? 'INTERNAL'
+        : 'PUBLIC'
+
+    if (effectiveVisibility === 'INTERNAL') {
+      const planDenied = await requireProjectCapability(projectId, 'internal_comments')
+      if (planDenied) return planDenied
+    }
+
     // Create comment
     const comment = await prisma.comment.create({
       data: {
@@ -449,7 +476,7 @@ export async function POST(request: NextRequest) {
         isInternal,
         // 可见范围只有工作室登录者能选（公开/内部）；共享链接端一律公开。
         // 注意别用 isInternal 承载这个开关：它驱动 Apprise 推送和评论队列类型，见上面的守卫注释。
-        visibility: accessCheck.isAdmin && visibility === 'INTERNAL' ? 'INTERNAL' : 'PUBLIC',
+        visibility: effectiveVisibility,
         parentId: parentId || null,
         userId: authContext.user?.id || null,
         annotations: annotations || undefined,
@@ -565,7 +592,7 @@ export async function POST(request: NextRequest) {
       logError('[COMMENT-NOTIFICATION] Failed to emit in-app notification', notificationError)
     })
 
-    const allComments = await fetchProjectComments(projectId)
+    const allComments = filterCommentsForViewer(await fetchProjectComments(projectId), accessCheck.isAdmin)
     // The POST response is another read path. A scoped bearer must not receive
     // the whole project's comments just because it wrote one in its own scope.
     const responseComments = scopedVideoIds

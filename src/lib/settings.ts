@@ -1,7 +1,9 @@
+import { normalizePlaybackQuality } from '@/lib/playback-quality'
 import { prisma } from './db'
 import { getRedis } from './redis'
 import { logError, logMessage } from '@/lib/logging'
 import { isTeamFeatureEnabled } from '@/lib/platform-access'
+import { getTeamEntitlements } from '@/lib/team-entitlements'
 
 // Simple in-memory cache for frequently read settings to avoid repeated DB hits
 const SETTINGS_CACHE_TTL_MS = 60_000
@@ -160,7 +162,7 @@ export async function getAutoApproveProject(): Promise<boolean> {
 
 export async function getProjectDefaults(teamId: string) {
   // 2026-11-25 决策 5B：新项目只读平台默认值，团队级覆盖已下掉。
-  const [globalSettings, video1080, video2160, skipTranscoding, reverseShare] = await Promise.all([
+  const [globalSettings, entitlements, skipTranscoding, reverseShare] = await Promise.all([
     prisma.settings.findUnique({
       where: { id: 'default' },
       select: {
@@ -177,18 +179,12 @@ export async function getProjectDefaults(teamId: string) {
         autoApproveProject: true,
       },
     }),
-    isTeamFeatureEnabled(teamId, 'video_1080p'),
-    isTeamFeatureEnabled(teamId, 'video_2160p'),
+    getTeamEntitlements(teamId),
     isTeamFeatureEnabled(teamId, 'skip_transcoding'),
     isTeamFeatureEnabled(teamId, 'reverse_share'),
   ])
 
-  let previewResolution = globalSettings?.defaultPreviewResolution || '720p'
-  if (previewResolution === '2160p' && !video2160) {
-    previewResolution = video1080 ? '1080p' : '720p'
-  } else if (previewResolution === '1080p' && !video1080) {
-    previewResolution = '720p'
-  }
+  const previewResolution = normalizePlaybackQuality(globalSettings?.defaultPreviewResolution, entitlements.canPlay1080p)
 
   return {
     defaultPreviewResolution: previewResolution,

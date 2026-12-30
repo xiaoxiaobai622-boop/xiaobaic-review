@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic'
  */
 export async function POST() {
   return NextResponse.json(
-    { error: '卡密已下线，内测期无需激活' },
+    { error: '卡密已下线，如需升级企业版请联系客服' },
     { status: 410 },
   )
 }

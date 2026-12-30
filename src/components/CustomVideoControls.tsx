@@ -44,6 +44,9 @@ interface CustomVideoControlsProps {
   sourceQualityAvailable?: boolean
   isSourceQuality?: boolean
   onToggleSourceQuality?: () => void
+  hd1080PlanLocked?: boolean
+  sourceQualityPlanLocked?: boolean
+  onRestrictedQuality?: (feature: 'hd_1080_playback' | 'source_quality_playback') => void
   /** Background 1080p MP4 state. Undefined = payload has no local-1080 data (share links). */
   local1080Status?: string | null
   is1080Available?: boolean
@@ -546,6 +549,9 @@ interface PlayerSettingsMenuProps {
   sourceQualityAvailable?: boolean
   isSourceQuality?: boolean
   onToggleSourceQuality?: () => void
+  hd1080PlanLocked?: boolean
+  sourceQualityPlanLocked?: boolean
+  onRestrictedQuality?: (feature: 'hd_1080_playback' | 'source_quality_playback') => void
 }
 
 const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const
@@ -584,6 +590,9 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
   sourceQualityAvailable = false,
   isSourceQuality = false,
   onToggleSourceQuality,
+  hd1080PlanLocked = false,
+  sourceQualityPlanLocked = false,
+  onRestrictedQuality,
 }: PlayerSettingsMenuProps) {
   const t = useTranslations('controls')
   const [snowEnabled, toggleSnow] = useWinterSnowEnabled()
@@ -678,13 +687,19 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
   }, [activeSection, flyoutSide, cancelSubmenuClose, scheduleSubmenuClose])
 
   const state1080 = local1080MenuState(local1080Status, is1080Available)
-  const disabled1080 = state1080 !== 'ready'
+  const disabled1080 = !hd1080PlanLocked && state1080 !== 'ready'
   const state1080Label = state1080 === 'processing' ? t('qualityTranscoding') : t('qualityUnavailable')
   const topQualityLabel =
     local1080Label === '1080P' || local1080Label === '720P' ? t('quality1080') : local1080Label
-  const currentQualityLabel = currentQuality === '1080p' ? topQualityLabel : t('quality720')
-  const qualitySummary = isSourceQuality ? t('sourceQuality') : currentQualityLabel
-  const showQualityRow = Boolean(onSelectQuality || onToggleSourceQuality)
+  const tiers: Partial<Record<'720p' | '1080p', string | true>> = { '720p': true, '1080p': true }
+  const tierLabel = (quality: '720p' | '1080p') => {
+    const label = tiers[quality]
+    if (typeof label === 'string') return label
+    return quality === '1080p' ? topQualityLabel : t('quality720')
+  }
+  const currentQualityLabel = tierLabel(currentQuality)
+  const qualitySummary = (isSourceQuality ? t('sourceQuality') : currentQualityLabel)
+  const showQualityRow = Boolean(onSelectQuality || onToggleSourceQuality || hd1080PlanLocked || sourceQualityPlanLocked)
 
   const closeMenu = () => {
     cancelSubmenuClose()
@@ -694,6 +709,11 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
   }
 
   const chooseQuality = (quality: '720p' | '1080p') => {
+    if (quality === '1080p' && hd1080PlanLocked) {
+      onRestrictedQuality?.('hd_1080_playback')
+      closeMenu()
+      return
+    }
     if (quality === '1080p' && disabled1080) return
     onSelectQuality?.(quality)
     closeMenu()
@@ -820,51 +840,57 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
                 >
                   {flyoutTriangle}
                   <SharedHover radius={6} graceMs={80}>
-                  <button
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={!isSourceQuality && currentQuality === '720p'}
-                    data-hover-item=""
-                    onClick={() => chooseQuality('720p')}
-                    className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] transition-colors hover:bg-muted [&[data-hover-item]]:hover:bg-transparent focus-visible:bg-muted focus-visible:outline-none"
-                  >
-                    <span>{t('quality720')}</span>
-                    {!isSourceQuality && currentQuality === '720p' && <Check aria-hidden="true" className="h-3.5 w-3.5 text-primary" />}
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={!isSourceQuality && currentQuality === '1080p'}
-                    disabled={disabled1080}
-                    aria-disabled={disabled1080}
-                    data-hover-item={disabled1080 ? undefined : ''}
-                    onClick={() => chooseQuality('1080p')}
-                    className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12px] transition-colors enabled:hover:bg-muted [&[data-hover-item]]:enabled:hover:bg-transparent enabled:focus-visible:bg-muted enabled:focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <span>{topQualityLabel}</span>
-                    {disabled1080 ? (
-                      <span className="text-[11px] text-muted-foreground">{state1080Label}</span>
-                    ) : !isSourceQuality && currentQuality === '1080p' ? (
-                      <Check aria-hidden="true" className="h-3.5 w-3.5 text-primary" />
-                    ) : null}
-                  </button>
+                  {(['720p', '1080p'] as const).map(quality => {
+                    const showLocked1080 = quality === '1080p' && hd1080PlanLocked
+                    if (!tiers[quality] && !showLocked1080) return null
+                    const checked = !isSourceQuality && currentQuality === quality
+                    const disabled = !showLocked1080 && quality === '1080p' && disabled1080 && !checked
+                    return (
+                      <button
+                        key={quality}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={checked}
+                        disabled={disabled}
+                        aria-disabled={disabled}
+                        data-hover-item={disabled ? undefined : ''}
+                        onClick={() => chooseQuality(quality)}
+                        className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12px] transition-colors enabled:hover:bg-muted [&[data-hover-item]]:enabled:hover:bg-transparent enabled:focus-visible:bg-muted enabled:focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <span>{tierLabel(quality)}</span>
+                        {showLocked1080 ? (
+                          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-300">企业版</span>
+                        ) : disabled ? (
+                          <span className="text-[11px] text-muted-foreground">{state1080Label}</span>
+                        ) : checked ? (
+                          <Check aria-hidden="true" className="h-3.5 w-3.5 text-primary" />
+                        ) : null}
+                      </button>
+                    )
+                  })}
 
                   <button
                     type="button"
                     role="menuitemradio"
                     aria-checked={isSourceQuality}
-                    disabled={!sourceQualityAvailable}
-                    aria-disabled={!sourceQualityAvailable}
-                    data-hover-item={sourceQualityAvailable ? '' : undefined}
+                    disabled={!sourceQualityPlanLocked && !sourceQualityAvailable}
+                    aria-disabled={!sourceQualityPlanLocked && !sourceQualityAvailable}
+                    data-hover-item={sourceQualityPlanLocked || sourceQualityAvailable ? '' : undefined}
                     onClick={() => {
+                      if (sourceQualityPlanLocked) {
+                        onRestrictedQuality?.('source_quality_playback')
+                        closeMenu()
+                        return
+                      }
                       if (!isSourceQuality) onToggleSourceQuality?.()
                       closeMenu()
                     }}
                     className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12px] transition-colors enabled:hover:bg-muted [&[data-hover-item]]:enabled:hover:bg-transparent enabled:focus-visible:bg-muted enabled:focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <span>{t('sourceQuality')}</span>
-                    {!sourceQualityAvailable ? (
+                    {sourceQualityPlanLocked ? (
+                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-300">企业版</span>
+                    ) : !sourceQualityAvailable ? (
                       <span className="text-[11px] text-muted-foreground">{t('qualityUnavailable')}</span>
                     ) : isSourceQuality ? (
                       <Check aria-hidden="true" className="h-3.5 w-3.5 text-primary" />
@@ -1165,6 +1191,9 @@ interface UtilityPlaybackButtonsProps {
   onToggleLoop: () => void
   onToggleFullscreen: () => void
   onToggleSourceQuality: () => void
+  hd1080PlanLocked?: boolean
+  sourceQualityPlanLocked?: boolean
+  onRestrictedQuality?: (feature: 'hd_1080_playback' | 'source_quality_playback') => void
 }
 
 const UtilityPlaybackButtons = memo(function UtilityPlaybackButtons({
@@ -1195,6 +1224,9 @@ const UtilityPlaybackButtons = memo(function UtilityPlaybackButtons({
   onToggleLoop,
   onToggleFullscreen,
   onToggleSourceQuality,
+  hd1080PlanLocked,
+  sourceQualityPlanLocked,
+  onRestrictedQuality,
 }: UtilityPlaybackButtonsProps) {
   const t = useTranslations('controls')
   const volumePresence = usePresence(showVolume, 135)
@@ -1292,6 +1324,9 @@ const UtilityPlaybackButtons = memo(function UtilityPlaybackButtons({
         sourceQualityAvailable={sourceQualityAvailable}
         isSourceQuality={isSourceQuality}
         onToggleSourceQuality={onToggleSourceQuality}
+        hd1080PlanLocked={hd1080PlanLocked}
+        sourceQualityPlanLocked={sourceQualityPlanLocked}
+        onRestrictedQuality={onRestrictedQuality}
       />
     </SharedHover>
   )
@@ -1317,6 +1352,9 @@ function CustomVideoControls({
   sourceQualityAvailable = false,
   isSourceQuality = false,
   onToggleSourceQuality = () => {},
+  hd1080PlanLocked = false,
+  sourceQualityPlanLocked = false,
+  onRestrictedQuality,
   local1080Status,
   is1080Available = false,
   local1080Label = '1080P',
@@ -1929,6 +1967,9 @@ function CustomVideoControls({
           onToggleLoop={onToggleLoop}
           onToggleFullscreen={onToggleFullscreen}
           onToggleSourceQuality={onToggleSourceQuality}
+          hd1080PlanLocked={hd1080PlanLocked}
+          sourceQualityPlanLocked={sourceQualityPlanLocked}
+          onRestrictedQuality={onRestrictedQuality}
         />
       </div>
     </div>

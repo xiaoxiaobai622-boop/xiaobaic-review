@@ -5,6 +5,7 @@ import { enforceShareVideoScope } from '@/lib/share-scope'
 import { generateVideoAccessToken } from '@/lib/video-access'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import { logError } from '@/lib/logging'
+import { requireProjectCapability } from '@/lib/team-entitlements'
 
 
 /**
@@ -51,6 +52,9 @@ export async function POST(
     const scopeDenied = await enforceShareVideoScope(request, video.project.id, videoId, accessCheck.isAdmin)
     if (scopeDenied) return scopeDenied
 
+    const planDenied = await requireProjectCapability(video.project.id, 'asset_download')
+    if (planDenied) return planDenied
+
     // Generate video access token; tag admin sessions to avoid analytics inflation.
     // Stable admin session id so repeated downloads reuse the cached token.
     const sessionId = accessCheck.shareTokenSessionId || (accessCheck.isAdmin ? `admin:${video.project.id}` : `guest:${Date.now()}`)
@@ -60,7 +64,7 @@ export async function POST(
       'original',
       request,
       sessionId,
-      { permissions: accessCheck.permissions }
+      { studioUserId: accessCheck.studioUserId, permissions: accessCheck.permissions, shareId: accessCheck.shareId, policyFingerprint: accessCheck.policyFingerprint }
     )
 
     // Return download URL (uses /api/content endpoint with download flag)

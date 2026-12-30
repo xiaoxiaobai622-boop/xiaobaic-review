@@ -12,6 +12,7 @@ import { lockPhotoProject } from './photo-mutations'
 import { emitCommentInAppNotifications } from './in-app-notifications/emit'
 import { logError } from './logging'
 import { checkWechatText, CONTENT_VIOLATION_MESSAGE } from './wechat-content-security'
+import { requireProjectCapability } from './team-entitlements'
 
 const payload = z.object({
   photoId: z.string().min(1),
@@ -67,6 +68,7 @@ export async function createPhotoComment(request: NextRequest, input: unknown, s
   if (!user || (data.projectId && data.projectId !== project.id) ||
     (shareToken && !access.isAdmin && auth.context?.shareId !== shareToken) ||
     (!access.isAdmin && project.hideFeedback)) return photoForbidden()
+  if (!access.isAdmin && data.visibility === 'INTERNAL') return photoForbidden()
   if (photo.status !== 'READY') return NextResponse.json({ error: 'Photo is not ready' }, { status: 409 })
   const { sanitizedContent, error } = await sanitizeAndValidateContent({ content: data.content })
   if (error || !sanitizedContent) return NextResponse.json({ error: error || 'Comment is empty' }, { status: 400 })
@@ -96,6 +98,13 @@ export async function createPhotoComment(request: NextRequest, input: unknown, s
       where: { id: data.parentId, photoId: photo.id, projectId: project.id, parentId: null, ...(access.isAdmin ? {} : { visibility: 'PUBLIC' }) },
     }) : null
     if (data.parentId && !parent) return photoForbidden()
+    const effectiveVisibility = access.isAdmin
+      ? (parent?.visibility === 'INTERNAL' ? 'INTERNAL' : data.visibility ?? 'PUBLIC')
+      : 'PUBLIC'
+    if (effectiveVisibility === 'INTERNAL') {
+      const planDenied = await requireProjectCapability(project.id, 'internal_comments')
+      if (planDenied) return planDenied
+    }
     const matching = { id: { in: ids }, photoId: photo.id, commentId: null, uploadedBy: user.id, uploadedBySessionId: who, uploadCompletedAt: { not: null } }
     const assets = await tx.photoAsset.findMany({ where: matching, select: { originalFileName: true, fileName: true } })
     if (assets.length !== ids.length) return photoForbidden()
@@ -104,7 +113,7 @@ export async function createPhotoComment(request: NextRequest, input: unknown, s
         projectId: project.id, photoId: photo.id, photoVersion: live.version, timecode: '00:00:00:00', content: sanitizedContent,
         parentId: parent?.id, userId: user.id, authorName: user.name, authorEmail: user.email,
         isInternal: access.isAdmin,
-        visibility: access.isAdmin ? (parent?.visibility === 'INTERNAL' ? 'INTERNAL' : data.visibility ?? 'PUBLIC') : 'PUBLIC',
+        visibility: effectiveVisibility,
         annotations: data.annotations ?? undefined,
       },
     })

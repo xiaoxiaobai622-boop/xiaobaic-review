@@ -1,5 +1,7 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
+import { isProjectFolderRestricted } from '@/lib/project-access'
+import { LIVE_PROJECT } from '@/lib/project-recycle-policy'
 import type { InAppRecipient } from './types'
 
 type DbClient = Prisma.TransactionClient | typeof prisma
@@ -8,6 +10,7 @@ export interface NotificationProject {
   id: string
   title: string
   teamId: string
+  groupId: string | null
   restricted: boolean
   createdById: string
 }
@@ -51,8 +54,8 @@ export async function loadNotificationProject(
   db: DbClient = prisma,
 ): Promise<NotificationProject | null> {
   return db.project.findUnique({
-    where: { id: projectId },
-    select: { id: true, title: true, teamId: true, restricted: true, createdById: true },
+    where: { id: projectId, ...LIVE_PROJECT, team: { status: 'ACTIVE' } },
+    select: { id: true, title: true, teamId: true, groupId: true, restricted: true, createdById: true },
   })
 }
 
@@ -69,11 +72,12 @@ export async function resolveProjectViewers(
   const project = await loadNotificationProject(projectId, db)
   if (!project) return []
 
+  const restricted = project.restricted || await isProjectFolderRestricted(db, project)
   const rows = await db.teamMember.findMany({
     where: {
       teamId: project.teamId,
       status: 'ACTIVE',
-      OR: project.restricted
+      OR: restricted
         ? [
             { role: { in: ['OWNER', 'ADMIN'] } },
             { user: { projectMemberships: { some: { projectId } } } },

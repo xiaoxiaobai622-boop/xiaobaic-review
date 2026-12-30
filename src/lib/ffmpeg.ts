@@ -76,7 +76,7 @@ function attachIdleWatchdog(child: ChildProcess, idleMs: number, label: string):
  * development uses the repository root copy. A missing LUT must not make an
  * otherwise valid transcode fail, so callers can safely skip it.
  */
-function resolvePreviewLutPath(): string | null {
+export function resolvePreviewLutPath(): string | null {
   const candidates = [
     process.env.PREVIEW_LUT_PATH,
     '/usr/share/ffmpeg/previewlut.cube',

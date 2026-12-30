@@ -8,13 +8,14 @@ import { getSecuritySettings } from './video-access'
 import { logError } from './logging'
 import { isShareLinkActive, resolveShareMetadata, sharePolicyFingerprint } from './share-links'
 import { isShareSessionRevoked, isShareLinkRevoked } from './session-invalidation'
-import { isAdminSessionRevoked } from './studio-session-registry'
+import { currentStudioMediaGrant } from './studio-media-grant'
 import { latestReadyPhotoIds, photoScopeWhere, type PhotoScope, type photoProjectAccess } from './photo-policy'
 import type { Prisma } from '@prisma/client'
 import { LIVE_PROJECT } from './project-recycle-policy'
 
 export interface PhotoAccessToken extends PhotoScope {
   projectId: string
+  studioUserId?: string
   sessionId: string
   ipAddress: string
   isAdmin: boolean
@@ -36,6 +37,7 @@ export async function generatePhotoAccessToken(auth: PhotoAuthorization, request
     sessionId: auth.access.shareTokenSessionId ?? auth.project.id,
     ipAddress: getClientIpAddress(request),
     isAdmin: auth.access.isAdmin,
+    studioUserId: auth.access.isAdmin ? auth.access.studioUserId : undefined,
     isGuest: Boolean(auth.access.isGuest),
     guestLatestOnly: auth.guestLatestOnly,
     permissions: auth.access.permissions ?? [],
@@ -53,14 +55,14 @@ export async function generatePhotoAccessToken(auth: PhotoAuthorization, request
   return token
 }
 
-export async function photoTokenWhere(data: PhotoAccessToken): Promise<Prisma.PhotoWhereInput | null> {
+export async function photoTokenWhere(data: PhotoAccessToken, action: 'view' | 'download' = 'view'): Promise<Prisma.PhotoWhereInput | null> {
   if (data.shareId) {
     if (await isShareSessionRevoked(data.sessionId) || await isShareLinkRevoked(data.shareId)) return null
     const { project, policy } = await resolveShareMetadata(data.shareId)
     if (project?.id !== data.projectId || !policy || !isShareLinkActive(policy) ||
       sharePolicyFingerprint(policy, project) !== data.policyFingerprint ||
       (data.isGuest && !project.guestShowPhotos)) return null
-  } else if (!data.isAdmin || (data.sessionId.startsWith('admin:') && await isAdminSessionRevoked(data.sessionId.slice(6)))) {
+  } else if (!data.isAdmin || !await currentStudioMediaGrant(data, data.projectId, action)) {
     return null
   }
 

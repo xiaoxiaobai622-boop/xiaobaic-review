@@ -14,7 +14,7 @@ interface ReviewInfoPanelProps {
   clientName?: string | null
   isPasswordProtected?: boolean
   isVideoApproved?: boolean
-  defaultQuality?: '720p' | '1080p' | '2160p'
+  defaultQuality?: '720p' | '1080p'
   usePreviewForApprovedPlayback?: boolean
   className?: string
 }
@@ -50,8 +50,8 @@ export default function ReviewInfoPanel({
   }
 
   const qualityLabel = defaultQuality
-  const hasPreviewPaths = Boolean(video?.preview720Path || video?.preview1080Path || video?.preview2160Path)
-  const hasPreviewStreams = Boolean(video?.streamUrl720p || video?.streamUrl1080p || video?.streamUrl2160p)
+  const hasPreviewPaths = Boolean(video?.preview720Path || video?.preview1080Path)
+  const hasPreviewStreams = Boolean(video?.streamUrl720p || video?.streamUrl1080p)
   const hasPreview = hasPreviewPaths || hasPreviewStreams
   const hasHls = Boolean(video?.hlsUrl720p)
 

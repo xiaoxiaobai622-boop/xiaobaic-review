@@ -14,7 +14,6 @@ const DEBUG = process.env.DEBUG_WORKER === 'true'
 export const RESOLUTION_PRESETS = {
   '720p': { horizontal: { width: 1280, height: 720 }, verticalWidth: 720 },
   '1080p': { horizontal: { width: 1920, height: 1080 }, verticalWidth: 1080 },
-  '2160p': { horizontal: { width: 3840, height: 2160 }, verticalWidth: 2160 }
 } as const
 
 const THUMBNAIL_CONFIG = {
@@ -173,8 +172,10 @@ export async function fetchProcessingSettings(projectId: string): Promise<Proces
     resolution: project?.previewResolution
   })
 
+  const rawResolution = project?.previewResolution || '720p'
+  const resolution = rawResolution === '2160p' || rawResolution === '1080p' ? '1080p' : '720p'
   return {
-    resolution: project?.previewResolution || '720p',
+    resolution,
     skipTranscoding: project?.skipTranscoding ?? false,
     applyLut: project?.applyPreviewLut ?? true,
     watermarkEnabled: project?.watermarkEnabled ?? true,
@@ -208,10 +209,11 @@ export function calculateOutputDimensions(
   let dimensions: OutputDimensions
 
   if (isVertical) {
-    // Vertical: constrain by width, calculate height from aspect ratio
+    // Apply the same long-edge bound to portrait sources, including tall screen recordings.
+    const height = Math.min(preset.horizontal.width, Math.round(preset.verticalWidth / aspectRatio / 2) * 2)
     dimensions = {
-      width: preset.verticalWidth,
-      height: Math.round(preset.verticalWidth / aspectRatio / 2) * 2  // Ensure even number
+      width: Math.max(2, Math.min(preset.verticalWidth, Math.round(height * aspectRatio / 2) * 2)),
+      height,
     }
   } else {
     // Horizontal or square: constrain by height, calculate width from aspect ratio

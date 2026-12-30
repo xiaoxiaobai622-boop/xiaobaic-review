@@ -1,6 +1,11 @@
+import { readVideoCover } from '@/lib/video-cover'
 import { inlinePlayback } from '@/lib/inline-playback'
 import { verifiedPlayback } from '@/lib/verified-playback'
 import { PlaybackMismatch } from '@/lib/playback-block-stream'
+import { resolvePlanPreview } from '@/lib/resolve-plan-preview'
+import { readPlanHls } from '@/lib/plan-hls'
+import { previewMatches } from '@/lib/plan-media-probe'
+import { visibleVideoAssets } from '@/lib/comment-asset-policy'
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyVideoAccessToken, detectHotlinking, trackVideoAccess, logSecurityEvent, getSecuritySettings } from '@/lib/video-access'
 import { getRedis } from '@/lib/redis'
@@ -12,7 +17,7 @@ import sharp from 'sharp'
 import { contentDispositionAttachment } from '@/lib/download-names'
 import { canDownloadMedia } from '@/lib/download-permission'
 import { sanitizeContentType } from '@/lib/file-validation'
-import { s3GetPresignedDownloadUrl, s3GetPresignedStreamUrl, s3FileExists, s3DownloadFile } from '@/lib/s3-storage'
+import { reviewObjectResponse } from '@/lib/review-object-response'
 import { rateLimit } from '@/lib/rate-limit'
 import { getClientIpAddress } from '@/lib/utils'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
@@ -20,6 +25,8 @@ import { logError } from '@/lib/logging'
 import { isSourceQualityPlaybackEnabled } from '@/lib/settings'
 import { trackSourceQualityEvent } from '@/lib/source-quality-analytics'
 import { resolveSourceQualityPath } from '@/lib/video-playback'
+import { isLocal1080AllowedForDimensions } from '@/lib/playback-quality'
+import { getTeamEntitlements, PLAN_ENTITLEMENT_ERROR_CODE } from '@/lib/team-entitlements'
 import {
   STREAM_CHUNK_SIZE_BYTES,
   STREAM_HIGH_WATER_MARK_BYTES,
@@ -32,11 +39,6 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const CONTENT_SESSION_WINDOW_SECONDS = 60
-const HLS_MANIFEST_CACHE_TTL_SECONDS = 300
-// A VOD playlist is parsed once and hls.js keeps using its segment URLs while
-// playback continues. Match the progressive stream lifetime so a review that
-// lasts longer than 15 minutes does not turn valid later segments into 403s.
-const HLS_SEGMENT_URL_TTL_SECONDS = 4 * 60 * 60
 const HLS_MANIFEST_QUERY_PARAM = 'manifest'
 
 // Coalesce only concurrent metadata reads. Approval can change between ranges.
@@ -58,9 +60,12 @@ type VideoMetadata = {
   preview1080Path: string | null
   preview720Path: string | null
   thumbnailPath: string | null
+  width: number
+  height: number
   approved: boolean
   status: string
   project: {
+    teamId: string
     title: string
     allowAssetDownload: boolean
     watermarkEnabled: boolean
@@ -119,9 +124,11 @@ async function getVideoMetadata(videoId: string, projectId: string): Promise<Vid
       preview1080Path: true,
       preview720Path: true,
       thumbnailPath: true,
+      width: true,
+      height: true,
       approved: true,
       status: true,
-      project: { select: { title: true, allowAssetDownload: true, watermarkEnabled: true, applyPreviewLut: true } },
+      project: { select: { teamId: true, title: true, allowAssetDownload: true, watermarkEnabled: true, applyPreviewLut: true } },
     },
   }).then((video) => video as VideoMetadata | null)
 
@@ -131,30 +138,6 @@ async function getVideoMetadata(videoId: string, projectId: string): Promise<Vid
   } finally {
     if (videoMetadataInflight.get(cacheKey) === lookup) videoMetadataInflight.delete(cacheKey)
   }
-}
-
-// A page can mount more than one player (or issue duplicate manifest loads
-// while the first response is still in flight). Coalesce those requests in a
-// process so COS and URL-signing work is done once per manifest cache miss.
-const hlsManifestInflight = new Map<string, Promise<string | null>>()
-
-const hlsManifestHeaders = {
-  'Content-Type': 'application/vnd.apple.mpegurl',
-  // The manifest contains short-lived signed segment URLs. Keep it private,
-  // but allow the browser to reuse it for the same review session.
-  'Cache-Control': 'private, max-age=300, stale-while-revalidate=30',
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Expose-Headers': 'Retry-After, Content-Range, Content-Length, Accept-Ranges',
-}
-
-function hlsManifestResponse(manifest: string, noStore = false): NextResponse {
-  if (!noStore) return new NextResponse(manifest, { headers: hlsManifestHeaders })
-  return new NextResponse(manifest, {
-    headers: {
-      ...hlsManifestHeaders,
-      'Cache-Control': 'private, no-store',
-    },
-  })
 }
 
 // A refusal the player cannot read is indistinguishable from a dead network:
@@ -193,179 +176,6 @@ function contentEmpty(status: number, headers?: Record<string, string>): NextRes
   })
 }
 
-function normalizeHlsObjectKey(candidate: string): string | null {
-  const segments: string[] = []
-  for (const segment of candidate.split('/')) {
-    if (!segment || segment === '.') continue
-    if (segment === '..') {
-      if (segments.length === 0) return null
-      segments.pop()
-      continue
-    }
-    segments.push(segment)
-  }
-  return segments.length > 0 ? segments.join('/') : null
-}
-
-/**
- * Resolve a URI from an HLS playlist against that playlist's object key.
- * Playlist files are trusted server output, but normalizing here keeps a
- * malformed or encoded `..` path from escaping the bucket namespace.
- */
-function resolveHlsObjectKey(manifestPath: string, uri: string): string | null {
-  const rawUri = uri.trim()
-  if (!rawUri || /^https?:\/\//i.test(rawUri) || /^data:/i.test(rawUri) || rawUri.startsWith('//')) {
-    return null
-  }
-
-  let decodedUri = rawUri
-  try {
-    decodedUri = decodeURIComponent(rawUri)
-  } catch {
-    // Keep the original path when a provider returns a malformed escape.
-  }
-  const pathOnly = decodedUri.split(/[?#]/, 1)[0]
-  const basePath = manifestPath.slice(0, manifestPath.lastIndexOf('/') + 1)
-  const candidate = pathOnly.startsWith('/')
-    ? pathOnly.slice(1)
-    : `${basePath}${pathOnly}`
-  return normalizeHlsObjectKey(candidate)
-}
-
-function resolveHlsManifestPath(rootPath: string, requestedPath: string | null): string | null {
-  if (!requestedPath) return rootPath
-
-  let decodedPath = requestedPath
-  try {
-    decodedPath = decodeURIComponent(requestedPath)
-  } catch {
-    // URLSearchParams normally decodes this already; retain the raw value.
-  }
-  if (!decodedPath || decodedPath.includes('\0')) return null
-
-  const rootDirectory = rootPath.slice(0, rootPath.lastIndexOf('/') + 1)
-  const candidate = decodedPath === rootPath
-    ? rootPath
-    : decodedPath.startsWith(rootDirectory)
-      ? normalizeHlsObjectKey(decodedPath)
-    : resolveHlsObjectKey(rootPath, decodedPath)
-  if (!candidate || !candidate.toLowerCase().endsWith('.m3u8')) return null
-  if (candidate !== rootPath && !candidate.startsWith(rootDirectory)) return null
-  return candidate
-}
-
-function isHlsObjectWithinRoot(rootPath: string, objectKey: string): boolean {
-  const rootDirectory = rootPath.slice(0, rootPath.lastIndexOf('/') + 1)
-  // HLS objects are normally stored alongside the root playlist. If a legacy
-  // key has no directory component, only allow other objects at that same
-  // bucket level rather than permitting a path traversal into a subdirectory.
-  return rootDirectory ? objectKey.startsWith(rootDirectory) : !objectKey.includes('/')
-}
-
-async function buildHlsManifest(
-  hlsPath: string,
-  redis: ReturnType<typeof getRedis>,
-  manifestCacheKey: string,
-  accessToken: string,
-  skipCache = false,
-): Promise<string | null> {
-  if (!skipCache) {
-    const cachedManifest = await redis.get(manifestCacheKey)
-    if (cachedManifest) return cachedManifest
-  }
-
-  const existing = skipCache ? undefined : hlsManifestInflight.get(manifestCacheKey)
-  if (existing) return existing
-
-  const buildPromise = (async () => {
-    // hlsPath is persisted as soon as MPS reports success, but COS can take a
-    // short moment to expose the object. Preserve the existing 409 response for
-    // that transient state while avoiding this HEAD request on cache hits.
-    if (!(await s3FileExists(hlsPath))) return null
-
-    const manifestStream = await s3DownloadFile(hlsPath)
-    const chunks: Buffer[] = []
-    for await (const chunk of manifestStream) {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
-    }
-
-    const manifest = Buffer.concat(chunks).toString('utf8')
-    const signedUriPromises = new Map<string, Promise<string>>()
-
-    const signUri = (uri: string): Promise<string> => {
-      const objectKey = resolveHlsObjectKey(hlsPath, uri)
-      if (!objectKey || !isHlsObjectWithinRoot(hlsPath, objectKey)) {
-        return Promise.resolve(uri)
-      }
-
-      // A master playlist can reference a media playlist. Route that request
-      // back through this authenticated endpoint so its own segment URIs are
-      // rewritten as well; a direct COS URL would leave them relative/unsigned.
-      if (objectKey.toLowerCase().endsWith('.m3u8')) {
-        const nestedUrl = `/api/content/${encodeURIComponent(accessToken)}?${HLS_MANIFEST_QUERY_PARAM}=${encodeURIComponent(objectKey)}`
-        return Promise.resolve(nestedUrl)
-      }
-
-      const existingPromise = signedUriPromises.get(objectKey)
-      if (existingPromise) return existingPromise
-
-      const signedPromise = s3GetPresignedStreamUrl(
-        objectKey,
-        HLS_SEGMENT_URL_TTL_SECONDS,
-        'video/mp2t',
-      )
-      signedUriPromises.set(objectKey, signedPromise)
-      return signedPromise
-    }
-
-    const rewriteUriAttributes = async (line: string): Promise<string> => {
-      const uriPattern = /URI=(['"])(.*?)\1/gi
-      const matches = Array.from(line.matchAll(uriPattern))
-      if (matches.length === 0) return line
-
-      const replacements = await Promise.all(matches.map((match) => signUri(match[2])))
-      let rewrittenLine = line
-      for (let index = matches.length - 1; index >= 0; index -= 1) {
-        const match = matches[index]
-        const replacement = replacements[index]
-        const valueStart = match.index! + match[0].indexOf(match[2])
-        rewrittenLine = `${rewrittenLine.slice(0, valueStart)}${replacement}${rewrittenLine.slice(valueStart + match[2].length)}`
-      }
-      return rewrittenLine
-    }
-
-    const rewritten = await Promise.all(manifest.split(/\r?\n/).map(async (line) => {
-      const trimmed = line.trim()
-      if (!trimmed || /^https?:\/\//i.test(trimmed)) {
-        return line
-      }
-      if (trimmed.startsWith('#')) return rewriteUriAttributes(line)
-      return signUri(trimmed)
-    }))
-    const rewrittenManifest = rewritten.join('\n')
-
-    // Cache is an optimization; a transient Redis write failure must not turn
-    // an otherwise valid manifest into a playback error.
-    await redis.setex(
-      manifestCacheKey,
-      HLS_MANIFEST_CACHE_TTL_SECONDS,
-      rewrittenManifest,
-    ).catch(() => undefined)
-
-    return rewrittenManifest
-  })()
-
-  hlsManifestInflight.set(manifestCacheKey, buildPromise)
-  try {
-    return await buildPromise
-  } finally {
-    if (hlsManifestInflight.get(manifestCacheKey) === buildPromise) {
-      hlsManifestInflight.delete(manifestCacheKey)
-    }
-  }
-}
-
-
 /**
  * Content delivery endpoint - streams video/thumbnail content with security checks
  * Handles both admin and share token authentication with rate limiting and hotlink protection
@@ -390,7 +200,6 @@ export async function GET(
     const isThumb = searchParams.get('thumb') === 'true'
     const assetId = searchParams.get('assetId')
     const requestedManifestPath = searchParams.get(HLS_MANIFEST_QUERY_PARAM)
-    const isHlsRetry = searchParams.has('_hls_retry')
 
     const securitySettings = await getSecuritySettings()
 
@@ -441,7 +250,10 @@ export async function GET(
 
     // Asset bytes require a token minted for that exact asset; a playback token
     // cannot be turned into an arbitrary asset read by adding `assetId`.
-    if (assetId && verifiedToken.assetId !== assetId) {
+    if ((verifiedToken.assetId ?? null) !== assetId ||
+        (isDownload && verifiedToken.quality !== 'original') ||
+        (verifiedToken.quality === 'original' && !isDownload && !(assetId && isInline)) ||
+        (isDownload && isInline)) {
       return contentRefusal(403, shareMessages.accessDenied || 'Access denied')
     }
 
@@ -520,64 +332,56 @@ export async function GET(
     const requestedQuality = verifiedToken.quality
     const hlsPath = (video as any).hlsPath as string | null | undefined
 
-    // HLS manifests are served through the authenticated token endpoint. Each
-    // media URI is rewritten to a short-lived COS/CDN URL so segment requests
-    // do not need a second application token.
-    if (requestedQuality === 'hls' && hlsPath && isS3Mode()) {
-      const manifestPath = resolveHlsManifestPath(hlsPath, requestedManifestPath)
-      if (!manifestPath) {
-        return contentRefusal(400, shareMessages.accessDenied || 'Access denied', undefined, 'HLS_MANIFEST_PATH_INVALID')
+    // Enforce team plan entitlements on every playback & download request so a
+    // downgraded team's previously minted tokens converge immediately.
+    if (requestedQuality !== 'thumbnail') {
+      const entitlements = await getTeamEntitlements(video.project.teamId)
+      if (requestedQuality === 'hls') {
+        if (!hlsPath || !isS3Mode()) return contentRefusal(415, 'HLS unavailable', undefined, 'HLS_NOT_READY')
+        const hls = await readPlanHls({
+          root: hlsPath, hd: entitlements.canPlay1080p,
+          manifest: requestedManifestPath, part: searchParams.get('part'),
+        }, token)
+        if (!hls) return contentRefusal(403, '当前没有可用的合规预览', undefined, 'HLS_PREVIEW_UNAVAILABLE')
+        const headers = {
+          'Cache-Control': 'private, no-store',
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges',
+          'X-Content-Type-Options': 'nosniff',
+        }
+        if ('manifest' in hls) {
+          return new NextResponse(hls.manifest, { headers: { ...headers, 'Content-Type': 'application/vnd.apple.mpegurl' } })
+        }
+        const size = hls.bytes.length
+        const range = rangeHeader ? parseBoundedRangeHeader(rangeHeader, size, size) : null
+        if (rangeHeader && !range) return contentEmpty(416, { 'Content-Range': 'bytes */' + size })
+        const bytes = range ? hls.bytes.subarray(range.start, range.end + 1) : hls.bytes
+        return new NextResponse(request.method === 'HEAD' ? null : new Uint8Array(bytes), {
+          status: range ? 206 : 200,
+          headers: {
+            ...headers, 'Content-Type': hls.mime, 'Accept-Ranges': 'bytes', 'Content-Length': String(bytes.length),
+            ...(range ? { 'Content-Range': 'bytes ' + range.start + '-' + range.end + '/' + size } : {}),
+          },
+        })
       }
-
-      // Cache the rewritten manifest to avoid repeated S3 downloads and
-      // presigning overhead during scrubbing/seeking, where the player may
-      // re-request the manifest several times in quick succession.
-      // Nested playlist URLs carry the caller's access token. Keep the cache
-      // token-scoped so one viewer never receives another viewer's URL.
-      const manifestCacheKey = `hls_manifest:${manifestPath}:${token}`
-      const rewrittenManifest = await buildHlsManifest(manifestPath, redis, manifestCacheKey, token, isHlsRetry)
-      if (!rewrittenManifest) {
-        return contentRefusal(
-          409,
-          '视频正在处理，请稍后再试',
-          { 'Retry-After': '10' },
-          'HLS_NOT_READY',
-        )
+      if (isDownload && !entitlements.canDownloadAssets) {
+        return contentRefusal(403, '下载功能为企业版功能，请联系客服开通企业版', undefined, PLAN_ENTITLEMENT_ERROR_CODE)
       }
-      return hlsManifestResponse(rewrittenManifest, isHlsRetry)
-    }
-
-    if (requestedQuality === 'hls') {
-      return contentRefusal(415, 'HLS unavailable', undefined, 'HLS_NOT_READY')
-    }
-
-    const getPreferredPreviewPath = (preferClean: boolean): string | null => {
-      const clean2160 = (video as any).cleanPreview2160Path as string | null | undefined
-      const clean1080 = video.cleanPreview1080Path
-      const clean720 = video.cleanPreview720Path
-      const wm2160 = (video as any).preview2160Path as string | null | undefined
-      const wm1080 = video.preview1080Path
-      const wm720 = video.preview720Path
-
-      const pick = (...paths: Array<string | null | undefined>): string | null => {
-        return paths.find((p): p is string => Boolean(p)) || null
+      if (requestedQuality === 'source' && !entitlements.canPlaySourceQuality) {
+        return contentRefusal(403, '原画质视频审阅为企业版功能，请联系客服开通企业版', undefined, PLAN_ENTITLEMENT_ERROR_CODE)
       }
-
+      if (requestedQuality === '1080p' && !entitlements.canPlay1080p) {
+        return contentRefusal(403, '1080P 高清视频审阅为企业版功能，免费版最高支持 720P 审阅', undefined, PLAN_ENTITLEMENT_ERROR_CODE)
+      }
+      if (requestedQuality === '1080p' && !isLocal1080AllowedForDimensions(video.width, video.height)) {
+        return contentRefusal(403, '1080P rendition unavailable for this video resolution', undefined, 'QUALITY_UNAVAILABLE')
+      }
       if (requestedQuality === '2160p') {
-        return preferClean
-          ? pick(clean2160, wm2160, clean1080, wm1080, clean720, wm720)
-          : pick(wm2160, wm1080, wm720)
+        if (!entitlements.canPlay1080p) {
+          return contentRefusal(403, '1080P 高清视频审阅为企业版功能，免费版最高支持 720P 审阅', undefined, PLAN_ENTITLEMENT_ERROR_CODE)
+        }
+        return contentRefusal(410, '2160P tier has been retired; please reload playback', undefined, 'QUALITY_TIER_RETIRED')
       }
-
-      if (requestedQuality === '1080p') {
-        return preferClean
-          ? pick(clean1080, wm1080, clean720, wm720, clean2160, wm2160)
-          : pick(wm1080, wm720, wm2160)
-      }
-
-      return preferClean
-        ? pick(clean720, wm720, clean1080, wm1080, clean2160, wm2160)
-        : pick(wm720, wm1080, wm2160)
     }
 
     let filePath: string | null = null
@@ -645,8 +449,8 @@ export async function GET(
         }).catch(() => {})
       }
     } else if (assetId && (isDownload || isInline)) {
-      const asset = await prisma.videoAsset.findUnique({
-        where: { id: assetId }
+      const asset = await prisma.videoAsset.findFirst({
+        where: { id: assetId, uploadCompletedAt: { not: null }, ...visibleVideoAssets(isAdminRequest, verifiedToken.permissions, video.id) }
       })
 
       if (!asset || asset.videoId !== video.id) {
@@ -664,7 +468,6 @@ export async function GET(
         // every other asset also needs the link's own download permission.
         if (!canDownloadMedia({
           isAdmin: isAdminRequest,
-          isClientUploadedAsset: asset.uploadedBy === 'client',
           permissions: verifiedToken.permissions,
         })) {
           return contentRefusal(403, shareMessages.assetDownloadsNotAllowed || 'Asset downloads not allowed')
@@ -684,7 +487,25 @@ export async function GET(
       }
 
       if (verifiedToken.quality === 'thumbnail') {
-        filePath = video.thumbnailPath
+        const cover = await readVideoCover(video).catch(() => null)
+        if (!cover) return contentRefusal(404, shareMessages.accessDenied || 'Thumbnail unavailable')
+        if (typeof cover !== 'string') {
+          const size = cover.length
+          const range = rangeHeader ? parseBoundedRangeHeader(rangeHeader, size, size) : null
+          if (rangeHeader && !range) return contentEmpty(416, { 'Content-Range': 'bytes */' + size })
+          const bytes = range ? cover.subarray(range.start, range.end + 1) : cover
+          return new NextResponse(new Uint8Array(bytes), {
+            status: range ? 206 : 200,
+            headers: {
+              'Content-Type': 'image/jpeg', 'Content-Length': String(bytes.length),
+              'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+              'Accept-Ranges': 'bytes', 'X-Frame-Options': 'SAMEORIGIN',
+              'Referrer-Policy': 'strict-origin-when-cross-origin',
+              ...(range ? { 'Content-Range': 'bytes ' + range.start + '-' + range.end + '/' + size } : {}),
+            },
+          })
+        }
+        filePath = cover
       } else if (isDownload && isAdminRequest && originalPath) {
         // Admin downloads should always use the original file, even before approval
         filePath = originalPath
@@ -692,34 +513,20 @@ export async function GET(
         filePath = originalPath
       } else {
         // Playback is preview-only. Originals are retained exclusively for explicit downloads.
-        filePath = getPreferredPreviewPath(video.approved)
-        if (!filePath) {
-          // MPS videos have a playable HLS rendition but no local MP4 preview.
-          // A progressive token for this video is not pointing at a transient
-          // outage: the rendition does not exist. Answer 415 so the player can
-          // show the unsupported/download guidance instead of retrying a 503.
-          if (hlsPath && requestedQuality !== 'thumbnail') {
-            return contentRefusal(
-              415,
-              'Only HLS playback is available for this video',
-              undefined,
-              'PROGRESSIVE_RENDITION_UNAVAILABLE',
-            )
-          }
-
-          // Browser-compatible MP4 uploads can intentionally be READY without a
-          // generated preview. In that case the original is the playback source.
-          if (video.status === 'READY' && originalPath) {
-            filePath = originalPath
-          } else {
-            return contentRefusal(
-              409,
-              '视频正在处理，请稍后再试',
-              { 'Retry-After': '10' },
-              'PREVIEW_NOT_READY',
-            )
-          }
+        if (requestedQuality !== '720p' && requestedQuality !== '1080p') {
+          return contentRefusal(403, 'Invalid preview quality')
         }
+        filePath = await resolvePlanPreview(video, requestedQuality, false)
+        if (filePath && !await previewMatches(filePath, requestedQuality)) {
+          return contentRefusal(409, '预览文件未通过画质校验', undefined, 'PREVIEW_NOT_READY')
+        }
+        if (!filePath) {
+          if (hlsPath && requestedQuality === '720p') {
+            return contentRefusal(415, 'Only HLS playback is available for this video', undefined, 'PROGRESSIVE_RENDITION_UNAVAILABLE')
+          }
+          return contentRefusal(409, '预览尚未就绪，请稍后重试', { 'Retry-After': '10' }, 'PREVIEW_NOT_READY')
+        }
+        contentType = 'video/mp4'
       }
     }
 
@@ -729,24 +536,12 @@ export async function GET(
 
     // The token, approval and watermark policy select the input first.
     // A compatibility copy can only replace inline delivery of that input.
-    if (!isDownload && !assetId && requestedQuality !== 'thumbnail') {
-      const hasExplicitPreview = [video.preview2160Path, video.preview1080Path, video.preview720Path,
-        video.cleanPreview2160Path, video.cleanPreview1080Path, video.cleanPreview720Path].includes(filePath)
-      const preview = requestedQuality !== 'source'
-      if (preview && ((video.project.watermarkEnabled && !video.approved &&
-          [originalPath, video.cleanPreview720Path, video.cleanPreview1080Path, video.cleanPreview2160Path].includes(filePath)) ||
-          (video.project.applyPreviewLut && !hasExplicitPreview && filePath === originalPath))) {
-        return contentRefusal(415, 'Required preview unavailable', undefined, 'PROGRESSIVE_RENDITION_UNAVAILABLE')
-      }
+    if (!isDownload && !assetId && requestedQuality === 'source') {
       try {
         const rendition = await inlinePlayback(filePath, video)
         if (rendition) {
           const response = await verifiedPlayback(rendition.path, rendition, request, request.method === 'HEAD', 'private, no-store')
           if (!response) return contentRefusal(404, 'Missing playback copy', undefined, 'PLAYBACK_RENDITION_REQUIRED')
-          if (!isRangeRequest && !isAdminRequest && response.ok) {
-            void trackVideoAccess({ videoId: video.id, projectId: video.projectId, sessionId, tokenId: token,
-              request, quality: verifiedToken.quality, bandwidth: 0, eventType: 'PAGE_VISIT' }).catch(() => {})
-          }
           response.headers.set('Access-Control-Allow-Origin', '*')
           return response
         }
@@ -781,7 +576,7 @@ export async function GET(
           headers: {
             'Content-Type': 'image/webp',
             'Content-Length': thumbnail.length.toString(),
-            'Cache-Control': 'private, max-age=86400',
+            'Cache-Control': 'private, no-store',
             'X-Content-Type-Options': 'nosniff',
           },
         })
@@ -791,74 +586,32 @@ export async function GET(
           headers: {
             'Content-Type': contentType,
             'Content-Length': original.length.toString(),
-            'Cache-Control': 'private, max-age=3600',
+            'Cache-Control': 'private, no-store',
             'X-Content-Type-Options': 'nosniff',
           },
         })
       }
     }
 
-    // ── S3 mode: redirect browser directly to MinIO ───────────────────────────
     if (isS3Mode()) {
-      const fileExistsOnS3 = await s3FileExists(filePath)
-      if (!fileExistsOnS3) {
-        return contentRefusal(404, shareMessages.accessDenied || 'Access denied')
-      }
-
-      // Track non-range access fire-and-forget — must not delay the 302 redirect
-      // back to the browser, otherwise the native download dialog stalls.
-      if (!isRangeRequest && !isAdminRequest) {
+      const rawFilename = filename || (video.approved
+        ? video.originalFileName
+        : `${video.project.title}_${verifiedToken.quality}${(video.originalFileName || '.mp4').slice((video.originalFileName || '.mp4').lastIndexOf('.'))}`)
+      const type = assetId ? contentType
+        : requestedQuality === 'thumbnail' ? 'image/jpeg'
+        : isDownload || filePath === originalPath ? getVideoContentType(video.originalFileName || '')
+        : 'video/mp4'
+      const response = await reviewObjectResponse(request, filePath, type, isDownload ? rawFilename : undefined)
+      if (isDownload && response.ok && !isRangeRequest && !isAdminRequest) {
         void trackVideoAccess({
-          videoId: verifiedToken.videoId,
-          projectId: verifiedToken.projectId,
-          sessionId,
-          tokenId: token,
-          request,
-          quality: verifiedToken.quality,
-          bandwidth: 0,
-          eventType: isDownload ? 'DOWNLOAD_COMPLETE' : 'PAGE_VISIT',
+          videoId: verifiedToken.videoId, projectId: verifiedToken.projectId, sessionId,
+          tokenId: token, request, quality: verifiedToken.quality, bandwidth: 0,
+          eventType: 'DOWNLOAD_COMPLETE',
           assetId: assetId || undefined,
         }).catch(() => {})
       }
-
-      if (isDownload) {
-        const rawFilename = filename || (video.approved
-          ? video.originalFileName
-          : `${video.project.title}_${verifiedToken.quality}${(video.originalFileName || '.mp4').slice((video.originalFileName || '.mp4').lastIndexOf('.'))}`)
-        const ct = assetId ? contentType : getVideoContentType(video.originalFileName || '')
-        const presignedUrl = await s3GetPresignedDownloadUrl(filePath, 3600, rawFilename, ct)
-        return NextResponse.redirect(presignedUrl, {
-          status: 302,
-          headers: { 'Cache-Control': 'no-store' },
-        })
-      } else if (isInline) {
-        // Comment attachment preview: stream inline, no attachment disposition.
-        const presignedUrl = await s3GetPresignedStreamUrl(filePath, 3600, contentType)
-        return NextResponse.redirect(presignedUrl, {
-          status: 302,
-          headers: { 'Cache-Control': 'private, no-store' },
-        })
-      } else if (verifiedToken.quality === 'thumbnail') {
-        const presignedUrl = await s3GetPresignedStreamUrl(filePath, 86400, 'image/jpeg')
-        return NextResponse.redirect(presignedUrl, {
-          status: 302,
-          headers: { 'Cache-Control': 'public, max-age=86400, immutable' },
-        })
-      } else {
-        // Streaming (video player): long-lived presigned URL so range requests hit S3 directly
-        const ct = requestedQuality === 'source' && video.sourceQualityPath
-          ? 'video/mp4'
-          : getVideoContentType(video.originalFileName || '')
-        const ttlSeconds = requestedQuality === 'source' ? 900 : 14400
-        const cacheControl = requestedQuality === 'source' ? 'private, no-store' : 'public, max-age=3600'
-        const presignedUrl = await s3GetPresignedStreamUrl(filePath, ttlSeconds, ct)
-        return NextResponse.redirect(presignedUrl, {
-          status: 302,
-          headers: { 'Cache-Control': cacheControl },
-        })
-      }
+      return response
     }
-    // ── End S3 mode ───────────────────────────────────────────────────────────
 
     const fullPath = getFilePath(filePath)
     
@@ -875,11 +628,7 @@ export async function GET(
     const range = request.headers.get('range')
 
     const isThumbnail = verifiedToken.quality === 'thumbnail'
-    const cacheControl = isThumbnail
-      ? 'public, max-age=86400, immutable'
-      : requestedQuality === 'source'
-        ? 'private, max-age=60'
-        : 'public, max-age=3600'
+    const cacheControl = 'private, no-store'
 
     if (isDownload) {
       // Use asset filename if available, otherwise generate from video info

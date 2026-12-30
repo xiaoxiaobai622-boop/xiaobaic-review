@@ -1,5 +1,7 @@
 'use client'
 
+import { type TeamGiftInfo, giftedPlanLabel } from '@/lib/beta-gift'
+import { useBetaGiftBoundary } from '@/hooks/useBetaGiftBoundary'
 import { useEffect, useRef, useState } from 'react'
 import { Building2, Check, ChevronDown, ExternalLink, LogIn, Plus, Users, UserCog } from 'lucide-react'
 import Link from 'next/link'
@@ -23,6 +25,12 @@ type TeamItem = {
     status?: string
     subscriptionPlan?: string
     subscriptionExpiresAt?: string | null
+    entitlements?: TeamGiftInfo & {
+      displayPlan: 'FREE' | 'ENTERPRISE'
+      entitlementTier: 'ENTERPRISE' | 'LEGACY_PRESERVED' | 'FREE'
+      isEnterprise: boolean
+      hasLegacyEntitlement: boolean
+    }
     createdBy?: { id: string; name: string | null; email: string }
     _count?: { members: number; projects: number }
   }
@@ -44,9 +52,13 @@ const ROLE_LABELS: Record<'OWNER' | 'ADMIN' | 'MEMBER', string> = {
 }
 
 function formatTeamExpiry(team: TeamItem['team']) {
-  // 免费内测期没有到期日：库里的旧到期日不再对用户报倒计时。
   if (team.status === 'DISABLED') return '已停用'
-  return '长期有效'
+  const gift = giftedPlanLabel(team.entitlements)
+  if (gift) return gift
+  if (team.entitlements?.isEnterprise) return '企业版'
+  if (team.entitlements?.betaGift?.status === 'SCHEDULED') return '免费版 · 内测赠送待生效'
+  if (team.entitlements?.hasLegacyEntitlement) return team.entitlements.betaGift ? '免费版 · 有独立授权' : '免费版 · 原内测权益保留'
+  return '免费版'
 }
 
 export default function TeamSwitcher({ compact = false }: { compact?: boolean } = {}) {
@@ -60,6 +72,7 @@ export default function TeamSwitcher({ compact = false }: { compact?: boolean } 
   const [error, setError] = useState('')
   const rootRef = useRef<HTMLDivElement>(null)
 
+  const giftRevision = useBetaGiftBoundary(...teams.map(item => item.team.entitlements))
   const activeTeamId = getActiveTeamId() || teams[0]?.team.id || null
   const activeTeam = teams.find((item) => item.team.id === activeTeamId) || teams[0]
 
@@ -92,6 +105,7 @@ export default function TeamSwitcher({ compact = false }: { compact?: boolean } 
         const response = await apiFetch('/api/team-center', { cache: 'no-store' })
         if (!response.ok || cancelled) return
         const data = await response.json()
+        if (cancelled) return
         setTeams(data.teams || [])
         setInvitations(data.invitations || [])
       } catch {
@@ -102,7 +116,7 @@ export default function TeamSwitcher({ compact = false }: { compact?: boolean } 
     return () => {
       cancelled = true
     }
-  }, [open, user?.id])
+  }, [open, user?.id, giftRevision])
 
   const selectTeam = async (teamId: string) => {
     setActiveTeamId(teamId)
@@ -232,7 +246,7 @@ export default function TeamSwitcher({ compact = false }: { compact?: boolean } 
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{item.team.name}</span>
-                    <span className="block truncate text-xs text-muted-foreground">
+                    <span className="block break-words text-xs text-muted-foreground">
                       {ROLE_LABELS[item.role]}
                       {item.team._count ? ` · ${item.team._count.members} 人` : ''}
                       {` · ${formatTeamExpiry(item.team)}`}

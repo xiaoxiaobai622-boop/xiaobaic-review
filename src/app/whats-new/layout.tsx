@@ -12,7 +12,7 @@ const SITE_NAV = [
   { href: '/guides', label: '指南' },
   { href: '/help', label: '帮助' },
   { href: '/whats-new', label: '产品更新' },
-  { href: '/news/beta', label: '内测公告' },
+  { href: '/news/beta', label: '套餐说明' },
 ]
 
 export async function generateMetadata(): Promise<Metadata> {

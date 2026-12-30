@@ -1,3 +1,4 @@
+import { ordinaryVideoAsset } from '@/lib/comment-asset-policy'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { requireProjectAction } from '@/lib/project-authorization'
@@ -80,12 +81,13 @@ export async function POST(
     // Get all requested assets
     const assets = await prisma.videoAsset.findMany({
       where: {
+        ...ordinaryVideoAsset,
         id: { in: assetIds },
         videoId: sourceVideoId,
       },
     })
 
-    if (assets.length === 0) {
+    if (!assets.length || assets.length !== new Set(assetIds).size) {
       return NextResponse.json({ error: videoMessages.noValidAssetsFound || 'No valid assets found' }, { status: 404 })
     }
 

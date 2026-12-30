@@ -166,7 +166,7 @@ export default function PhotoReviewWorkspace({ projectId, projectTitle, team, lo
           canDownload={canDownload} onAssets={editable || (canDownload && active.assetCount > 0) ? () => setAssets(active) : undefined}
           compareControl={{ open: compare, onChange: setCompare }} />
       </div>}
-      discussion={canComment ? <PhotoComments key={active.id} projectId={projectId} photo={active} token={library.contentToken} shareToken={shareToken} byGroup
+      discussion={canComment ? <PhotoComments canUseInternalComments={library.canUseInternalComments === true} key={active.id} projectId={projectId} photo={active} token={library.contentToken} shareToken={shareToken} byGroup
         canComment={canComment} canAttach={library.canAttach && capabilities.canAttachFiles} canDownload={canDownload} internal={internal}
         draft={draft} onDraft={setDraft} latestRestricted={restricted} onFocus={(id, shapes) => { setCompare(false); onSelect(id); setHighlight({ id, shapes }) }}
         onChange={onRefresh} onRequireLogin={onRequireLogin} reviewPanel={{

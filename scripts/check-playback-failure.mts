@@ -143,7 +143,7 @@ check(
     shareTokenRoute.includes('skipCacheCheck: quality === \'source\' || force') &&
     studioTokenRoute.includes('quality !== \'source\' && !force') &&
     sharePage.includes('forceParam') &&
-    sharePage.includes('fetchTokensForVideos([video], 1, undefined, true)') &&
+    sharePage.includes('fetchTokensForVideos([candidate], 1, undefined, true)') &&
     studioPage.includes("query.set('force', '1')"),
   'P14 鉴权恢复强制 mint 新 token，服务端缓存不会把旧 token 还回来',
 )
@@ -170,9 +170,12 @@ check(
 check(
   hasProgressivePlayback({ hlsPath: 'h', status: 'READY', originalStoragePath: 'o' }) === false &&
     hasProgressivePlayback({ hlsPath: 'h', status: 'READY', preview720Path: 'p' }) === true &&
-    hasProgressivePlayback({ hlsPath: null, status: 'READY', originalStoragePath: 'o' }) === true &&
+    hasProgressivePlayback({ hlsPath: null, status: 'READY', originalStoragePath: 'o' }) === false &&
+    hasProgressivePlayback({ status: 'READY', originalStoragePath: 'o', width: 1280, height: 720 }) === true &&
+    hasProgressivePlayback({ status: 'READY', originalStoragePath: 'o', width: 3840, height: 2160 }) === false &&
+    hasProgressivePlayback({ status: 'READY', preview1080Path: 'p', hlsPath: 'h' }) === false &&
     hasProgressivePlayback({ hlsPath: null, status: 'READY' }) === false,
-  'P17 HLS-only + original 不算渐进源；有预览或纯 original 才算',
+  'P17 HLS-only + original 不算渐进源；仅允许 720 预览或无 HLS 的已知小尺寸原片',
 )
 
 check(
@@ -255,10 +258,26 @@ check(
   'P24 XHR status 0 归一化为 undefined、MSE MediaError 4 归为 decode、CSP 放行 blob Worker 与 CDN connect-src',
 )
 
+const studioShare = readFileSync(resolve('src/app/studio/projects/[id]/share/page.tsx'), 'utf8')
+const workspace = readFileSync(resolve('src/components/review/ReviewWorkspace.tsx'), 'utf8')
+check(
+  [sharePage, studioShare].every(page =>
+    page.includes('previewRequestFinished: true') &&
+    page.includes('const candidate = manualPreviewRetry ? { ...video, hasProgressivePlayback: true } : video') &&
+    page.includes('await fetchTokensForVideos([candidate], 1') &&
+    page.includes('!activeVideosRawRef.current.includes(video)')
+  ) &&
+    workspace.includes('video.previewRequestFinished && next.delete(video.id)') &&
+    player.includes('previewRequestFinished && !playbackSource.url && !playbackSource.hlsUrl') &&
+    player.includes("t('previewUnavailable')") &&
+    player.includes('await onStreamAuthExpired(selectedVideoIdValue, true)'),
+  'P25 两端拒签后终止加载并清除过期地址，手动重试可发现新补的 720P，丢弃已切换视频的响应',
+)
+
 if (failures.length > 0) {
   console.error(`\n播放失败分类契约 ${failures.length} 项不满足：`)
   for (const failure of failures) console.error(`  ${failure}`)
   process.exit(1)
 }
 
-console.log('\n播放失败分类契约 24 项全部通过')
+console.log('\n播放失败分类契约 25 项全部通过')

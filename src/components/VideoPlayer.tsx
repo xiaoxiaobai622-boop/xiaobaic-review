@@ -23,8 +23,10 @@ import { useStorageProvider } from '@/components/StorageConfigProvider'
 import { reportPlaybackFailure } from '@/lib/playback-telemetry'
 import {
   clipPreferredQuality,
+  isLocal1080AllowedForDimensions,
   isLocal1080StatusKnown,
   local1080TierLabel,
+  normalizePlaybackQuality,
   resolvePlaybackSource,
   type PlaybackQuality,
 } from '@/lib/playback-quality'
@@ -84,7 +86,10 @@ interface VideoPlayerProps {
   videos: Video[]
   projectId: string
   projectStatus: ProjectStatus
-  defaultQuality?: PlaybackQuality // Default quality from settings
+  defaultQuality?: PlaybackQuality | '2160p' // Default quality from settings (2160p normalized to 1080p)
+  canPlay1080p?: boolean
+  canPlaySourceQuality?: boolean
+  onRestrictedQuality?: (feature: 'hd_1080_playback' | 'source_quality_playback') => void
   onApprove?: () => void // Optional approval callback
   authenticatedEmail?: string | null // Email of OTP-authenticated user
   authenticatedName?: string | null // Name of OTP-authenticated user
@@ -103,7 +108,7 @@ interface VideoPlayerProps {
   clientCanApprove?: boolean // Allow clients to approve videos (false = admin only)
   shareToken?: string | null
   onDownloadToken?: (videoId: string) => Promise<string | null>
-  onStreamAuthExpired?: (videoId: string) => Promise<boolean> // Re-mint a lapsed stream URL, true = caller replaced it
+  onStreamAuthExpired?: (videoId: string, manualPreviewRetry?: boolean) => Promise<boolean> // Re-mint a lapsed stream URL, true = caller replaced it
   hideDownloadButton?: boolean // Hide download button completely (for admin share view)
   comments?: CommentWithReplies[] // Comments for timeline markers
   /**
@@ -278,6 +283,9 @@ export default function VideoPlayer({
   videos,
   projectId,
   defaultQuality = '720p',
+  canPlay1080p = true,
+  canPlaySourceQuality = true,
+  onRestrictedQuality,
   onApprove,
   projectTitle,
   projectDescription,
@@ -332,7 +340,8 @@ export default function VideoPlayer({
   // The rendition the viewer asked for. Kept separate from `defaultQuality`
   // because the menu can change it at runtime; it is clipped to what the
   // selected video can actually play before it reaches resolvePlaybackSource.
-  const [preferredQuality, setPreferredQuality] = useState<PlaybackQuality>(defaultQuality)
+  const normalizedDefaultQuality = normalizePlaybackQuality(defaultQuality, canPlay1080p)
+  const [preferredQuality, setPreferredQuality] = useState<PlaybackQuality>(normalizedDefaultQuality)
   const [retryNonce, setRetryNonce] = useState(0)
   const [retryStartTime, setRetryStartTime] = useState<number | null>(null)
   const sourceQualitySwitchRef = useRef<PendingSeek | null>(null)
@@ -346,6 +355,7 @@ export default function VideoPlayer({
   const sourceQualityResumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [videoCrossOrigin, setVideoCrossOrigin] = useState<'anonymous' | null>('anonymous')
   const [videoLoadFailed, setVideoLoadFailed] = useState(false)
+  const [retryingPreview, setRetryingPreview] = useState(false)
   const [videoLoadFailure, setVideoLoadFailure] = useState<PlaybackFailureInfo | null>(null)
   const [reconnectingSource, setReconnectingSource] = useState(false)
   const streamAuthRetryRef = useRef<{ videoId: string; count: number; lastAt: number } | null>(null)
@@ -359,7 +369,7 @@ export default function VideoPlayer({
   useEffect(() => {
     tRef.current = t
   }, [t])
-  const [resolvedPlaybackQuality, setResolvedPlaybackQuality] = useState<PlaybackQuality>(defaultQuality)
+  const [resolvedPlaybackQuality, setResolvedPlaybackQuality] = useState<PlaybackQuality>(normalizedDefaultQuality)
   const [playbackSpeed, setPlaybackSpeed] = useState(1.0)
   const [guideAspect, setGuideAspect] = useState<GuideAspect>('off')
   const [guideMaskVisible, setGuideMaskVisible] = useState(false)
@@ -624,26 +634,30 @@ export default function VideoPlayer({
     }
   }, [selectedVideoIdValue, projectId, resolvedPlaybackQuality])
   const selectedStreamUrl720p = selectedVideoData?.streamUrl720p || ''
-  const selectedStreamUrl1080p = selectedVideoData?.streamUrl1080p || ''
-  const selectedStreamUrl2160p = selectedVideoData?.streamUrl2160p || ''
+  const selectedStreamUrl1080p = canPlay1080p ? (selectedVideoData?.streamUrl1080p || '') : ''
   const selectedHlsUrl720p = selectedVideoData?.hlsUrl720p || ''
-  const selectedSourceUrl = selectedVideoData?.sourceUrl || ''
+  const selectedSourceUrl = canPlaySourceQuality ? (selectedVideoData?.sourceUrl || '') : ''
   const selectedLocal1080Status = selectedVideoData?.local1080Status ?? null
   const selectedLocal1080Label = local1080TierLabel(selectedVideoData?.width, selectedVideoData?.height)
   // Only the project review payload carries local1080Status; share links do not
   // expose it, so they keep their old playback behaviour and no menu.
   const local1080StatusKnown = isLocal1080StatusKnown(selectedLocal1080Status)
-  const local1080Ready = local1080StatusKnown
+  const local1080DimensionsAllowed = isLocal1080AllowedForDimensions(selectedVideoData?.width, selectedVideoData?.height)
+  const local1080Ready = canPlay1080p
+    && local1080StatusKnown
+    && local1080DimensionsAllowed
     && selectedLocal1080Status === 'READY'
     && Boolean(selectedStreamUrl1080p)
   const effectivePreferredQuality = clipPreferredQuality(preferredQuality, {
     local1080Status: local1080StatusKnown ? selectedLocal1080Status : null,
     streamUrl1080p: selectedStreamUrl1080p,
-  })
+    width: selectedVideoData?.width,
+    height: selectedVideoData?.height,
+  }, canPlay1080p)
   // 1080 is a progressive MP4 with no HLS ladder; the HLS manifest must not
   // hijack the selection. Share links never take this branch.
   const use1080Mp4 = local1080StatusKnown && effectivePreferredQuality === '1080p'
-  const sourceQualityAvailable = Boolean(selectedSourceUrl)
+  const sourceQualityAvailable = canPlaySourceQuality && Boolean(selectedSourceUrl)
   const sourceQualityActive = sourceQualityMode && sourceQualityAvailable
   const sourceMatchesSelectedVideo = sourceVideoId === (selectedVideo?.id ?? null)
   const activeVideoUrl = sourceMatchesSelectedVideo ? videoUrl : ''
@@ -654,7 +668,6 @@ export default function VideoPlayer({
         id: selectedVideoIdValue || undefined,
         streamUrl720p: selectedStreamUrl720p,
         streamUrl1080p: selectedStreamUrl1080p,
-        streamUrl2160p: selectedStreamUrl2160p,
         hlsUrl720p: selectedHlsUrl720p,
         sourceUrl: selectedSourceUrl,
       } : null,
@@ -667,7 +680,6 @@ export default function VideoPlayer({
     selectedVideoIdValue,
     selectedStreamUrl720p,
     selectedStreamUrl1080p,
-    selectedStreamUrl2160p,
     selectedHlsUrl720p,
     selectedSourceUrl,
     sourceQualityActive,
@@ -684,11 +696,16 @@ export default function VideoPlayer({
   // may deliver ERROR/NONE after a reprocess, or the viewer picks a version
   // that has no 1080 MP4 yet. Keep them on a playable rendition and preserve
   // the position instead of leaving a dead 1080 <video> behind.
+  // Older versions are selectable before background tokenization finishes.
+  // A READY placeholder with no signed source yet is not a missing rendition.
+  const waitingForVersionGrant = canPlay1080p && local1080DimensionsAllowed &&
+    selectedLocal1080Status === 'READY' && !selectedVideoData?.previewRequestFinished &&
+    !selectedStreamUrl1080p && !selectedStreamUrl720p && !selectedHlsUrl720p
   const wasOnInstalledSource = sourceMatchesSelectedVideo && Boolean(activeVideoUrl || hlsUrl)
   useEffect(() => {
     if (!selectedVideoIdValue) return
     if (!local1080StatusKnown) return
-    if (preferredQuality !== '1080p' || local1080Ready) return
+    if (preferredQuality !== '1080p' || local1080Ready || waitingForVersionGrant) return
 
     const video = videoRef.current
     const time = video && Number.isFinite(video.currentTime) && video.currentTime > 0
@@ -709,6 +726,7 @@ export default function VideoPlayer({
     selectedVideoIdValue,
     sourceMatchesSelectedVideo,
     wasOnInstalledSource,
+    waitingForVersionGrant,
     t,
   ])
 
@@ -1308,10 +1326,12 @@ export default function VideoPlayer({
     setSourceQualityMode((previous) => !previous)
   }, [sourceQualityAvailable])
 
-  // The menu only offers renditions that exist. 720 keeps HLS/720 MP4, 1080
-  // swaps to the progressive MP4 and turns the original-quality mode off so the
-  // source URL cannot win over the explicit choice.
-  const handleSelectQuality = useCallback((quality: '720p' | '1080p') => {
+  // An explicit preview selection exits source mode at the same position.
+  const handleSelectQuality = useCallback((quality: PlaybackQuality) => {
+    if (quality === '1080p' && !canPlay1080p) {
+      onRestrictedQuality?.('hd_1080_playback')
+      return
+    }
     if (quality === '1080p' && !local1080Ready) return
     if (quality === effectivePreferredQuality && !sourceQualityActive) return
 
@@ -1325,7 +1345,7 @@ export default function VideoPlayer({
     if (sourceQualityMode) setSourceQualityMode(false)
     setQualityFallbackNotice(null)
     setPreferredQuality(quality)
-  }, [effectivePreferredQuality, local1080Ready, sourceQualityActive, sourceQualityMode])
+  }, [effectivePreferredQuality, local1080Ready, sourceQualityActive, sourceQualityMode, canPlay1080p, onRestrictedQuality])
 
   const handleTimelineSeek = useCallback((timestamp: number, resume = false) => {
     const video = videoRef.current
@@ -2315,6 +2335,9 @@ export default function VideoPlayer({
                     sourceQualityAvailable={sourceQualityAvailable}
                     isSourceQuality={sourceQualityActive}
                     onToggleSourceQuality={handleToggleSourceQuality}
+                    hd1080PlanLocked={!canPlay1080p}
+                    sourceQualityPlanLocked={!canPlaySourceQuality}
+                    onRestrictedQuality={onRestrictedQuality}
                     local1080Status={local1080StatusKnown ? selectedLocal1080Status : undefined}
                     is1080Available={local1080Ready}
                     local1080Label={selectedLocal1080Label}
@@ -2360,7 +2383,32 @@ export default function VideoPlayer({
             }
             style={fillContainer && playerSurfaceColor ? { backgroundColor: playerSurfaceColor } : undefined}
           >
-            Loading video...
+            {selectedVideoData?.previewRequestFinished && !playbackSource.url && !playbackSource.hlsUrl ? (
+              <div className="flex max-w-md flex-col items-center gap-2 px-4 text-center text-sm">
+                <p role="status" aria-live="polite">{t('previewUnavailable')}</p>
+                {onStreamAuthExpired && (
+                  <button
+                    type="button"
+                    disabled={retryingPreview}
+                    aria-busy={retryingPreview}
+                    className="min-h-[48px] min-w-[48px] rounded-full bg-primary px-5 font-medium text-primary-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60"
+                    onClick={async (event) => {
+                      event.stopPropagation()
+                      setRetryingPreview(true)
+                      try {
+                        await onStreamAuthExpired(selectedVideoIdValue, true)
+                      } catch {
+                        // Keep the actionable message if the request itself fails.
+                      } finally {
+                        setRetryingPreview(false)
+                      }
+                    }}
+                  >
+                    {retryingPreview ? t('loadingVideo') : t('retryPlayback')}
+                  </button>
+                )}
+              </div>
+            ) : t('loadingVideo')}
           </div>
         )}
       </div>
@@ -2371,7 +2419,7 @@ export default function VideoPlayer({
           open={comparisonOpen}
           videoVersions={displayVideos}
           comments={comments}
-          defaultQuality={defaultQuality}
+          defaultQuality={normalizedDefaultQuality}
           onClose={() => setShowComparison(false)}
         />
       )}
@@ -2387,7 +2435,7 @@ export default function VideoPlayer({
         clientName={clientName}
         isPasswordProtected={isPasswordProtected}
         watermarkEnabled={watermarkEnabled}
-        defaultQuality={defaultQuality}
+        defaultQuality={normalizedDefaultQuality}
         onApprove={onApprove ? handleApprove : undefined}
         isAdmin={isAdmin}
         clientCanApprove={clientCanApprove}

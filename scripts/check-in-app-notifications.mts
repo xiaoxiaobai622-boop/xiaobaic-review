@@ -11,6 +11,7 @@ import {
 } from '../src/lib/in-app-notifications/emit'
 import { isCommentVisibleToClients } from '../src/lib/comment-helpers'
 import { getNotificationFeed, markNotificationsRead } from '../src/lib/in-app-notifications/queries'
+import { resolveProjectViewers } from '../src/lib/in-app-notifications/recipients'
 import { issueAdminTokens, revokePresentedTokens } from '../src/lib/auth'
 import { NextRequest } from 'next/server'
 import { GET as getNotifications } from '../src/app/api/notifications/route'
@@ -20,6 +21,7 @@ import { finalizeVideo } from '../src/worker/video-processor-helpers'
 const suffix = `${Date.now()}`.slice(-6)
 const teamAId = String(900000 + Math.floor(Math.random() * 99999))
 const teamBId = String(Number(teamAId) + 1)
+const teamIds: string[] = []
 const userIds: string[] = []
 const projectIds: string[] = []
 let issuedTokens: Awaited<ReturnType<typeof issueAdminTokens>> | null = null
@@ -73,8 +75,10 @@ async function main() {
       slug: `gate0-a-${suffix}`,
       shareKey: `gate0-share-a-${suffix}`,
       createdById: owner.id,
+      subscriptionPlan: 'ENTERPRISE',
     },
   })
+  teamIds.push(teamA.id)
   const teamB = await prisma.team.create({
     data: {
       id: teamBId,
@@ -85,13 +89,16 @@ async function main() {
     },
   })
 
+  teamIds.push(teamB.id)
+
+  // Viewer resolution uses TeamMember scope, independently of the legacy User field.
   await prisma.teamMember.createMany({
     data: [
       { teamId: teamA.id, userId: owner.id, role: 'OWNER' },
       { teamId: teamA.id, userId: admin.id, role: 'ADMIN' },
       { teamId: teamA.id, userId: memberAll.id, role: 'MEMBER' },
-      { teamId: teamA.id, userId: memberAssigned.id, role: 'MEMBER' },
-      { teamId: teamA.id, userId: memberUnassigned.id, role: 'MEMBER' },
+      { teamId: teamA.id, userId: memberAssigned.id, role: 'MEMBER', projectAccessScope: 'ASSIGNED_ONLY' },
+      { teamId: teamA.id, userId: memberUnassigned.id, role: 'MEMBER', projectAccessScope: 'ASSIGNED_ONLY' },
       { teamId: teamA.id, userId: disabled.id, role: 'MEMBER', status: 'DISABLED' },
       { teamId: teamB.id, userId: teamBUser.id, role: 'OWNER' },
     ],
@@ -108,6 +115,7 @@ async function main() {
       restricted: false,
     },
   })
+  projectIds.push(projectA.id)
   const projectB = await prisma.project.create({
     data: {
       projectCode: '001',
@@ -119,7 +127,7 @@ async function main() {
       restricted: false,
     },
   })
-  projectIds.push(projectA.id, projectB.id)
+  projectIds.push(projectB.id)
 
   await prisma.projectMember.create({
     data: { projectId: projectA.id, userId: memberAssigned.id },
@@ -185,6 +193,16 @@ async function main() {
 
   const videoReadyResult = await emitVideoReadyInAppNotification(videoA.id)
   assert.equal(videoReadyResult.recipients, 3, 'video READY should reach all viewers except the uploader')
+
+  const readyRows = await prisma.userNotification.findMany({
+    where: { videoId: videoA.id, eventType: 'VIDEO_UPLOADED' },
+    select: { recipientUserId: true },
+  })
+  assert.deepEqual(
+    readyRows.map(row => row.recipientUserId).sort(),
+    [admin.id, memberAll.id, memberAssigned.id].sort(),
+    'video READY recipient identities',
+  )
 
   // 1b. Local-FFmpeg fallback finalizeVideo must reach the feed too, and a
   // second path must not duplicate rows (dedupeKey video+recipient).
@@ -295,6 +313,39 @@ async function main() {
   assert.equal(ownerRows.find((row) => row.recipientUserId === memberAll.id)?.eventType, 'COMMENT_MENTION')
   assert.equal(ownerRows.some((row) => row.recipientUserId === teamBUser.id), false)
   assert.equal(ownerRows.some((row) => row.recipientUserId === memberUnassigned.id), false)
+
+  // 2b. Internal comments and mentions must stay within the active project viewers.
+  const internal = await prisma.comment.create({
+    data: {
+      projectId: projectA.id,
+      videoId: videoA.id,
+      timecode: '00:00:05:00',
+      content: 'Internal project note',
+      authorName: admin.name,
+      userId: admin.id,
+      isInternal: true,
+      visibility: 'INTERNAL',
+    },
+  })
+  const internalResult = await emitCommentInAppNotifications({
+    comment: internal,
+    mentionedUserIds: [memberAssigned.id, memberUnassigned.id, disabled.id, teamBUser.id],
+  })
+  assert.equal(internalResult.recipients, 3)
+  const internalRows = await prisma.userNotification.findMany({
+    where: { commentId: internal.id },
+    select: { teamId: true, recipientUserId: true, eventType: true, payload: true },
+  })
+  assert.deepEqual(
+    internalRows.map(row => row.recipientUserId).sort(),
+    [owner.id, memberAll.id, memberAssigned.id].sort(),
+    'internal note excludes the author, non-viewers, disabled and cross-team mentions',
+  )
+  assert.equal(internalRows.find(row => row.recipientUserId === memberAssigned.id)?.eventType, 'COMMENT_MENTION')
+  for (const row of internalRows) {
+    assert.equal(row.teamId, teamA.id)
+    assert.equal((row.payload as { visibility?: string } | null)?.visibility, 'INTERNAL')
+  }
 
   // 3. Reply: only the parent author gets a personal row.
   const replyResult = await emitCommentInAppNotifications({ comment: reply, mentionedUserIds: [] })
@@ -487,6 +538,62 @@ async function main() {
   }))
   assert.equal(crossResponse.status, 403, 'team B header must be rejected for a team A user')
 
+  // A15. Recheck access even when the signed session and the feed rows predate revocation.
+  const fetchFeed = async (query = '') => {
+    const res = await getNotifications(new NextRequest('http://localhost/api/notifications?limit=50' + query, { headers }))
+    assert.equal(res.status, 200)
+    return await res.json() as Awaited<ReturnType<typeof getNotificationFeed>>
+  }
+  const assignedFeed = await fetchFeed()
+  const originalMention = assignedFeed.items.find(item => item.commentId === internal.id)
+  assert.equal(originalMention?.body, internal.content)
+  assert.equal(originalMention?.eventType, 'COMMENT_MENTION')
+  assert.ok(assignedFeed.unread.MENTION > 0)
+  const assignment = { projectId: projectA.id, userId: memberAssigned.id }
+  await prisma.projectMember.delete({ where: { projectId_userId: assignment } })
+  for (const query of ['', '&category=TEAM', '&category=MENTION', '&filter=unread']) {
+    const feed = await fetchFeed(query)
+    assert.equal(feed.items.length, 0, 'no project content after removal')
+    assert.deepEqual(feed.unread, { TEAM: 0, MENTION: 0, total: 0 })
+    assert.equal(feed.nextCursor, null)
+  }
+  assert.equal(await markNotificationsRead({ userId: memberAssigned.id, teamId: teamA.id, all: true }), 0)
+  await prisma.projectMember.create({ data: assignment })
+  const restoredFeed = await fetchFeed()
+  assert.deepEqual(restoredFeed.unread, assignedFeed.unread)
+  assert.equal(restoredFeed.items.find(item => item.id === originalMention?.id)?.body, internal.content)
+
+  // A restriction on a parent folder applies both to delivery and to existing rows.
+  const folder = await prisma.projectGroup.create({ data: { name: 'Private', teamId: teamA.id, restricted: true } })
+  const child = await prisma.projectGroup.create({ data: { name: 'Child', teamId: teamA.id, parentId: folder.id } })
+  await prisma.project.update({ where: { id: projectA.id }, data: { groupId: child.id } })
+  const allFeed = () => getNotificationFeed({ userId: memberAll.id, teamId: teamA.id })
+  assert.equal((await allFeed()).items.length, 0)
+  assert.deepEqual(
+    (await resolveProjectViewers(projectA.id)).map(row => row.userId).sort(),
+    [owner.id, admin.id, memberAssigned.id].sort(),
+  )
+  const privateNote = await prisma.comment.create({
+    data: {
+      projectId: projectA.id, videoId: videoA.id, timecode: '00:00:06:00',
+      content: 'Restricted note', authorName: memberAssigned.name,
+      userId: memberAssigned.id, isInternal: true, visibility: 'INTERNAL',
+    },
+  })
+  await emitCommentInAppNotifications({
+    comment: privateNote,
+    mentionedUserIds: [owner.id, memberAll.id, memberUnassigned.id, disabled.id, teamBUser.id],
+  })
+  const privateRows = await prisma.userNotification.findMany({
+    where: { commentId: privateNote.id }, select: { recipientUserId: true },
+  })
+  assert.deepEqual(privateRows.map(row => row.recipientUserId).sort(), [owner.id, admin.id].sort())
+  await prisma.project.update({ where: { id: projectA.id }, data: { groupId: null, restricted: true } })
+  assert.equal((await allFeed()).items.length, 0)
+  await prisma.project.update({ where: { id: projectA.id }, data: { restricted: false } })
+  assert.ok((await allFeed()).items.some(item => item.commentId === internal.id))
+  assert.equal((await allFeed()).items.some(item => item.commentId === privateNote.id), false)
+
   // 8. Idempotency: replaying the same comment does not create another row.
   const beforeReplay = await prisma.userNotification.count({
     where: { teamId: teamA.id, commentId: clientTop.id },
@@ -507,6 +614,10 @@ async function main() {
     teamBId,
     projectAId: projectA.id,
     notificationCount: finalNotificationIds.length,
+    notificationAccess: {
+      assigned: assignedFeed.items.length, revoked: 0, restored: restoredFeed.items.length,
+      restrictedRecipients: privateRows.length,
+    },
     eventCount: await prisma.userNotificationEvent.count({ where: { teamId: teamA.id } }),
     deliveryCount: await prisma.userNotificationDelivery.count({ where: { notificationId: { in: finalNotificationIds } } }),
     sequentialUpload: {
@@ -542,7 +653,6 @@ async function cleanup() {
       refreshToken: issuedTokens.refreshToken,
     }).catch(() => {})
   }
-  const teamIds = [teamAId, teamBId]
   const notificationIds = (await prisma.userNotification.findMany({
     where: { teamId: { in: teamIds } },
     select: { id: true },

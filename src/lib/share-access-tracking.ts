@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { prisma } from './db'
 import { NextRequest } from 'next/server'
 import { getSecuritySettings } from './video-access'
@@ -56,5 +57,22 @@ export async function trackSharePageAccess(params: {
     } catch (error) {
       logError('[ANALYTICS] Failed to track share page access', error)
     }
+  }
+}
+
+// The platform measures external page opens, separately from visitor sessions.
+// No IP, account, visitor ID or link secret is stored on the aggregate event.
+export async function recordExternalPageOpen(projectId: string, pageOpen: string | null) {
+  if (!pageOpen || !/^[a-f0-9]{32}$/.test(pageOpen)) return
+  try {
+    if (!(await getSecuritySettings()).trackAnalytics) return
+    const id = 'page_' + createHash('sha256').update(JSON.stringify([projectId, pageOpen])).digest('hex')
+    // Concurrent successful requests for one navigation share a primary key.
+    await prisma.videoAnalytics.createMany({
+      data: [{ id, projectId, videoId: null, eventType: 'PAGE_VISIT' }],
+      skipDuplicates: true,
+    })
+  } catch (error) {
+    logError('[ANALYTICS] Failed to record external page open', error)
   }
 }

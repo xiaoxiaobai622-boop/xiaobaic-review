@@ -1,5 +1,7 @@
 'use client'
 
+import { giftedPlanLabel } from '@/lib/beta-gift'
+import { useBetaGiftBoundary } from '@/hooks/useBetaGiftBoundary'
 import { useCallback, useEffect, useState } from 'react'
 import { Clock3, HardDrive, RefreshCw, ShieldAlert, Users } from 'lucide-react'
 import type { TeamOverview } from '@/lib/platform-team-360'
@@ -62,7 +64,8 @@ export default function TeamOverviewPanel({ teamId, onOpenMembers }: { teamId: s
     }
   }, [teamId])
 
-  useEffect(() => { void load() }, [load])
+  const giftRevision = useBetaGiftBoundary(data?.team.entitlements)
+  useEffect(() => { void load() }, [load, giftRevision])
 
   if (loading) {
     return (
@@ -105,7 +108,7 @@ export default function TeamOverviewPanel({ teamId, onOpenMembers }: { teamId: s
               <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${team.status === 'ACTIVE' ? 'bg-success-visible text-success' : 'bg-destructive/10 text-destructive'}`}>{team.status === 'ACTIVE' ? '正常' : '已停用'}</span>
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
-              创建人 {team.createdBy.name || team.createdBy.email} · 套餐 {team.subscriptionPlan} · {team.status === 'ACTIVE' ? '长期有效' : '已停用'}
+              创建人 {team.createdBy.name || team.createdBy.email} · 版本 {team.entitlements?.isEnterprise ? (giftedPlanLabel(team.entitlements) ?? '企业版') : team.entitlements?.hasLegacyEntitlement ? '免费版（保留原有授权）' : '免费版'} · 原始字段 {team.subscriptionPlan} · {team.status === 'ACTIVE' ? '团队正常' : '已停用'}
             </p>
           </div>
           <button type="button" onClick={() => void load()} className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"><RefreshCw className="h-3.5 w-3.5" />刷新</button>

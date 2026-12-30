@@ -41,7 +41,7 @@ async function quotaRowCount(teamId: string) {
 
 try {
   const admin = await prisma.user.create({
-    data: { email: adminEmail, name: 'quota-admin', password: await hashPassword(pw), isPlatformAdmin: true },
+    data: { email: adminEmail, name: 'quota-admin', password: await hashPassword(pw), passwordSetAt: new Date(), isPlatformAdmin: true },
   })
   const team = await prisma.team.create({
     data: { id: await allocateTeamId(prisma), name: slug, slug, shareKey: slug, createdById: admin.id, subscriptionPlan: 'BETA' },

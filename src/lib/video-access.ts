@@ -1,4 +1,5 @@
 import crypto from 'crypto'
+import { isShareLinkActive, resolveShareMetadata, sharePolicyFingerprint } from './share-links'
 import { NextRequest } from 'next/server'
 import { prisma } from './db'
 import { logError, logMessage } from './logging'
@@ -6,7 +7,7 @@ import { getClientIpAddress, maskEmail } from './utils'
 import { getClientSessionTimeoutSeconds } from './settings'
 import { getRedis } from './redis'
 import { isShareSessionRevoked, isShareLinkRevoked } from './session-invalidation'
-import { isAdminSessionRevoked } from './studio-session-registry'
+import { currentStudioMediaGrant } from './studio-media-grant'
 
 type CachedValue<T> = { value: T; expiresAt: number; version?: string }
 type SecuritySettingsResult = {
@@ -45,13 +46,22 @@ function permissionsFingerprint(permissions?: string[]): string {
   return permissions?.length ? permissions.toSorted().join('+') : 'none'
 }
 
+type VideoGrantOptions = {
+  studioUserId?: string
+  skipCacheCheck?: boolean
+  shareId?: string
+  policyFingerprint?: string
+  permissions?: string[]
+  sourceQualityAllowed?: boolean
+  assetId?: string
+}
+
 export async function getCachedVideoAccessToken(
   videoId: string,
   projectId: string,
   quality: string,
   sessionId: string,
-  permissions?: string[],
-  assetId?: string
+  { permissions, assetId, shareId, policyFingerprint, studioUserId }: VideoGrantOptions = {},
 ): Promise<string | null> {
   const redis = getRedis()
   const cacheKey = `video_token_cache:${sessionId}:${videoId}:${quality}:${permissionsFingerprint(permissions)}:${assetId ?? 'none'}`
@@ -60,7 +70,10 @@ export async function getCachedVideoAccessToken(
   if (!cachedToken) return null
 
   const tokenData = await redis.get(`video_access:${cachedToken}`)
-  return tokenData ? cachedToken : null
+  if (!tokenData) return null
+  const stored = JSON.parse(tokenData) as VideoAccessToken
+  return stored.studioUserId === studioUserId && stored.shareId === shareId && stored.policyFingerprint === policyFingerprint &&
+    stored.projectId === projectId && stored.assetId === assetId ? cachedToken : null
 }
 
 interface VideoAccessToken {
@@ -71,6 +84,7 @@ interface VideoAccessToken {
   ipAddress: string
   createdAt: number
   isAdmin: boolean
+  studioUserId?: string
   // Asset-scoped tokens may read that one asset (inline preview or download);
   // playback tokens must never be able to point at an arbitrary asset id.
   assetId?: string
@@ -78,12 +92,33 @@ interface VideoAccessToken {
   // reach the bytes, not only the page, and the project id is too coarse: a
   // project can carry several live links.
   shareId?: string
+  policyFingerprint?: string
   // Download is authorized by the link, so the permission must travel with the
   // token that can turn into a download. Playback does not consult this list.
   permissions?: string[]
   // Source-quality bytes are a separate playback capability. Old tokens and
   // preview tokens must not become source-quality streams by changing a URL.
   sourceQualityAllowed?: boolean
+}
+
+// Check on every application request, including a warm verification cache.
+// Earlier unbound visitor URLs must be minted again with the current policy.
+export async function currentMediaGrant(data: {
+  projectId: string; sessionId: string; isAdmin: boolean; shareId?: string; policyFingerprint?: string
+  studioUserId?: string; quality?: string
+}) {
+  if (!data.shareId) {
+    const action = !data.quality || data.quality === 'original' ? 'download' : 'view'
+    return data.isAdmin === true && currentStudioMediaGrant(data, data.projectId, action)
+  }
+  if (!data.policyFingerprint) return false
+  const [{ project, policy }, revoked, sessionRevoked] = await Promise.all([
+    resolveShareMetadata(data.shareId),
+    isShareLinkRevoked(data.shareId),
+    isShareSessionRevoked(data.sessionId),
+  ])
+  return !revoked && !sessionRevoked && project?.id === data.projectId &&
+    isShareLinkActive(policy) && sharePolicyFingerprint(policy, project) === data.policyFingerprint
 }
 
 /**
@@ -96,12 +131,12 @@ export async function generateVideoAccessToken(
   quality: string,
   request: NextRequest,
   sessionId: string,
-  options?: { skipCacheCheck?: boolean; shareId?: string; permissions?: string[]; sourceQualityAllowed?: boolean; assetId?: string },
+  options?: VideoGrantOptions,
 ): Promise<string> {
   const redis = getRedis()
 
   if (!options?.skipCacheCheck) {
-    const cachedToken = await getCachedVideoAccessToken(videoId, projectId, quality, sessionId, options?.permissions, options?.assetId)
+    const cachedToken = await getCachedVideoAccessToken(videoId, projectId, quality, sessionId, options)
     if (cachedToken) {
       return cachedToken
     }
@@ -117,7 +152,9 @@ export async function generateVideoAccessToken(
     sessionId,
     ipAddress,
     createdAt: Date.now(),
-    isAdmin: sessionId.startsWith('admin:'),
+    isAdmin: !options?.shareId && !!options?.studioUserId,
+    studioUserId: options?.studioUserId,
+    policyFingerprint: options?.policyFingerprint,
     assetId: options?.assetId,
     shareId: options?.shareId,
     permissions: options?.permissions,
@@ -159,7 +196,7 @@ export async function verifyVideoAccessToken(
 
   if (cached) {
     if (cached.expiresAt > now && cached.version === revVersion) {
-      return cached.value
+      return await currentMediaGrant(cached.value) ? cached.value : null
     }
     tokenVerificationCache.delete(cacheKey)
   }
@@ -187,8 +224,6 @@ export async function verifyVideoAccessToken(
     return null
   }
 
-  const isAdminSession = tokenData.isAdmin === true
-
   if (tokenData.sessionId !== sessionId) {
     await logSecurityEvent({
       type: 'TOKEN_SESSION_MISMATCH',
@@ -203,20 +238,7 @@ export async function verifyVideoAccessToken(
     return null
   }
 
-  if (tokenData.shareId && await isShareLinkRevoked(tokenData.shareId)) return null
-
-  if (isAdminSession) {
-    const adminSessionId = tokenData.sessionId.startsWith('admin:')
-      ? tokenData.sessionId.slice('admin:'.length)
-      : ''
-    if (!adminSessionId || await isAdminSessionRevoked(adminSessionId)) return null
-  } else if (
-    !tokenData.sessionId.startsWith('none:') &&
-    !tokenData.sessionId.startsWith('guest:') &&
-    await isShareSessionRevoked(tokenData.sessionId)
-  ) {
-    return null
-  }
+  if (!await currentMediaGrant(tokenData)) return null
 
   tokenVerificationCache.set(cacheKey, {
     value: tokenData,
@@ -255,7 +277,7 @@ async function renewVideoAccessToken(
   // EXPIRE on a deleted key is a no-op, so a revoked session is never revived.
   await redis.expire(`video_access:${token}`, lifetime)
   await redis.expire(
-    `video_token_cache:${tokenData.sessionId}:${tokenData.videoId}:${tokenData.quality}:${permissionsFingerprint(tokenData.permissions)}`,
+    `video_token_cache:${tokenData.sessionId}:${tokenData.videoId}:${tokenData.quality}:${permissionsFingerprint(tokenData.permissions)}:${tokenData.assetId ?? 'none'}`,
     lifetime
   )
 }

@@ -24,6 +24,8 @@ export async function purgeExpiredTeamAuditEvents(options?: {
         SELECT "id"
         FROM "TeamAuditEvent"
         WHERE "createdAt" < ${cutoff}
+          AND "action" NOT IN ('TEAM_PLAN_CHANGE', 'LEGACY_ENTITLEMENT_MIGRATED', 'LEGACY_ENTITLEMENT_ROLLBACK',
+            'LEGACY_ENTITLEMENT_CHANGED', 'BETA_GIFT_GRANTED', 'BETA_GIFT_REVOKED', 'BETA_GIFT_ROLLBACK')
         ORDER BY "createdAt" ASC
         LIMIT ${batchSize}
       `

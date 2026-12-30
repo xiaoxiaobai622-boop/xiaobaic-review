@@ -30,7 +30,7 @@ interface ProjectInfoProps {
   clientName?: string
   isPasswordProtected?: boolean
   watermarkEnabled?: boolean
-  defaultQuality: '720p' | '1080p' | '2160p'
+  defaultQuality: '720p' | '1080p'
   onApprove?: () => Promise<void>
   isAdmin?: boolean
   clientCanApprove?: boolean
@@ -45,7 +45,7 @@ interface ProjectInfoProps {
   authenticatedName?: string | null
   className?: string
   usePreviewForApprovedPlayback?: boolean
-  playbackQuality?: '720p' | '1080p' | '2160p'
+  playbackQuality?: '720p' | '1080p'
   isSourceQuality?: boolean
   sourceQualityUnavailableReason?: string | null
   hideApprovalAction?: boolean
@@ -409,8 +409,8 @@ function ProjectInfo({
                       <span className="font-medium break-words">
                         {(() => {
                           const videoAny = selectedVideo as any
-                          const hasPreviewPaths = !!(videoAny.preview720Path || videoAny.preview1080Path || videoAny.preview2160Path)
-                          const hasPreviewStreams = !!(videoAny.streamUrl720p || videoAny.streamUrl1080p || videoAny.streamUrl2160p)
+                          const hasPreviewPaths = !!(videoAny.preview720Path || videoAny.preview1080Path)
+                          const hasPreviewStreams = !!(videoAny.streamUrl720p || videoAny.streamUrl1080p)
                           const hasPreview = hasPreviewPaths || hasPreviewStreams
                           const hasHls = !!videoAny.hlsUrl720p
                           const qualityLabel = playbackQuality || defaultQuality

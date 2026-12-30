@@ -1,5 +1,6 @@
 import { prisma } from './db'
 import { BETA_QUOTA, getTeamQuota, getTeamStorageBreakdown, getTeamStorageSummaries, getTeamUsage, isUnlimitedQuota } from './platform-access'
+import { getTeamEntitlements, getTeamEntitlementsBatch, toTeamEntitlementSummary } from './team-entitlements'
 import { formatShareLinkUrl } from './share-links'
 import { maskPhone } from './phone-field'
 
@@ -70,6 +71,7 @@ export interface TeamSummary {
   subscriptionPlan: string
   subscriptionStartedAt: string
   subscriptionExpiresAt: string | null
+  entitlements?: ReturnType<typeof toTeamEntitlementSummary>
   createdBy: { id: string; name: string | null; email: string }
 }
 export interface TeamListRow {
@@ -82,6 +84,8 @@ export interface TeamListRow {
   subscriptionPlan: string
   subscriptionStartedAt: string
   subscriptionExpiresAt: string | null
+  entitlements: ReturnType<typeof toTeamEntitlementSummary>
+  manualGrantCount: number
   createdBy: { id: string; name: string | null; email: string }
   owners: Array<{ user: { id: string; name: string | null; email: string } }>
   /** Kept for the existing platform dashboard; both values are ACTIVE-only. */
@@ -609,21 +613,24 @@ function sortRows(rows: TeamListRow[], sort: PlatformTeamSort, order: SortOrder)
 
 /** One team's identity only; the detail header must not read the whole list. */
 export async function getTeamSummary(teamId: string): Promise<TeamSummary | null> {
-  const team = await prisma.team.findUnique({
-    where: { id: teamId },
-    select: {
-      id: true,
-      name: true,
-      slug: true,
-      shareKey: true,
-      status: true,
-      createdAt: true,
-      subscriptionPlan: true,
-      subscriptionStartedAt: true,
-      subscriptionExpiresAt: true,
-      createdBy: { select: { id: true, name: true, email: true } },
-    },
-  })
+  const [team, entitlements] = await Promise.all([
+    prisma.team.findUnique({
+      where: { id: teamId },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        shareKey: true,
+        status: true,
+        createdAt: true,
+        subscriptionPlan: true,
+        subscriptionStartedAt: true,
+        subscriptionExpiresAt: true,
+        createdBy: { select: { id: true, name: true, email: true } },
+      },
+    }),
+    getTeamEntitlements(teamId),
+  ])
   if (!team) return null
   return {
     id: team.id,
@@ -635,6 +642,7 @@ export async function getTeamSummary(teamId: string): Promise<TeamSummary | null
     subscriptionPlan: team.subscriptionPlan,
     subscriptionStartedAt: iso(team.subscriptionStartedAt) as string,
     subscriptionExpiresAt: iso(team.subscriptionExpiresAt),
+    entitlements: toTeamEntitlementSummary(entitlements),
     createdBy: team.createdBy,
   }
 }
@@ -662,7 +670,7 @@ export async function getPlatformTeamsList(options: { sort?: PlatformTeamSort; o
     },
   })
   const ids = teams.map(team => team.id)
-  const [usageMap, quotaMap, storageMap, linkRows, activityMap, memberRows, inviteMap] = await Promise.all([
+  const [usageMap, quotaMap, storageMap, linkRows, activityMap, memberRows, inviteMap, entitlementsMap] = await Promise.all([
     usageMany(ids),
     quotaMany(ids),
     getTeamStorageSummaries(ids),
@@ -670,6 +678,7 @@ export async function getPlatformTeamsList(options: { sort?: PlatformTeamSort; o
     teamActivityRows(ids),
     memberActivityRows(ids),
     pendingInviteCounts(ids),
+    getTeamEntitlementsBatch(ids),
   ])
 
   const linksByTeam = new Map<string, LinkView[]>()
@@ -698,6 +707,7 @@ export async function getPlatformTeamsList(options: { sort?: PlatformTeamSort; o
     const links = linkSummary(linksByTeam.get(team.id) || [])
     const lastActive = teamLastActive(activityMap.get(team.id)).team
     const membersNeverActive = neverActiveByTeam.get(team.id) || 0
+    const resolvedEntitlements = entitlementsMap.get(team.id)
     const row: TeamListRow = {
       id: team.id,
       name: team.name,
@@ -708,6 +718,22 @@ export async function getPlatformTeamsList(options: { sort?: PlatformTeamSort; o
       subscriptionPlan: team.subscriptionPlan,
       subscriptionStartedAt: iso(team.subscriptionStartedAt) as string,
       subscriptionExpiresAt: iso(team.subscriptionExpiresAt),
+      entitlements: resolvedEntitlements
+        ? toTeamEntitlementSummary(resolvedEntitlements)
+        : {
+            displayPlan: 'FREE',
+            entitlementTier: 'FREE',
+            isEnterprise: false,
+            hasDirectEnterprise: false,
+            betaGift: null,
+            afterGift: null,
+            hasLegacyEntitlement: false,
+            canPlay1080p: false,
+            canPlaySourceQuality: false,
+            canDownloadAssets: false,
+            canUseInternalComments: false,
+          },
+      manualGrantCount: resolvedEntitlements?.manualGrants.length ?? 0,
       createdBy: team.createdBy,
       owners: team.members,
       _count: { members: usage.members, projects: usage.projects },
@@ -740,7 +766,7 @@ export async function getTeamOverview(teamId: string): Promise<TeamOverview | nu
   })
   if (!team) return null
 
-  const [quota, usage, storage, linkRows, activityMap, memberRows, inviteCount] = await Promise.all([
+  const [quota, usage, storage, linkRows, activityMap, memberRows, inviteCount, resolvedEntitlements] = await Promise.all([
     getTeamQuota(teamId),
     getTeamUsage(teamId),
     getTeamStorageBreakdown(teamId),
@@ -748,6 +774,7 @@ export async function getTeamOverview(teamId: string): Promise<TeamOverview | nu
     teamActivityRows([teamId]),
     memberActivityRows([teamId]),
     pendingInviteCounts([teamId]),
+    getTeamEntitlements(teamId),
   ])
   const quotaValue = quotaView(quota)
   const storageValue = storageSummaryView(storage)
@@ -780,6 +807,8 @@ export async function getTeamOverview(teamId: string): Promise<TeamOverview | nu
     subscriptionPlan: team.subscriptionPlan,
     subscriptionStartedAt: iso(team.subscriptionStartedAt) as string,
     subscriptionExpiresAt: iso(team.subscriptionExpiresAt),
+    entitlements: toTeamEntitlementSummary(resolvedEntitlements),
+    manualGrantCount: resolvedEntitlements.manualGrants.length,
     createdBy: team.createdBy,
     owners: [],
     _count: { members: usage.members, projects: usage.projects },

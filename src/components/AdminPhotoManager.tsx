@@ -724,7 +724,7 @@ export default function AdminPhotoManager({
           canCompare canDownload={canDownload} onAssets={canEdit || canDownload ? () => setAssetTarget(activePhoto) : undefined} startCompare={compareKey > 0} />
       </Portal>}
       {commentsVisible && <Portal id="photo-inline-comments">
-        <PhotoComments key={activePhoto.id} projectId={projectId} photo={activePhoto} token={library.contentToken} byGroup canComment={library.canComment}
+        <PhotoComments canUseInternalComments={library.canUseInternalComments === true} key={activePhoto.id} projectId={projectId} photo={activePhoto} token={library.contentToken} byGroup canComment={library.canComment}
           latestRestricted={library.restrictCommentsToLatestVersion && !activePhoto.isLatestReadyVersion}
           canAttach={library.canAttach} canDownload={canDownload} internal draft={draft} onDraft={shapes => setDrawings({ id: activePhoto.id, shapes })}
           onFocus={(id, shapes) => { setActivePhotoId(id); setHighlight({ id, shapes }); onOpenViewer() }} onChange={() => void refresh()} />

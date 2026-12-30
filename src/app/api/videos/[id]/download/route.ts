@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { getFilePath, getVideoContentType, isS3Mode, createWebReadableStream } from '@/lib/storage'
 import { contentDispositionAttachment } from '@/lib/download-names'
-import { s3GetPresignedDownloadUrl, s3FileExists } from '@/lib/s3-storage'
+import { reviewObjectResponse } from '@/lib/review-object-response'
 import { verifyProjectAccess } from '@/lib/project-access'
 import { enforceShareVideoScope } from '@/lib/share-scope'
 import { rateLimit } from '@/lib/rate-limit'
@@ -10,6 +10,7 @@ import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import fs, { createReadStream } from 'fs'
 import { logError } from '@/lib/logging'
 import { STREAM_HIGH_WATER_MARK_BYTES, parseDownloadRangeHeader } from '@/lib/transfer-tuning'
+import { requireProjectCapability } from '@/lib/team-entitlements'
 
 export const runtime = 'nodejs'
 
@@ -57,10 +58,13 @@ export async function GET(
     const scopeDenied = await enforceShareVideoScope(request, video.project.id, id, accessCheck.isAdmin)
     if (scopeDenied) return scopeDenied
 
+    const planDenied = await requireProjectCapability(video.project.id, 'asset_download')
+    if (planDenied) return planDenied
+
     // Choose safest available file based on role
     let filePath: string | null = null
     if (accessCheck.isAdmin) {
-      filePath = video.originalStoragePath || (video as any).preview2160Path || video.preview1080Path || video.preview720Path || null
+      filePath = video.originalStoragePath || video.preview1080Path || video.preview720Path || null
     } else {
       filePath = video.originalStoragePath || null
     }
@@ -73,22 +77,9 @@ export async function GET(
     const originalFilename = video.originalFileName || 'video.mp4'
     const contentType = getVideoContentType(originalFilename)
 
-    // ── S3 mode: redirect directly to MinIO ────────────────────────────────────
     if (isS3Mode()) {
-      const exists = await s3FileExists(filePath)
-      if (!exists) {
-        return NextResponse.json({ error: videoMessages.fileNotFound || 'File not found' }, { status: 404 })
-      }
-      const presignedUrl = await s3GetPresignedDownloadUrl(filePath, 3600, originalFilename, contentType)
-      return NextResponse.redirect(presignedUrl, {
-        status: 302,
-        headers: {
-          'Cache-Control': 'no-store',
-          'Referrer-Policy': 'strict-origin-when-cross-origin',
-        },
-      })
+      return await reviewObjectResponse(request, filePath, contentType, originalFilename)
     }
-    // ── End S3 mode ───────────────────────────────────────────────────────────
 
     // Get the full file path
     const fullPath = getFilePath(filePath)

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { requirePlatformAuth } from '@/lib/auth'
+import { invalidateTeamEntitlements, LEGACY_ENTITLEMENT_FEATURE_KEY } from '@/lib/team-entitlements'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -22,7 +23,7 @@ export async function GET(
   const written = new Map(grants.map((grant) => [grant.featureKey, grant.enabled]))
 
   return NextResponse.json({
-    grants: features.map((feature) => ({
+    grants: features.filter(f => f.key !== LEGACY_ENTITLEMENT_FEATURE_KEY && f.key !== 'video_2160p').map((feature) => ({
       featureKey: feature.key,
       enabled: written.has(feature.key) ? written.get(feature.key)! : feature.defaultEnabled,
       // false = 这个团队从没被单独写过，画面上那格是平台的默认值在生效，改它才会落一行。
@@ -44,6 +45,9 @@ export async function PATCH(
   const grants = Array.isArray(body?.grants) ? body.grants : []
   if (grants.length === 0) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 })
 
+  if (grants.some((g: { featureKey?: string }) => g?.featureKey === LEGACY_ENTITLEMENT_FEATURE_KEY || g?.featureKey === 'video_2160p')) {
+    return NextResponse.json({ error: '该授权由迁移记录维护' }, { status: 400 })
+  }
   await prisma.$transaction(
     grants
       .filter((grant: any) => typeof grant?.featureKey === 'string' && typeof grant?.enabled === 'boolean')
@@ -55,6 +59,8 @@ export async function PATCH(
         }),
       ),
   )
+
+  await invalidateTeamEntitlements(id)
 
   return NextResponse.json({ success: true })
 }

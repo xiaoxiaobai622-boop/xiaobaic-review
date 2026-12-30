@@ -1,5 +1,7 @@
 'use client'
 
+import { type TeamGiftInfo, giftedPlanLabel } from '@/lib/beta-gift'
+import { useBetaGiftBoundary } from '@/hooks/useBetaGiftBoundary'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ArrowUpDown, Ban, CheckCircle2, Clock3, HardDrive, LogOut, Search, ShieldCheck, Users } from 'lucide-react'
@@ -21,6 +23,13 @@ type Team = {
   createdAt: string
   subscriptionPlan: string
   subscriptionExpiresAt: string | null
+  entitlements?: TeamGiftInfo & {
+    displayPlan: 'FREE' | 'ENTERPRISE'
+    entitlementTier: 'ENTERPRISE' | 'LEGACY_PRESERVED' | 'FREE'
+    isEnterprise: boolean
+    hasLegacyEntitlement: boolean
+  }
+  manualGrantCount?: number
   createdBy: { name: string | null; email: string }
   usage: { members: number; projects: number; videos: number }
   quota: { maxMembers: number; maxProjects: number; maxVideos: number; maxStorageGB: number; recorded: boolean; source: string }
@@ -41,9 +50,21 @@ const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
   { value: 'status', label: '状态' },
 ]
 
-function formatExpiry(team: Pick<Team, 'status'>) {
-  // 免费内测期没有到期日：库里的旧到期日不再对外报倒计时。
+function formatPlanBadge(team: Team) {
+  if (team.entitlements?.isEnterprise) {
+    return { label: giftedPlanLabel(team.entitlements) ?? '企业版', className: 'bg-primary text-primary-foreground' }
+  }
+  if (team.entitlements?.betaGift?.status === 'SCHEDULED') return { label: '免费版 · 内测赠送待生效', className: 'bg-muted text-foreground' }
+  if (team.entitlements?.hasLegacyEntitlement && team.entitlements.betaGift) return { label: '免费版 · 有独立授权', className: 'bg-muted text-foreground' }
+  if (team.entitlements?.hasLegacyEntitlement) {
+    return { label: '免费版 · 原内测权益保留', className: 'bg-amber-500/15 text-amber-700 dark:text-amber-300' }
+  }
+  return { label: '免费版', className: 'bg-muted text-muted-foreground' }
+}
+
+function formatExpiry(team: Pick<Team, 'status' | 'entitlements'>) {
   if (team.status === 'DISABLED') return '已停用'
+  if (giftedPlanLabel(team.entitlements)) return '内测赠期内'
   return '长期有效'
 }
 
@@ -71,6 +92,7 @@ function storageLimit(team: Team) {
 export default function PlatformTeamsPage() {
   const { logout } = usePlatformAuth()
   const [teams, setTeams] = useState<Team[]>([])
+  const giftRevision = useBetaGiftBoundary(...teams.map(team => team.entitlements))
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState<SortKey>('createdAt')
   const [order, setOrder] = useState<SortOrder>('asc')
@@ -98,7 +120,7 @@ export default function PlatformTeamsPage() {
 
   useEffect(() => {
     void load()
-  }, [load])
+  }, [load, giftRevision])
 
   const setStatus = async (team: Team, status: 'ACTIVE' | 'DISABLED') => {
     const token = getPlatformAccessToken()
@@ -228,9 +250,14 @@ export default function PlatformTeamsPage() {
                   </div>
                   <PlatformTeamIdentity team={team} className="mt-1.5" />
                 </div>
-                <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${team.status === 'ACTIVE' ? 'bg-success-visible text-success' : 'bg-destructive/10 text-destructive'}`}>
-                  {team.status === 'ACTIVE' ? '正常' : '已停用'}
-                </span>
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${team.status === 'ACTIVE' ? 'bg-success-visible text-success' : 'bg-destructive/10 text-destructive'}`}>
+                    {team.status === 'ACTIVE' ? '正常' : '已停用'}
+                  </span>
+                  <span className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ${formatPlanBadge(team).className}`}>
+                    {formatPlanBadge(team).label}
+                  </span>
+                </div>
               </div>
 
               <div className="mt-4 grid grid-cols-2 gap-3 text-sm">

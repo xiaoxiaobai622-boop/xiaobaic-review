@@ -165,10 +165,14 @@ export async function findVisitorConversation(conversationId: string, visitorId:
   })
 }
 
-export async function findActiveVisitorConversation(visitorId: string) {
-  return prisma.supportConversation.findFirst({
+export async function findActiveVisitorConversation(
+  visitorId: string,
+  teamId: string | null = null,
+  db: Pick<typeof prisma, 'supportConversation'> = prisma,
+) {
+  return db.supportConversation.findFirst({
     where: {
-      visitorId,
+      visitorId, teamId,
       deletedAt: null,
       status: { in: ['OPEN', 'PENDING'] },
     },

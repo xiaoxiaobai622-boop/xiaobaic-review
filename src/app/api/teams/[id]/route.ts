@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { getRedis } from '@/lib/redis'
 import { getTeamQuota } from '@/lib/platform-access'
+import { getTeamEntitlements, toTeamEntitlementSummary } from '@/lib/team-entitlements'
 import { getCurrentUserFromRequest, requireApiUser } from '@/lib/auth'
 import { getTeamMember } from '@/lib/team-access'
 import {
@@ -115,8 +116,14 @@ export async function GET(
     ({ ...member, user: withMaskedPhone(member.user) }))
   // 团队页那句「几名成员、几 GB」读的是这里的 team.quota：额度可以被运营逐团改，
   // 页面写死一组数字，改一次就变假话。缺行回落到内测口径（getTeamQuota 不落行）。
-  const quota = await getTeamQuota(team.id)
-  const response = NextResponse.json({ team: { ...team, members, quota }, currentRole: membership.role })
+  const [quota, entitlements] = await Promise.all([
+    getTeamQuota(team.id),
+    getTeamEntitlements(team.id),
+  ])
+  const response = NextResponse.json({
+    team: { ...team, members, quota, entitlements: toTeamEntitlementSummary(entitlements) },
+    currentRole: membership.role,
+  })
   response.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, private')
   response.headers.set('Pragma', 'no-cache')
   response.headers.set('Expires', '0')

@@ -27,6 +27,7 @@ const sections: TeamAdminSection[] = [
 
 const overviewTabs = [
   { label: '团队概览', href: '/studio/team?tab=overview', value: 'overview' },
+  { label: '套餐与权益', href: '/studio/team?tab=plan', value: 'plan' },
   { label: '团队信息', href: '/studio/team?tab=team', value: 'team' },
   { label: '个人信息', href: '/studio/team?tab=personal', value: 'personal' },
 ]
@@ -104,7 +105,9 @@ export default function TeamAdminShell({ children }: { children: React.ReactNode
                   data-hover-item=""
                   data-hover-active={active ? 'true' : undefined}
                   aria-current={active ? 'page' : undefined}
-                  className={`flex min-w-0 items-center gap-2 rounded-md px-3 py-2.5 text-sm transition-colors lg:w-full ${active ? 'bg-primary-visible font-medium text-primary' : 'text-muted-foreground hover:bg-transparent hover:text-foreground'}`}
+                  className={`flex min-w-0 items-center gap-2 rounded-md px-3 py-2.5 text-sm transition-colors lg:w-full [@media(any-pointer:coarse)]:min-h-[50px] ${active
+                  ? 'bg-primary-visible font-medium text-[color:color-mix(in_srgb,hsl(var(--primary))_55%,hsl(var(--foreground)))]'
+                  : 'text-muted-foreground hover:bg-transparent hover:text-foreground'}`}
                 >
                   <Icon className="h-4 w-4" />
                   {label}
@@ -125,7 +128,18 @@ export default function TeamAdminShell({ children }: { children: React.ReactNode
                 />
               )}
               {tabs.map((tab) => (
-                <Link key={tab.value} href={tab.href} data-segment aria-current={activeTab === tab.value ? 'page' : undefined} className={`relative z-10 -mb-px whitespace-nowrap px-1 pb-3 text-sm transition-colors ${activeTab === tab.value ? 'font-medium text-primary' : 'text-muted-foreground hover:text-foreground'}`}>
+                <Link
+                  key={tab.value}
+                  href={tab.href}
+                  data-segment
+                  lang={tab.value === 'plan' ? 'zh-CN' : undefined}
+                  aria-current={activeTab === tab.value ? 'page' : undefined}
+                  className={`relative z-10 -mb-px whitespace-nowrap px-1 pb-3 text-sm transition-colors ${section.key === 'overview' ? 'max-sm:flex [@media(any-pointer:coarse)]:flex items-center focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring max-sm:min-h-[50px] max-sm:pb-0 [@media(any-pointer:coarse)]:min-h-[50px] [@media(any-pointer:coarse)]:pb-0' : ''} ${activeTab === tab.value
+                    ? section.key === 'overview'
+                      ? 'font-medium text-[color:color-mix(in_srgb,hsl(var(--primary))_55%,hsl(var(--foreground)))]'
+                      : 'font-medium text-primary'
+                    : 'text-muted-foreground hover:text-foreground'}`}
+                >
                   {tab.label}
                 </Link>
               ))}

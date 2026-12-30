@@ -35,6 +35,7 @@ import ReviewLoginActions from '@/components/ReviewLoginActions'
 import ReviewMoreMenu from '@/components/ReviewMoreMenu'
 import { SharedHover } from '@/components/ui/SharedHover'
 import { useStorageProvider } from '@/components/StorageConfigProvider'
+import { normalizePlaybackQuality } from '@/lib/playback-quality'
 import { InitialPending } from '@/components/InitialPending'
 
 interface SharePageClientProps {
@@ -204,6 +205,24 @@ export default function SharePageClient({ token }: SharePageClientProps) {
   const storageProvider = useStorageProvider()
   const supportsHls = storageProvider === 's3'
 
+  // A new page gets a fresh, memory-only ID. Automatic re-authentication,
+  // folder changes and retries on this page all reuse it. It grants no access.
+  const pageOpen = useRef<{ token: string; id: string } | null>(null)
+  const visitHeaders = useCallback((accountResolved: boolean): Record<string, string> => {
+    try {
+      // A signed-in browser already refetches with its account credentials.
+      // Let that request identify team viewers before recording an external visit.
+      if (collectionMode || (!accountResolved && (getAccessToken() || getRefreshToken()))) return {}
+      if (pageOpen.current?.token !== token) {
+        const bytes = crypto.getRandomValues(new Uint8Array(16))
+        pageOpen.current = { token, id: Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('') }
+      }
+      return { 'x-share-page-open': pageOpen.current.id }
+    } catch {
+      return {}
+    }
+  }, [collectionMode, token])
+
   const activeTab = parseShareCategory(searchParams?.get('tab'))
   const urlTimestamp = searchParams?.get('t') ? parseFloat(searchParams.get('t')!) : null
   // 图片/文档分类不进入播放器；URL 里残留的 video 参数不参与视图判断。
@@ -231,7 +250,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
   const [error, setError] = useState('')
   const [project, setProject] = useState<any>(null)
   const [comments, setComments] = useState<any[]>([])
-  const [defaultQuality, setDefaultQuality] = useState<'720p' | '1080p' | '2160p'>('720p')
+  const [defaultQuality, setDefaultQuality] = useState<'720p' | '1080p'>('720p')
   const [activeVideoName, setActiveVideoName] = useState<string>('')
   const [activeVideos, setActiveVideos] = useState<any[]>([])
   const [activeVideosRaw, setActiveVideosRaw] = useState<any[]>([])
@@ -533,7 +552,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
           // 「同一个人」算能力（分享权限仍由 X-Share-Token 那枚令牌限定）。
           ...(authToken ? { 'X-Share-Token': `Bearer ${authToken}` } : {}),
           ...(accountToken ? { Authorization: `Bearer ${accountToken}` } : {}),
-          ...(options.onlyIfVideoCatalogChanged ? { 'x-share-refresh': 'catalog' } : {}),
+          ...(options.onlyIfVideoCatalogChanged ? { 'x-share-refresh': 'catalog' } : visitHeaders(true)),
           ...getConsentHeader(),
         },
       })
@@ -597,7 +616,6 @@ export default function SharePageClient({ token }: SharePageClientProps) {
                 ...nextVideo,
                 streamUrl720p: currentVideo.streamUrl720p || nextVideo.streamUrl720p || '',
                 streamUrl1080p: currentVideo.streamUrl1080p || nextVideo.streamUrl1080p || '',
-                streamUrl2160p: currentVideo.streamUrl2160p || nextVideo.streamUrl2160p || '',
                 hlsUrl720p: supportsHls ? (currentVideo.hlsUrl720p || nextVideo.hlsUrl720p || '') : '',
               }
             }))
@@ -610,7 +628,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
       }
     } catch {
     }
-  }, [activeVideoName, fetchComments, getConsentHeader, shareToken, storageKey, supportsHls, token, urlFolderId])
+  }, [activeVideoName, fetchComments, getConsentHeader, shareToken, storageKey, supportsHls, token, urlFolderId, visitHeaders])
 
   // 首屏的项目数据是在账号令牌恢复前取的，服务端只能按访客算能力。浏览器里有账号
   // 令牌时补一次带 Authorization 的重取，评论/下载等能力才会按当前账号计算；
@@ -658,7 +676,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
       try {
         const response = await shareFetch(token, `/api/share/${token}`, {
           cache: 'no-store',
-          headers: { ...(shareToken ? { Authorization: `Bearer ${shareToken}` } : {}), ...getConsentHeader() }
+          headers: { ...(shareToken ? { Authorization: `Bearer ${shareToken}` } : {}), ...getConsentHeader(), ...visitHeaders(false) }
         })
 
         if (!isMounted) return
@@ -733,8 +751,11 @@ export default function SharePageClient({ token }: SharePageClientProps) {
             setIsAuthenticated(true)
             setIsGuest(projectData.isGuest || false)
 
-            if (projectData.settings) {
-              setDefaultQuality(projectData.previewResolution || projectData.settings.defaultPreviewResolution || '720p')
+            if (projectData.settings || projectData.previewResolution) {
+              setDefaultQuality(normalizePlaybackQuality(
+                projectData.previewResolution || projectData.settings?.defaultPreviewResolution,
+                projectData.planCapabilities?.canPlay1080p ?? false,
+              ))
             }
 
             if (!projectData.hideFeedback && (!Array.isArray(projectData.sharePermissions) || projectData.sharePermissions.includes('comment'))) {
@@ -758,7 +779,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
     return () => {
       isMounted = false
     }
-  }, [token, shareToken, storageKey, fetchComments, getConsentHeader, urlFolderId])
+  }, [token, shareToken, storageKey, fetchComments, getConsentHeader, urlFolderId, visitHeaders])
 
   // Keep an already-open share page current when a new version becomes READY.
   // The response is applied only when the video catalog actually changes, so
@@ -946,7 +967,10 @@ export default function SharePageClient({ token }: SharePageClientProps) {
         // A progressive token can succeed while the HLS token is temporarily
         // unavailable. In S3 mode that result must not be cached, or future
         // mounts will keep playing the fallback instead of retrying HLS.
-        if (!supportsHls || cached.video.hlsUrl720p) {
+        if ((!supportsHls || cached.video.hlsUrl720p) &&
+            cached.video.local1080Status === video.local1080Status &&
+            cached.video.hasSourceQuality === video.hasSourceQuality &&
+            cached.video.hasProgressivePlayback === video.hasProgressivePlayback) {
           tokenizedById.set(video.id, cached.video)
           return
         }
@@ -954,62 +978,31 @@ export default function SharePageClient({ token }: SharePageClientProps) {
       }
 
       try {
-        let streamTokenHls = ''
-        let streamToken720p = ''
-        let streamToken1080p = ''
-        let streamToken2160p = ''
-        const qualityOrder = defaultQuality === '2160p'
-          ? ['2160p', '1080p', '720p']
-          : defaultQuality === '1080p'
-            ? ['1080p', '720p', '2160p']
-            : ['720p', '1080p', '2160p']
-
-        // HLS and the preferred progressive rendition are independent
-        // requests. Start them together so the first playable source is not
-        // delayed by a serial token round trip.
-        const [hlsToken, preferredToken, sourceToken, local1080Token] = await Promise.all([
+        // Mint each advertised tier independently. Switching quality must
+        // not require probing a different resolution on a failed request.
+        const [streamTokenHls, streamToken720p, sourceToken, streamToken1080p] = await Promise.all([
           supportsHls && video.hasHls ? fetchVideoToken(video.id, 'hls', signal, force) : Promise.resolve(''),
           video.hasProgressivePlayback === false
             ? Promise.resolve('')
-            : fetchVideoToken(video.id, qualityOrder[0], signal, force),
+            : fetchVideoToken(video.id, '720p', signal, force),
           video.hasSourceQuality
             ? fetchVideoToken(video.id, 'source', signal, force).catch(() => '')
             : Promise.resolve(''),
           // The share menu is available whenever the project payload carries a
           // local-1080 state; 720p stays the default, so mint 1080 in parallel
           // only for videos the worker already finished.
-          video.local1080Status === 'READY' && qualityOrder[0] !== '1080p'
-            ? fetchVideoToken(video.id, '1080p', signal, force)
+          video.local1080Status === 'READY'
+            ? fetchVideoToken(video.id, '1080p', signal, force).catch(() => '')
             : Promise.resolve(''),
         ])
         if (signal?.aborted) return
-        streamTokenHls = hlsToken
-        if (qualityOrder[0] === '720p') streamToken720p = preferredToken
-        if (qualityOrder[0] === '1080p') streamToken1080p = preferredToken
-        if (qualityOrder[0] === '2160p') streamToken2160p = preferredToken
-        if (local1080Token) streamToken1080p = local1080Token
-
-        // Fetch a fallback rendition only when the configured quality is not
-        // available. A successful preferred token already gives the player an
-        // MP4 fallback, so probing more qualities would add avoidable requests
-        // to every first playback.
-        if (!preferredToken && video.hasProgressivePlayback !== false) {
-          for (const quality of qualityOrder.slice(1)) {
-            if (signal?.aborted) return
-            const streamToken = await fetchVideoToken(video.id, quality, signal, force)
-            if (quality === '720p') streamToken720p = streamToken
-            if (quality === '1080p') streamToken1080p = streamToken
-            if (quality === '2160p') streamToken2160p = streamToken
-            if (streamToken) break
-          }
-        }
 
         const tokenized = {
           ...video,
+          previewRequestFinished: true,
           streamUrl720p: streamToken720p ? `/api/content/${streamToken720p}` : '',
           hlsUrl720p: streamTokenHls ? `/api/content/${streamTokenHls}` : '',
           streamUrl1080p: streamToken1080p ? `/api/content/${streamToken1080p}` : '',
-          streamUrl2160p: streamToken2160p ? `/api/content/${streamToken2160p}` : '',
           sourceUrl: sourceToken ? `/api/content/${sourceToken}` : '',
           downloadUrl: null,
           thumbnailUrl: null,
@@ -1019,13 +1012,13 @@ export default function SharePageClient({ token }: SharePageClientProps) {
         // from transient failures on first load.
         const hasCacheablePlayback = supportsHls
           ? Boolean(tokenized.hlsUrl720p)
-          : Boolean(tokenized.streamUrl720p || tokenized.streamUrl1080p || tokenized.streamUrl2160p)
+          : Boolean(tokenized.streamUrl720p || tokenized.streamUrl1080p)
         if (hasCacheablePlayback) {
           tokenCacheRef.current.set(cacheKey, { video: tokenized, mintedAt: Date.now() })
         }
         tokenizedById.set(video.id, tokenized)
       } catch {
-        tokenizedById.set(video.id, video)
+        if (!signal?.aborted) tokenizedById.set(video.id, { ...video, previewRequestFinished: true })
       }
     })
 
@@ -1036,15 +1029,18 @@ export default function SharePageClient({ token }: SharePageClientProps) {
   // can fix by reloading: drop this video's cached mint and sign a fresh one so
   // the player remounts on its own. Returning false hands the refusal back to
   // the player, which then says so.
-  const recoverStreamAuth = useCallback(async (videoId: string) => {
+  const recoverStreamAuth = useCallback(async (videoId: string, manualPreviewRetry = false) => {
     tokenCacheRef.current.delete(`${shareToken}:${videoId}:${defaultQuality}`)
     const video = activeVideosRawRef.current.find((item: any) => item.id === videoId)
     if (!video) return false
 
-    const [refreshed] = await fetchTokensForVideos([video], 1, undefined, true)
-    if (!refreshed || refreshed === video) return false
+    // A 720p copy may have been prepared since the page loaded. On explicit
+    // retry ask the server again, even when the original metadata lacked it.
+    const candidate = manualPreviewRetry ? { ...video, hasProgressivePlayback: true } : video
+    const [refreshed] = await fetchTokensForVideos([candidate], 1, undefined, true)
+    if (!refreshed || refreshed === candidate || !activeVideosRawRef.current.includes(video)) return false
     if (!refreshed.hlsUrl720p && !refreshed.streamUrl720p &&
-        !refreshed.streamUrl1080p && !refreshed.streamUrl2160p && !refreshed.sourceUrl) return false
+        !refreshed.streamUrl1080p && !refreshed.sourceUrl) return false
 
     setActiveVideos((current: any[]) => current.map((item: any) => (
       item.id === videoId ? refreshed : item
@@ -1885,6 +1881,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
         projectSlug={token}
         isGuest={isGuest}
         defaultQuality={defaultQuality}
+        planCapabilities={project.planCapabilities}
         clientName={displayClientName}
         clientEmail={project.clientEmail}
         recipients={project.recipients || []}
