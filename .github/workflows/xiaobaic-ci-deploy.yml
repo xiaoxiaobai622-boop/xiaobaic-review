@@ -61,6 +61,13 @@ jobs:
           DATABASE_URL: postgresql://prisma-validate-only:5432/unused
         run: npx prisma validate
 
+      - name: Install and verify FFmpeg for HLS checks
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffprobe -version
+          ffmpeg -nostdin -v error -f lavfi -i color=size=64x64 -frames:v 1 -c:v libx264 -f null -
+
       # 10-08 漂移台账 12：这类 bug（写走存储抽象、读走裸 fs；同一资源的多条出口没对齐）
       # 编译器与 build 全看不见——tsconfig 排除了 src/worker，build 也不读 manifest。
       # 只跑零凭据、零网络、零数据库的静态判据；会读写数据库的那批判据刻意不进 CI。
