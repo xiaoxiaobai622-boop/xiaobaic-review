@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
-import { isProjectFolderRestricted } from '@/lib/project-access'
+import { isProjectFolderRestricted } from '@/lib/project-access-query'
 import { LIVE_PROJECT } from '@/lib/project-recycle-policy'
 import type { InAppRecipient } from './types'
 

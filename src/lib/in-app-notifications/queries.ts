@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/db'
 import type { Prisma } from '@prisma/client'
-import { projectAccessWhereWithFolders } from '@/lib/project-access'
+import { projectAccessWhereWithFolders } from '@/lib/project-access-query'
 import type { InAppCategory } from './types'
 
 export type NotificationFilter = 'all' | 'unread'
