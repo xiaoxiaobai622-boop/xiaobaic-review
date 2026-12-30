@@ -31,7 +31,7 @@ async function serve(request: NextRequest, { params }: Context, head: boolean) {
             !/^[a-f0-9]{32}$/.test(request.nextUrl.searchParams.get('_mp4') || '') ||
             !playback.path.endsWith('/' + playback.revision + '.mp4')) return unavailable(409)
         return await progressiveRange(request, {
-          key: playback.path, type: 'video/mp4', source: false, cdn: true,
+          key: playback.path, type: 'video/mp4', source: false, cdn: true, publicTutorial: true,
           resolve: async () => playback,
           authorized: async () => !request.signal.aborted && revision === playback.revision,
           bind: async (identity, immutable) => !!immutable && identity === 'verified:' + playback.revision,

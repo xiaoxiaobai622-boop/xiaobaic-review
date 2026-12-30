@@ -3,6 +3,7 @@ import { prisma, LIVE_VIDEO } from '@/lib/db'
 import { requireApiUser } from '@/lib/auth'
 import { getTeamMember } from '@/lib/team-access'
 import { getTeamQuota, getTeamStorageBreakdown, getTeamUsage } from '@/lib/platform-access'
+import { getTeamEntitlements, toTeamEntitlementSummary } from '@/lib/team-entitlements'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -26,7 +27,7 @@ export async function GET(
     return NextResponse.json({ error: 'Access denied' }, { status: 403 })
   }
 
-  const [team, quota, storage, usage, projects] = await Promise.all([
+  const [team, quota, storage, usage, projects, entitlements] = await Promise.all([
     prisma.team.findUnique({
       where: { id },
       select: {
@@ -58,6 +59,7 @@ export async function GET(
         _count: { select: { videos: { where: LIVE_VIDEO }, members: true } },
       },
     }),
+    getTeamEntitlements(id),
   ])
 
   if (!team) return NextResponse.json({ error: 'Team not found' }, { status: 404 })
@@ -71,6 +73,7 @@ export async function GET(
 
   return NextResponse.json({
     team,
+    entitlements: toTeamEntitlementSummary(entitlements),
     currentRole: membership.role,
     quota: {
       maxMembers: quota.maxMembers,

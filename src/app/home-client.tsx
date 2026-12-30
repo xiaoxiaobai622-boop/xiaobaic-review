@@ -15,12 +15,12 @@ import { BRAND } from '@/lib/marketing/brand'
 import { HOME_HERO_VIDEO_URL } from '@/lib/public-media'
 import styles from './home.module.css'
 
-/** 内测期间首页只说「免费内测」，不写金额，也不写档位。 */
-const BETA_CTA = '免费加入内测'
+/** 新团队从免费版开始。 */
+const FREE_CTA = '免费开始'
 
 /**
  * 数据背书占位：对标 frame.io 每个功能板块配「提速 2.9 倍 / 修改减少 31%」这类第三方数据。
- * 我们没有可核实的数据，所以不编造——数组为空时整条不渲染。拿到真实内测数据后，
+ * 我们没有可核实的数据，所以不编造——数组为空时整条不渲染。拿到真实使用数据后，
  * 在这里补 { value: '…', label: '…', source: '…' }，样式（proofStrip）已就位。
  */
 type ProofStat = { value: string; label: string; source?: string }
@@ -161,9 +161,9 @@ function ProofStrip() {
   if (proofStats.length === 0 && !SHOW_PROOF_SLOT) return null
   const cells: ProofStat[] = proofStats.length > 0
     ? proofStats
-    : [0, 1, 2].map(() => ({ value: '— —', label: '数据位：内测数据补齐前，这一格只在开发环境显示' }))
+    : [0, 1, 2].map(() => ({ value: '— —', label: '数据位：使用数据补齐前，这一格只在开发环境显示' }))
   return (
-    <ul className={styles.proofStrip} aria-label="内测数据">
+    <ul className={styles.proofStrip} aria-label="使用数据">
       {cells.map((stat, i) => (
         <li className={`${styles.proofCell} ${proofStats.length === 0 ? styles.proofSlot : ''}`} key={`${stat.value}-${i}`}>
           <span className={styles.proofValue}>{stat.value}</span>
@@ -346,7 +346,7 @@ export default function HomeClient() {
   }, [])
 
   const dashboardHref = user ? '/studio/projects' : '/login'
-  const primaryCtaLabel = user ? '进入工作台' : BETA_CTA
+  const primaryCtaLabel = user ? '进入工作台' : FREE_CTA
 
   // 三个下拉此前只靠 CSS 的 :hover / :focus-within 展开——鼠标和键盘都行，触屏点不动
   // （10-17 实测：对触发器发真实 click，面板仍是 visibility:hidden）。这里补一条点击支路，
@@ -377,8 +377,8 @@ export default function HomeClient() {
         </div>
 
         <div className={styles.promoBar}>
-          <span>内测期间免费开放 — 逐帧批注、版本对比与安全交付，现在就能用</span>
-          <Link href={dashboardHref}>{user ? '进入工作台' : '加入内测'} <ArrowRight size={12} strokeWidth={2} /></Link>
+          <span>免费版支持 720P 逐帧审阅、画面批注与分享</span>
+          <Link href={dashboardHref}>{user ? '进入工作台' : '免费开始'} <ArrowRight size={12} strokeWidth={2} /></Link>
         </div>
 
         <header className={`${styles.header} ${stuck ? styles.headerStuck : ''}`}>
@@ -414,7 +414,7 @@ export default function HomeClient() {
                 <button className={styles.navBtn} type="button" aria-haspopup="true" aria-expanded={openNav === 'resources'} aria-controls="home-drop-resources" onClick={navToggle('resources')}>资源 <ChevronDown size={13} strokeWidth={2} /></button>
                 <div className={styles.navDrop} id="home-drop-resources">
                   <Link href="/whats-new">产品更新</Link>
-                  <Link href="/news/beta">内测公告</Link>
+                  <Link href="/news/beta">套餐说明</Link>
                   {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Help serves its own document shell and client messages. */}
                   <a href="/help">帮助文档</a>
                   <a href="#workflow">使用流程</a>
@@ -436,11 +436,11 @@ export default function HomeClient() {
 
         <section className={styles.hero}>
           <div className={styles.heroCopy}>
-            <span className={styles.betaBadge}><i aria-hidden="true" />内测中 · 免费开放</span>
+            <span className={styles.betaBadge}><i aria-hidden="true" />免费版 · 企业版</span>
             <h1>在线视频审片，<br />让意见落在画面上。</h1>
             <p>
               {BRAND.zh}是面向影视团队的在线视频审片平台：上传素材、逐帧批注、管理版本、安全交付，
-              全部在同一条时间轴上完成。内测期间所有功能免费使用。
+              全部在同一条时间轴上完成。免费版支持 720P 审阅，企业版支持高清和原画质。
             </p>
             <div className={styles.heroActions}>
               <Link className={styles.pillPrimary} href={dashboardHref}>{primaryCtaLabel}</Link>
@@ -739,7 +739,7 @@ export default function HomeClient() {
             <GlassArcs variant="dome" />
           </div>
           <h2>开始在线审片协作</h2>
-          <p>内测期间免费开放。登录后按引导建一个团队，传一条片子，就能走完全流程。</p>
+          <p>登录后创建免费版团队，上传视频，邀请客户一起审阅。</p>
           <div className={styles.heroActions}>
             <Link className={styles.pillPrimary} href={dashboardHref}>{primaryCtaLabel}</Link>
             <Link className={styles.pillGhost} href="/features">查看功能详解 <ArrowRight size={15} strokeWidth={2} /></Link>

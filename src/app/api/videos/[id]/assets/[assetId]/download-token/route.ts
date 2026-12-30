@@ -1,3 +1,4 @@
+import { visibleVideoAssets } from '@/lib/comment-asset-policy'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyProjectAccess } from '@/lib/project-access'
@@ -5,6 +6,7 @@ import { enforceShareVideoScope } from '@/lib/share-scope'
 import { generateVideoAccessToken } from '@/lib/video-access'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import { logError } from '@/lib/logging'
+import { requireProjectCapability } from '@/lib/team-entitlements'
 
 /**
  * Generate a temporary download token for asset downloads (admins and share users)
@@ -66,7 +68,7 @@ export async function POST(
       project.authMode,
       {
         allowGuest: false,
-        requiredPermission: isClientAsset ? 'comment' : 'download',
+        requiredPermission: mode === 'view' ? 'comment' : 'download',
       }
     )
 
@@ -76,13 +78,26 @@ export async function POST(
 
     const scopeDenied = await enforceShareVideoScope(request, project.id, videoId, accessCheck.isAdmin)
     if (scopeDenied) return scopeDenied
+    const visible = await prisma.videoAsset.findFirst({
+      where: { id: assetId, videoId, uploadCompletedAt: { not: null }, ...visibleVideoAssets(accessCheck.isAdmin, accessCheck.permissions, videoId) },
+      select: { id: true },
+    })
+    if (!visible) return NextResponse.json({ error: 'Asset not found' }, { status: 404 })
+
+    if (mode !== 'view') {
+      const planDenied = await requireProjectCapability(project.id, 'asset_download')
+      if (planDenied) return planDenied
+    }
 
     // Video access tokens also gate asset downloads. A stable admin session id lets
     // repeated downloads reuse the cached token instead of minting one per click.
     const sessionId = accessCheck.shareTokenSessionId || (accessCheck.isAdmin ? `admin:${project.id}` : `guest:${Date.now()}`)
     const token = await generateVideoAccessToken(videoId, project.id, 'original', request, sessionId, {
+      studioUserId: accessCheck.studioUserId,
       assetId,
       permissions: accessCheck.permissions,
+      shareId: accessCheck.shareId,
+      policyFingerprint: accessCheck.policyFingerprint,
     })
 
     return NextResponse.json({

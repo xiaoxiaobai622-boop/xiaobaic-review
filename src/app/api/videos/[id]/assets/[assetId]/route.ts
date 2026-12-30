@@ -1,3 +1,5 @@
+import { visibleVideoAssets } from '@/lib/comment-asset-policy'
+import { requireProjectCapability } from '@/lib/team-entitlements'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { requireProjectAction } from '@/lib/project-authorization'
@@ -5,14 +7,14 @@ import { rateLimit } from '@/lib/rate-limit'
 import { getFilePath, deleteFile, isS3Mode, createWebReadableStream } from '@/lib/storage'
 import { contentDispositionAttachment } from '@/lib/download-names'
 import { sanitizeContentType } from '@/lib/file-validation'
-import { s3GetPresignedDownloadUrl, s3FileExists } from '@/lib/s3-storage'
+import { reviewObjectResponse } from '@/lib/review-object-response'
 import { verifyProjectAccess } from '@/lib/project-access'
 import { enforceShareVideoScope } from '@/lib/share-scope'
 import { createReadStream } from 'fs'
 import fs from 'fs'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import { logError } from '@/lib/logging'
-import { teamProjectStorageKey } from '@/lib/storage-keys'
+import { isSelectedCover, releaseVideoCover, systemCover } from '@/lib/video-cover'
 import { STREAM_HIGH_WATER_MARK_BYTES, parseBoundedRangeHeader } from '@/lib/transfer-tuning'
 
 export const runtime = 'nodejs'
@@ -73,24 +75,17 @@ export async function GET(
 
     const scopeDenied = await enforceShareVideoScope(request, project.id, videoId, accessCheck.isAdmin)
     if (scopeDenied) return scopeDenied
+    const visible = await prisma.videoAsset.findFirst({
+      where: { id: assetId, videoId, uploadCompletedAt: { not: null }, ...visibleVideoAssets(accessCheck.isAdmin, accessCheck.permissions, videoId) },
+      select: { id: true },
+    })
+    if (!visible) return NextResponse.json({ error: 'Asset not found' }, { status: 404 })
 
-    // ── S3 mode: redirect directly to presigned URL ──────────────────────────
+    const denied = await requireProjectCapability(project.id, 'asset_download')
+    if (denied) return denied
     const displayName = asset.originalFileName || asset.fileName
     if (isS3Mode()) {
-      const exists = await s3FileExists(asset.storagePath)
-      if (!exists) {
-        return NextResponse.json({ error: videoMessages.fileNotFound || 'File not found' }, { status: 404 })
-      }
-      const presignedUrl = await s3GetPresignedDownloadUrl(
-        asset.storagePath,
-        3600,
-        displayName,
-        sanitizeContentType(asset.fileType)
-      )
-      return NextResponse.redirect(presignedUrl, {
-        status: 302,
-        headers: { 'Cache-Control': 'no-store' },
-      })
+      return await reviewObjectResponse(request, asset.storagePath, asset.fileType, displayName)
     }
 
     // ── Local mode ───────────────────────────────────────────────────────────
@@ -180,7 +175,7 @@ export async function DELETE(
     const asset = await prisma.videoAsset.findUnique({
       where: { id: assetId },
       include: {
-        video: true,
+        video: { include: { project: { select: { teamId: true } } } },
       },
     })
 
@@ -199,7 +194,7 @@ export async function DELETE(
     }
 
     // Check if this asset is being used as the video's thumbnail
-    const isCurrentThumbnail = asset.video.thumbnailPath === asset.storagePath
+    const isCurrentThumbnail = isSelectedCover(asset.video, asset)
 
     // Only delete the physical file if no other assets reference the same storage path
     const sharedCount = await prisma.videoAsset.count({
@@ -213,24 +208,15 @@ export async function DELETE(
       await deleteFile(asset.storagePath)
     }
 
-    // If this asset was the current thumbnail, revert to system-generated thumbnail
-    if (isCurrentThumbnail) {
-      const project = await prisma.project.findUnique({ where: { id: asset.video.projectId }, select: { teamId: true } })
-      if (!project) return NextResponse.json({ error: 'Project not found' }, { status: 404 })
-      const systemThumbnailPath = teamProjectStorageKey(project.teamId, asset.video.projectId, 'videos', videoId, 'thumbnail.jpg')
-
-      await prisma.video.update({
-        where: { id: videoId },
-        data: {
-          thumbnailPath: systemThumbnailPath,
-        },
-      })
-    }
-
-    // Delete database record
-    await prisma.videoAsset.delete({
-      where: { id: assetId },
-    })
+    // Do not revert a different editor's selection while deleting a file.
+    await prisma.$transaction([
+      ...(isCurrentThumbnail ? [prisma.video.updateMany({
+        where: { id: videoId, thumbnailPath: asset.video.thumbnailPath },
+        data: { thumbnailPath: systemCover(asset.video) },
+      })] : []),
+      prisma.videoAsset.delete({ where: { id: assetId } }),
+    ])
+    if (isCurrentThumbnail) await releaseVideoCover(asset.video)
 
     return NextResponse.json({ success: true })
   } catch (error) {

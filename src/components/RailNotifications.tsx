@@ -1,6 +1,8 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useAuth } from '@/components/AuthProvider'
+import { getActiveTeamId } from '@/lib/team-store'
 import { usePathname, useRouter } from 'next/navigation'
 import { Bell, Settings } from 'lucide-react'
 import RailPanel from '@/components/RailPanel'
@@ -159,7 +161,21 @@ function whereOf(item: InAppItem): string {
   return timecode ? `${location}${location ? ' · ' : ''}${timecode}` : location
 }
 
-export default function RailNotifications({ className, enabled = true }: { className?: string; enabled?: boolean }) {
+type RailNotificationProps = { className?: string; enabled?: boolean }
+
+function subscribeTeamChange(refresh: () => void) {
+  window.addEventListener('storage', refresh)
+  return () => window.removeEventListener('storage', refresh)
+}
+
+export default function RailNotifications(props: RailNotificationProps) {
+  const { user } = useAuth()
+  const teamId = useSyncExternalStore(subscribeTeamChange, getActiveTeamId, () => null)
+  return <NotificationPanel key={JSON.stringify([user?.id, teamId])} {...props} />
+}
+
+function NotificationPanel({ className, enabled = true }: RailNotificationProps) {
+  const requests = useRef({ team: 0, mentions: 0 })
   const [open, setOpen] = useState(false)
   const [filter, setFilter] = useState<'all' | 'unread'>('all')
   const [category, setCategory] = useState<Category>('team')
@@ -192,6 +208,7 @@ export default function RailNotifications({ className, enabled = true }: { class
     target: 'team' | 'mentions',
     options: { cursor?: string | null; append?: boolean } = {},
   ) => {
+    const request = ++requests.current[target]
     const apiCategory: InAppCategory = target === 'team' ? 'TEAM' : 'MENTION'
     const params = new URLSearchParams({
       category: apiCategory,
@@ -203,6 +220,7 @@ export default function RailNotifications({ className, enabled = true }: { class
       const response = await apiFetch(`/api/notifications?${params.toString()}`, { cache: 'no-store' })
       if (!response.ok) throw new Error(String(response.status))
       const data = (await response.json()) as InAppFeed
+      if (request !== requests.current[target]) return
       setFeeds((current) => {
         const existing = current[target]
         return {
@@ -215,6 +233,8 @@ export default function RailNotifications({ className, enabled = true }: { class
       })
       setInAppFailed(false)
     } catch {
+      if (request !== requests.current[target]) return
+      setFeeds(current => ({ ...current, [target]: undefined }))
       setInAppFailed(true)
     }
   }, [filter])
@@ -324,11 +344,27 @@ export default function RailNotifications({ className, enabled = true }: { class
     setSettingsOpen(false)
   }
 
+  // Revalidate before displaying any previous project text, even if a
+  // background poll or a page of older results happens to finish late.
+  const resetFeeds = () => {
+    requests.current.team++
+    requests.current.mentions++
+    setFeeds({})
+    setExpanded(null)
+  }
+
+  const changeFilter = (next: 'all' | 'unread') => {
+    if (filter === next) return
+    resetFeeds()
+    setFilter(next)
+  }
+
   const handleOpenChange = (next: boolean) => {
     if (!next) {
       close()
       return
     }
+    resetFeeds()
     setOpen(true)
   }
 
@@ -643,7 +679,7 @@ export default function RailNotifications({ className, enabled = true }: { class
           <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
-              onClick={() => setFilter('all')}
+              onClick={() => changeFilter('all')}
               aria-pressed={filter === 'all'}
               className={cn('shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[13px] transition-colors', filter === 'all' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground')}
             >
@@ -651,7 +687,7 @@ export default function RailNotifications({ className, enabled = true }: { class
             </button>
             <button
               type="button"
-              onClick={() => setFilter('unread')}
+              onClick={() => changeFilter('unread')}
               aria-pressed={filter === 'unread'}
               className={cn('shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[13px] transition-colors', filter === 'unread' ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground')}
             >

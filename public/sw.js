@@ -10,7 +10,7 @@ self.addEventListener('activate', (event) => {
 
 // The only opted-in API resource is the controlled video reader. An
 // unavailable module leaves push, existing pages and native delivery intact.
-try { importScripts('/media-range-v1.js') } catch { /* no capability reply */ }
+try { importScripts('/media-range-v1.js?rev=2') } catch { /* no capability reply */ }
 
 self.addEventListener('push', (event) => {
   if (!event.data) return

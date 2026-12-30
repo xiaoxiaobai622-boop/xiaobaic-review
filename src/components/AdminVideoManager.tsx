@@ -1,6 +1,8 @@
 'use client'
 
 import { appAlert, appConfirm } from '@/components/AppDialogProvider'
+import { openEnterpriseSupport } from '@/lib/enterprise-support'
+import { PLAN_ENTITLEMENT_ERROR_CODE } from '@/lib/plan-errors'
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
@@ -975,6 +977,17 @@ export default function AdminVideoManager({
         })
       const data = await response.json().catch(() => ({}))
       if (!response.ok || !data.url) {
+        if (data?.code === PLAN_ENTITLEMENT_ERROR_CODE) {
+          const confirmed = await appConfirm({
+            title: '下载功能为企业版专属权益',
+            message: '当前团队为免费版，不支持视频与批量打包下载。是否联系客服开通企业版？',
+            confirmLabel: '联系客服开通',
+          })
+          if (confirmed) {
+            openEnterpriseSupport({ feature: 'asset_download' })
+          }
+          return
+        }
         appAlert(data.error || t('failedToGenerateDownload'))
         return
       }

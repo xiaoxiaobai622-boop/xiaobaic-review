@@ -1,19 +1,23 @@
 /**
- * 建团入口的内测口径断言：新建团队必须是 BETA 套餐、永不过期、额度 5 人 / 10 GB（项目和视频不限），
+ * 建团入口的正式版断言：新建团队必须是 FREE 套餐、永不过期、额度 5 人 / 10 GB（项目和视频不限），
  * 且 TeamQuota 行跟着一起建出来（否则 getTeamQuota 会走 upsert 兜底，测试就测不到建团那一段）。
  * 这条挡住「有人在 POST /api/teams 里把首团试用/月卡分支加回来」——改动点 2 的回归面。
  *
  * 跑法：npx tsx scripts/check-team-create-beta.mts（要他自己的 next dev 在 :3000 上活着）
  * 全程只在本地库建一次性 fixture，按 stamp 派生的团队名清场并在删完后读回来自查。
  */
+import 'dotenv/config'
 import { PrismaClient } from '@prisma/client'
 import { hashPassword } from '../src/lib/encryption'
 
 const BASE = process.env.BETA_CHECK_BASE || 'http://localhost:3000'
+if (BASE !== 'http://localhost:3000' || !['localhost', '127.0.0.1'].includes(new URL(process.env.DATABASE_URL!).hostname)) {
+  throw new Error('Local fixtures only')
+}
 const prisma = new PrismaClient()
 const stamp = Date.now()
 const pw = `beta-${stamp}`
-const teamName = `内测建团-${stamp}`
+const teamName = `正式版建团-${stamp}`
 const email = `beta-${stamp}@example.invalid`
 const tokens: string[] = []
 const failures: string[] = []
@@ -25,7 +29,7 @@ function check(ok: boolean, label: string, got: unknown) {
 
 try {
   const user = await prisma.user.create({
-    data: { email, name: 'beta', password: await hashPassword(pw), phone: `136${String(stamp).slice(-8)}` },
+    data: { email, name: 'beta', password: await hashPassword(pw), passwordSetAt: new Date(), phone: `136${String(stamp).slice(-8)}` },
   })
 
   const loginRes = await fetch(`${BASE}/api/auth/login`, {
@@ -47,12 +51,12 @@ try {
   const teamId: string | undefined = createJson?.team?.id
   if (!teamId) throw new Error(`建团队没拿到 id → ${createRes.status} ${JSON.stringify(createJson)?.slice(0, 200)}`)
 
-  // 从库里读回来看，不看响应体：响应只证明它回了什么，落库才证明建团那段真的按 BETA 走
+  // 从库里读回来看，不看响应体：响应只证明它回了什么，落库才证明建团那段真的按 FREE 走
   const row = await prisma.team.findUnique({
     where: { id: teamId },
     select: { subscriptionPlan: true, subscriptionExpiresAt: true, slug: true, quota: true },
   })
-  check(row?.subscriptionPlan === 'BETA', '新建团队 subscriptionPlan = BETA', row?.subscriptionPlan)
+  check(row?.subscriptionPlan === 'FREE', '新建团队 subscriptionPlan = FREE', row?.subscriptionPlan)
   check(row?.subscriptionExpiresAt === null, '新建团队 subscriptionExpiresAt = null（不过期）', row?.subscriptionExpiresAt)
   check(
     !!row?.quota && row.quota.maxMembers === 5 && row.quota.maxProjects === 0 && row.quota.maxVideos === 0 && row.quota.maxStorageGB === 10,
@@ -65,13 +69,18 @@ try {
   const quotaCount = await prisma.teamQuota.count({ where: { teamId } })
   check(quotaCount === 1, 'TeamQuota 只有一行（建团事务里就建好了）', quotaCount)
 
-  await prisma.team.deleteMany({ where: { id: teamId } })
-  await prisma.user.deleteMany({ where: { email } })
+
 } catch (err) {
   failures.push(`中断：${String(err).slice(0, 200)}`)
 } finally {
   for (const t of tokens) {
     await fetch(`${BASE}/api/auth/logout`, { method: 'POST', headers: { authorization: `Bearer ${t}` } }).catch(() => null)
+  }
+  const owned = { name: teamName, createdById: (await prisma.user.findUnique({ where: { email } }))?.id }
+  if (owned.createdById) {
+    await prisma.project.deleteMany({ where: { team: owned } })
+    await prisma.team.deleteMany({ where: owned })
+    await prisma.user.deleteMany({ where: { email } })
   }
   const left = {
     teams: await prisma.team.count({ where: { name: teamName } }),

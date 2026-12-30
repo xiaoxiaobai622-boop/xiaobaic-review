@@ -71,18 +71,18 @@ const payload = buildLocal1080JobPayload({
 })
 equal(payload.contentType, 'video/mp4', 'payload content type')
 
-// --- Source support (long side >= 1920 OR short side >= 900) -----------------
+// --- Source support (long side >= 1920 OR short side >= 1080; 900p tier retired) ---
 const sourceCases: Array<[number, number, boolean, string]> = [
   [1920, 1080, true, '1080p landscape'],
   [3840, 2160, true, '4K landscape'],
   [2560, 1440, true, '1440p landscape'],
   [1080, 1920, true, '1080x1920 portrait'],
   [2160, 3840, true, '2160x3840 portrait'],
-  [1920, 800, true, '1920-wide ultrawide'],
-  [1600, 900, true, '1600x900 native re-encode'],
-  [1680, 1050, true, '1680x1050 native re-encode'],
-  [1440, 900, true, '1440x900 native re-encode'],
-  [900, 1600, true, '900x1600 portrait'],
+  [1920, 800, false, '1920-wide ultrawide'],
+  [1600, 900, false, '1600x900 excluded from 1080p tier'],
+  [1680, 1050, false, '1680x1050 excluded from 1080p tier'],
+  [1440, 900, false, '1440x900 excluded from 1080p tier'],
+  [900, 1600, false, '900x1600 excluded from 1080p tier'],
   [1280, 720, false, '720p landscape'],
   [720, 1280, false, '720x1280 portrait'],
   [1366, 768, false, '768p below native floor'],
@@ -92,13 +92,13 @@ for (const [width, height, expected, label] of sourceCases) {
   equal(sourceSupportsLocal1080(width, height), expected, `source support: ${label}`)
 }
 
-// --- Menu tier label ---------------------------------------------------------
+// --- Menu tier label (always 1080P; 900P label retired) ----------------------
 equal(local1080TierLabel(1920, 1080), '1080P', 'tier label 1080p')
 equal(local1080TierLabel(1080, 1920), '1080P', 'tier label portrait 1080p')
 equal(local1080TierLabel(1920, 800), '1080P', 'tier label 1920-wide')
-equal(local1080TierLabel(1600, 900), '900P', 'tier label 1600x900')
-equal(local1080TierLabel(900, 1600), '900P', 'tier label 900x1600')
-equal(local1080TierLabel(1680, 1050), '1050P', 'tier label 1680x1050')
+equal(local1080TierLabel(1600, 900), '1080P', 'tier label 1600x900 never shows 900P')
+equal(local1080TierLabel(900, 1600), '1080P', 'tier label 900x1600 never shows 900P')
+equal(local1080TierLabel(1680, 1050), '1080P', 'tier label 1680x1050 never shows 1050P')
 equal(local1080TierLabel(0, 0), '1080P', 'tier label unknown dimensions')
 
 // --- Bearer auth -------------------------------------------------------------
@@ -209,8 +209,8 @@ equal(
 )
 equal(
   clipPreferredQuality('2160p', { local1080Status: 'PROCESSING', streamUrl1080p: '' }),
-  '2160p',
-  'other qualities are untouched',
+  '720p',
+  'retired 2160p normalizes to 1080p and clips to 720p while processing',
 )
 
 const menuVideo = {

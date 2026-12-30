@@ -9,11 +9,17 @@ export interface PublicAnnouncementControl {
 }
 
 export async function getAnnouncementControl() {
-  return prisma.announcementControl.upsert({
-    where: { id: 'global' },
-    create: { id: 'global' },
-    update: {},
+  const where = { id: 'global' }
+  const current = await prisma.announcementControl.findUnique({ where })
+  if (current) return current
+
+  // The inbox and release feed may initialize the same row concurrently.
+  // Leave the winning configuration and its audit timestamp untouched.
+  const [created] = await prisma.announcementControl.createManyAndReturn({
+    data: [where],
+    skipDuplicates: true,
   })
+  return created ?? prisma.announcementControl.findUniqueOrThrow({ where })
 }
 
 export function toPublicControl(control: {

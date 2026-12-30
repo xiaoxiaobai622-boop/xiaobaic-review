@@ -140,6 +140,9 @@ export function SupportWidget({ placement = 'bottom', hideLauncher = false, embe
   const messagesRef = useRef<Message[]>([])
   const lastTypingSent = useRef(0)
   const typingTimer = useRef<number | null>(null)
+  const contextTeamIdRef = useRef<string | null>(null)
+  const contextRevision = useRef(0)
+  const [contextKey, setContextKey] = useState(0)
 
   conversationRef.current = conversation
   messagesRef.current = messages
@@ -177,6 +180,7 @@ export function SupportWidget({ placement = 'bottom', hideLauncher = false, embe
     const response = await supportFetch(`/api/support/conversations/${conversationId}/messages?afterSeq=${afterSeq}`)
     if (!response.ok) return
     const data = await response.json()
+    if (conversationRef.current?.id !== conversationId) return
     if (Array.isArray(data.messages)) {
       for (const message of data.messages) upsertServerMessage(message)
       const last = data.messages.at(-1)?.seq
@@ -185,12 +189,15 @@ export function SupportWidget({ placement = 'bottom', hideLauncher = false, embe
   }, [markRead, upsertServerMessage])
 
   const bootstrap = useCallback(async () => {
+    const revision = contextRevision.current
+    const teamId = contextTeamIdRef.current
     setLoading(true)
     setError(null)
     try {
-      const response = await supportFetch('/api/support/bootstrap')
+      const response = await supportFetch('/api/support/bootstrap' + (teamId ? '?teamId=' + encodeURIComponent(teamId) : ''))
       if (!response.ok) throw new Error(strings.connectionError)
       const data = await response.json()
+      if (revision !== contextRevision.current) return
       setSettings(data.settings)
       setConversation(data.conversation)
       setMessages(Array.isArray(data.messages) ? data.messages : [])
@@ -213,19 +220,40 @@ export function SupportWidget({ placement = 'bottom', hideLauncher = false, embe
         void markRead(data.conversation.id, data.messages?.at(-1)?.seq ?? 0)
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : strings.connectionError)
+      if (revision === contextRevision.current) setError(cause instanceof Error ? cause.message : strings.connectionError)
     } finally {
-      setLoading(false)
+      if (revision === contextRevision.current) setLoading(false)
     }
   }, [markRead, strings.connectionError])
 
   useEffect(() => {
     if (!open || bootstrapped) return
     void bootstrap()
-  }, [bootstrapped, bootstrap, open])
+  }, [bootstrapped, bootstrap, open, contextKey])
 
   useEffect(() => {
-    const openWidget = () => setOpen(true)
+    const openWidget = (event: Event) => {
+      const custom = event as CustomEvent<{ teamId?: string | null; prefill?: string }>
+      const detail = custom?.detail
+      const team = detail?.teamId || (getAccessToken() ? getActiveTeamId() : null)
+      if (team !== contextTeamIdRef.current) {
+        contextTeamIdRef.current = team
+        contextRevision.current += 1
+        setContextKey(contextRevision.current)
+        conversationRef.current = null
+        setConversation(null)
+        setMessages([])
+        setDraft(detail?.prefill ?? '')
+        setCsatComment('')
+        setTyping(false)
+        setStarting(false)
+        setLoading(true)
+        setBootstrapped(false)
+      } else if (detail?.prefill) {
+        setDraft((prev) => prev.trim() ? prev : detail.prefill!)
+      }
+      setOpen(true)
+    }
     window.addEventListener('vidx-open-support', openWidget)
     return () => window.removeEventListener('vidx-open-support', openWidget)
   }, [])
@@ -264,6 +292,7 @@ export function SupportWidget({ placement = 'bottom', hideLauncher = false, embe
           setStreamState('open')
           attempt = 0
           await consumeSSE(response, (event, data) => {
+            if (controller.signal.aborted || conversationRef.current?.id !== conversationId) return
             if (data?.conversationId && data.conversationId !== conversationId) return
             if (event === 'message.created' && data.message) {
               const incoming = data.message as Message
@@ -322,6 +351,7 @@ export function SupportWidget({ placement = 'bottom', hideLauncher = false, embe
 
   const startConversation = async () => {
     if (starting) return
+    const revision = contextRevision.current
     setStarting(true)
     setError(null)
     try {
@@ -335,12 +365,14 @@ export function SupportWidget({ placement = 'bottom', hideLauncher = false, embe
           locale,
           source: pathname.startsWith('/share/') ? 'SHARE' : pathname.startsWith('/studio') ? 'STUDIO' : 'MARKETING',
           pagePath: pathname,
-          teamId: getActiveTeamId() || undefined,
-          projectId: projectMatch?.[1],
+          teamId: contextTeamIdRef.current || undefined,
+          projectId: contextTeamIdRef.current ? projectMatch?.[1] : undefined,
         }),
       })
       const data = await response.json().catch(() => ({}))
+      if (revision !== contextRevision.current) return
       if (!response.ok) throw new Error(data?.error || strings.connectionError)
+      conversationRef.current = data.conversation
       setConversation(data.conversation)
       setSettings(data.settings)
       setMessages(Array.isArray(data.messages) ? data.messages : [])
@@ -350,9 +382,9 @@ export function SupportWidget({ placement = 'bottom', hideLauncher = false, embe
         void markRead(data.conversation.id, 0)
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : strings.connectionError)
+      if (revision === contextRevision.current) setError(cause instanceof Error ? cause.message : strings.connectionError)
     } finally {
-      setStarting(false)
+      if (revision === contextRevision.current) setStarting(false)
     }
   }
 
@@ -388,10 +420,12 @@ export function SupportWidget({ placement = 'bottom', hideLauncher = false, embe
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(data?.error || strings.failed)
-      if (data.message) upsertServerMessage(data.message)
       removePending(clientId)
+      if (conversationRef.current?.id !== conversation.id) return
+      if (data.message) upsertServerMessage(data.message)
       if (data.conversation) setConversation((prev) => prev ? { ...prev, ...data.conversation } : prev)
     } catch (cause) {
+      if (conversationRef.current?.id !== conversation.id) return
       setMessages((prev) => prev.map((message) => message.clientId === clientId ? { ...message, localStatus: 'failed' } : message))
       setError(cause instanceof Error ? cause.message : strings.failed)
     }
@@ -440,7 +474,7 @@ export function SupportWidget({ placement = 'bottom', hideLauncher = false, embe
   return (
     <>
       {!open && !hideLauncher && (
-        <button type="button" onClick={() => setOpen(true)} className={buttonClass} aria-label={strings.open}>
+        <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('vidx-open-support'))} className={buttonClass} aria-label={strings.open}>
           <MessageCircle className="h-4 w-4" />
           {placement === 'bottom' && <span>{strings.title}</span>}
         </button>
@@ -483,6 +517,7 @@ export function SupportWidget({ placement = 'bottom', hideLauncher = false, embe
               ) : !conversation ? (
                 <div className="flex flex-1 flex-col justify-center gap-4 p-5">
                   <p className="text-sm leading-6 text-foreground">{strings.welcome}</p>
+                  {draft && <p className="rounded-lg bg-muted p-3 text-sm" data-testid="support-draft">{draft}</p>}
                   {settings && !settings.online && (
                     <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-200">{settings.offlineMessage[locale] || strings.offlineNotice}</p>
                   )}

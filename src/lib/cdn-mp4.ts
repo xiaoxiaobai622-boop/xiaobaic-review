@@ -27,7 +27,7 @@ type Plan = {
   start: number
   end: number
   immutable: boolean
-  url: string
+  url?: string
 }
 type Hooks = {
   ready: () => Promise<void>
@@ -81,7 +81,9 @@ function openFile(address: string, hooks: Hooks) {
     // The server binds project, permission, rendition, path and revision.
     // Independently refuse any cross-page change, including ETag-only files.
     const key = JSON.stringify([plan.identity, plan.validator, plan.etag, plan.type, plan.immutable,
-      new URL(plan.url).pathname, plan.size])
+      // Private v2 pages carry no storage address. Their server identity
+      // already includes the full key, version, ETag, bucket and size.
+      plan.url ? new URL(plan.url).pathname : url.pathname, plan.size])
     if ((bound && key !== bound) || plan.start !== start || plan.end < at ||
         data.length !== plan.end - start + 1) throw conflict()
     size = plan.size

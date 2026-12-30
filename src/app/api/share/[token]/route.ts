@@ -1,4 +1,5 @@
 import { photoScopeWhere } from '@/lib/photo-policy'
+import { isLocal1080AllowedForDimensions } from '@/lib/playback-quality'
 import { NextRequest, NextResponse } from 'next/server'
 import crypto from 'node:crypto'
 import { prisma } from '@/lib/db'
@@ -7,7 +8,7 @@ import { getCurrentUserFromRequest, getShareAuth, signShareToken } from '@/lib/a
 import { getPrimaryRecipient, getProjectRecipients } from '@/lib/recipients'
 import { verifyProjectAccess, fetchProjectWithVideos } from '@/lib/project-access'
 import { rateLimit } from '@/lib/rate-limit'
-import { trackSharePageAccess, readAnalyticsConsent } from '@/lib/share-access-tracking'
+import { trackSharePageAccess, readAnalyticsConsent, recordExternalPageOpen } from '@/lib/share-access-tracking'
 import { getRedis } from '@/lib/redis'
 import { getClientIpAddress } from '@/lib/utils'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
@@ -17,6 +18,7 @@ import { SHARE_ERROR_CODES } from '@/lib/share-error-codes'
 import { logShareDenial, requestEndpoint } from '@/lib/share-auth'
 import { isShareSessionRevoked } from '@/lib/session-invalidation'
 import { hasProgressivePlayback, canPlaySourceQuality, previewMenuTiers } from '@/lib/video-playback'
+import { getTeamEntitlements } from '@/lib/team-entitlements'
 export const runtime = 'nodejs'
 
 
@@ -166,7 +168,10 @@ export async function GET(
           isProjectCreator: capabilityProject.createdById === capabilityUser.id,
         }
       : null
-    const capabilities = getReviewCapabilities({
+    const teamEntitlements = capabilityProject
+      ? await getTeamEntitlements(capabilityProject.teamId)
+      : null
+    const rawCapabilities = getReviewCapabilities({
       viewer: capabilityViewer,
       project: {
         hideFeedback: Boolean(capabilityProject?.hideFeedback),
@@ -178,6 +183,10 @@ export async function GET(
         isExternalViewer: Boolean(shareContext),
       },
     })
+    const capabilities = {
+      ...rawCapabilities,
+      canDownloadOriginal: rawCapabilities.canDownloadOriginal && (teamEntitlements?.canDownloadAssets ?? false),
+    }
 
     // Counted only once every gate above has let this visitor through: a request
     // that ends in 401 showed nobody anything, and counting it would halve a
@@ -233,16 +242,20 @@ export async function GET(
       status: video.status,
       hasSourceQuality: Boolean(
         sourceQualityEnabled &&
+        (teamEntitlements?.canPlaySourceQuality ?? false) &&
         canPlaySourceQuality(video as any) &&
         (isAdmin || (linkPermissions(policy).includes('download') && video.approved && !isGuest))
       ),
-      sourceQualityUnavailableReason: !sourceQualityEnabled || canPlaySourceQuality(video as any) || video.status !== 'READY'
+      sourceQualityUnavailableReason: !sourceQualityEnabled || !(teamEntitlements?.canPlaySourceQuality ?? false) || canPlaySourceQuality(video as any) || video.status !== 'READY'
         ? null
         : 'source_quality_unsupported',
       approved: video.approved,
       approvedAt: video.approvedAt,
       reviewStatus: video.reviewStatus,
-      thumbnailPath: video.thumbnailPath,
+      // Consumers compare a revision marker, never a private storage path or attachment name.
+      thumbnailPath: video.thumbnailPath
+        ? crypto.createHash('sha256').update(JSON.stringify([video.id, video.thumbnailPath])).digest('hex')
+        : null,
       folderId: video.folderId,
       // Expose playback capabilities without exposing storage paths. This
       // prevents the client from requesting an HLS token for MP4-only videos
@@ -254,9 +267,9 @@ export async function GET(
       previewTiers: previewMenuTiers(video),
       // Expose only the states that can become playable; NONE (legacy uploads)
       // and ERROR stay hidden so the share player does not grow a dead menu.
-      ...(video.local1080Status === 'READY' || video.local1080Status === 'PENDING' || video.local1080Status === 'PROCESSING'
-        ? { local1080Status: video.local1080Status }
-        : {}),
+      local1080Status: teamEntitlements?.canPlay1080p && isLocal1080AllowedForDimensions(video.width, video.height)
+          ? (video.preview1080Path || (video.approved && video.cleanPreview1080Path) ? 'READY' : video.local1080Status === 'READY' ? 'ERROR' : video.local1080Status ?? 'NONE')
+          : 'NONE',
       createdAt: video.createdAt instanceof Date ? video.createdAt.toISOString() : video.createdAt ?? null,
       updatedAt: video.updatedAt instanceof Date ? video.updatedAt.toISOString() : video.updatedAt ?? null,
       hasAssets: (video._count?.assets ?? 0) > 0,
@@ -338,6 +351,7 @@ export async function GET(
       thumbnailUrl: video.thumbnailUrl,
       thumbnailPath: video.thumbnailPath,
       folderId: video.folderId,
+      local1080Status: video.local1080Status,
       hasSourceQuality: video.hasSourceQuality,
       hasHls: video.hasHls,
       hasProgressivePlayback: video.hasProgressivePlayback,
@@ -420,8 +434,14 @@ export async function GET(
         usePreviewForApprovedPlayback: project.usePreviewForApprovedPlayback,
       }),
 
-      allowAssetDownload: permissions.includes('download'),
-      allowPhotoDownload: photosVisible && project.allowPhotoDownload && permissions.includes('download'),
+      allowAssetDownload: permissions.includes('download') && (teamEntitlements?.canDownloadAssets ?? false),
+      allowPhotoDownload: photosVisible && project.allowPhotoDownload && permissions.includes('download') && (teamEntitlements?.canDownloadAssets ?? false),
+      planCapabilities: {
+        canPlay1080p: teamEntitlements?.canPlay1080p ?? false,
+        canPlaySourceQuality: teamEntitlements?.canPlaySourceQuality ?? false,
+        canDownloadAssets: teamEntitlements?.canDownloadAssets ?? false,
+        canUseInternalComments: teamEntitlements?.canUseInternalComments ?? false,
+      },
       photoScope: policy?.scopeType,
       hasPhotos: photoAlbumCount > 0,
       allowReverseShare: shareAllowsUploads(policy, resolvedProject),
@@ -495,7 +515,13 @@ export async function GET(
       responseBody.shareToken = shareToken
     }
 
-    return NextResponse.json(responseBody)
+    const response = NextResponse.json(responseBody)
+    // A restricted member may be viewing through the public link without
+    // project access. Team membership still excludes them from external visits.
+    if (!isAdmin && !capabilityMembership && !isCatalogRefresh && request.method === 'GET') {
+      void recordExternalPageOpen(project.id, request.headers.get('x-share-page-open'))
+    }
+    return response
   } catch (error) {
     return NextResponse.json({
       error: (await loadLocaleMessages(await getConfiguredLocale().catch(() => 'en')).catch(() => null))?.share?.unableToProcessRequest || 'Unable to process request'

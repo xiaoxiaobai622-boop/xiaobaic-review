@@ -163,7 +163,7 @@ export async function processVideo(job: Job<VideoProcessingJob>) {
 
     const previewPaths: Partial<Record<'720p' | '1080p', string>> = {}
     const targetResolutions: Array<'720p' | '1080p'> = ['720p']
-    const wants1080 = settings.resolution === '1080p' || settings.resolution === '2160p'
+    const wants1080 = settings.resolution === '1080p'
     const sourceSupports1080 = videoInfo.metadata.height > videoInfo.metadata.width
       ? videoInfo.metadata.width >= 1080
       : videoInfo.metadata.height >= 1080

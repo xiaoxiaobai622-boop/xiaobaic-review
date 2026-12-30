@@ -1,3 +1,6 @@
+import { studioMediaIdentity } from '@/lib/studio-media-grant'
+import { canIssueHls } from '@/lib/plan-hls'
+import { previewSelection, resolvePlanPreview } from '@/lib/resolve-plan-preview'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireApiUser } from '@/lib/auth'
 import { findAccessibleVideo } from '@/lib/project-access'
@@ -9,6 +12,12 @@ import { logError } from '@/lib/logging'
 import { isSourceQualityPlaybackEnabled } from '@/lib/settings'
 import { trackSourceQualityEvent } from '@/lib/source-quality-analytics'
 import { canPlaySourceQuality } from '@/lib/video-playback'
+import { isLocal1080AllowedForDimensions } from '@/lib/playback-quality'
+import {
+  getProjectTeamEntitlements,
+  PLAN_ENTITLEMENT_ERROR_CODE,
+  planEntitlementDeniedResponse,
+} from '@/lib/team-entitlements'
 
 
 export const runtime = 'nodejs'
@@ -16,7 +25,7 @@ export const dynamic = 'force-dynamic'
 
 // Playback renditions the studio surfaces. Originals go through
 // /api/videos/[id]/download-token, so they must never be minted from here.
-const PLAYBACK_QUALITIES = ['thumbnail', 'hls', '720p', '1080p', '2160p', 'source']
+const PLAYBACK_QUALITIES = ['thumbnail', 'hls', '720p', '1080p', 'source']
 
 /**
  * Admin Video Token Generation Endpoint
@@ -51,10 +60,8 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    // The session id doubles as the token cache bucket and as the marker that
-    // grades a token as internal (`admin:` prefix in video-access). Accepting it
-    // from the query let any caller mint privileged tokens and let arbitrary
-    // quality values fan out unbounded Redis keys.
+    // The server supplies the session and principal. Only known renditions
+    // can allocate a playback cache entry.
     if (!PLAYBACK_QUALITIES.includes(quality)) {
       return NextResponse.json(
         { error: videosMessages.invalidQuality || 'Unsupported quality' },
@@ -62,7 +69,7 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    const sessionId = authResult.sessionId ? `admin:${authResult.sessionId}` : `admin:${authResult.id}`
+    const { sessionId, studioUserId } = studioMediaIdentity(authResult)
 
     const video = await findAccessibleVideo(prisma, authResult, projectId, videoId)
     if (!video) {
@@ -70,6 +77,29 @@ export async function GET(request: NextRequest) {
         { error: '你没有这个项目的访问权限，请联系团队管理员' },
         { status: 403 }
       )
+    }
+
+    if (quality === 'hls') {
+      const team = await getProjectTeamEntitlements(projectId)
+      if (!team || !await canIssueHls(video.hlsPath, team.canPlay1080p)) {
+        return NextResponse.json({ error: '当前团队没有可用的合规预览', code: 'HLS_PREVIEW_UNAVAILABLE' }, { status: 403 })
+      }
+    }
+
+    if (quality === '1080p' || quality === 'source') {
+      const entitlements = await getProjectTeamEntitlements(projectId)
+      if (quality === '1080p' && entitlements && !entitlements.canPlay1080p) {
+        return planEntitlementDeniedResponse('hd_1080_playback', {
+          teamId: entitlements.teamId,
+          currentPlan: entitlements.displayPlan,
+        })
+      }
+      if (quality === 'source' && entitlements && !entitlements.canPlaySourceQuality) {
+        return planEntitlementDeniedResponse('source_quality_playback', {
+          teamId: entitlements.teamId,
+          currentPlan: entitlements.displayPlan,
+        })
+      }
     }
 
     if (quality === 'source') {
@@ -82,11 +112,21 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    if (quality === '1080p' || quality === '720p') {
+      const media = await prisma.video.findFirst({ where: { id: videoId, projectId }, select: previewSelection })
+      if (!media || (quality === '1080p' && !isLocal1080AllowedForDimensions(media.width, media.height))) {
+        return NextResponse.json({ error: 'Quality unavailable', code: 'QUALITY_UNAVAILABLE' }, { status: 403 })
+      }
+      if (!await resolvePlanPreview(media, quality, true)) {
+        return NextResponse.json({ error: '预览尚未就绪，请稍后重试', code: 'PREVIEW_NOT_READY' }, { status: 409 })
+      }
+    }
+
     // Cached tokens are cheap and should not count against the burst limit.
     // Source-quality deliberately skips the cache: an older cached token may
     // predate the sourceQualityAllowed claim.
     if (quality !== 'source' && !force) {
-      const cachedToken = await getCachedVideoAccessToken(videoId, projectId, quality, sessionId)
+      const cachedToken = await getCachedVideoAccessToken(videoId, projectId, quality, sessionId, { studioUserId })
       if (cachedToken) {
         return NextResponse.json({ token: cachedToken })
       }
@@ -110,7 +150,7 @@ export async function GET(request: NextRequest) {
       quality,
       request,
       sessionId,
-      { skipCacheCheck: true, sourceQualityAllowed: quality === 'source' },
+      { studioUserId, skipCacheCheck: true, sourceQualityAllowed: quality === 'source' },
     )
 
     if (quality === 'source') {

@@ -1,3 +1,4 @@
+import { clientVisibleQueue } from './client-notification-visibility'
 import { Comment } from '@prisma/client'
 import { prisma } from './db'
 import { sendCommentNotificationEmail, sendAdminCommentNotificationEmail, sendProjectApprovedEmail, sendAdminProjectApprovedEmail, getEmailSettings, sendEmail, getRecipientLocale } from './email'
@@ -540,7 +541,7 @@ export async function flushPendingClientNotifications(projectId: string): Promis
       return
     }
 
-    const validNotifications = await keepPendingNotifications(project.notificationQueue)
+    const validNotifications = await clientVisibleQueue(await keepPendingNotifications(project.notificationQueue))
 
     if (validNotifications.length === 0) {
       logMessage(`[FLUSH-CLIENT] All pending notifications were cancelled for project ${projectId}`)

@@ -1,15 +1,20 @@
 import { prisma } from '@/lib/db'
 import { SYSTEM_SHARED_STORAGE_PREFIX } from '@/lib/storage-keys'
 
+export const FREE_PLAN = 'FREE'
+export const ENTERPRISE_PLAN = 'ENTERPRISE'
 export const BETA_PLAN = 'BETA'
 
-// 免费内测期所有团队共用这一份额度，不再有试用/月卡两档。
-export const BETA_QUOTA = {
+// 新建团队默认额度（5 名成员 / 10 GB 存储，项目与视频数量不限）。
+export const DEFAULT_TEAM_QUOTA = {
   maxMembers: 5,
   maxProjects: 0,
   maxVideos: 0,
   maxStorageGB: 10,
 } as const
+
+// 保留旧导出名以兼容现有脚本引用。
+export const BETA_QUOTA = DEFAULT_TEAM_QUOTA
 
 // 「额度列填 0 或负数 = 不限」这一条口径原来住在 `@/lib/billing-pricing`，
 // 写闸门是全站唯一还在用它的活代码；计费面 10-04 整体搬进 `src/disabled-billing/` 后就地自带一份，

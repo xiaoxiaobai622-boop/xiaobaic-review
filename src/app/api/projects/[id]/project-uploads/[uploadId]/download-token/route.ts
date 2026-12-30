@@ -1,3 +1,4 @@
+import { studioMediaIdentity } from '@/lib/studio-media-grant'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { requireProjectAction } from '@/lib/project-authorization'
@@ -5,6 +6,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { getRedis } from '@/lib/redis'
 import { getClientIpAddress } from '@/lib/utils'
 import { logError } from '@/lib/logging'
+import { requireProjectCapability } from '@/lib/team-entitlements'
 import crypto from 'crypto'
 
 export const runtime = 'nodejs'
@@ -27,6 +29,9 @@ export async function POST(
   const access = await requireProjectAction(request, projectId, 'share')
   if (access instanceof Response) return access
 
+  const planDenied = await requireProjectCapability(projectId, 'asset_download')
+  if (planDenied) return planDenied
+
   const rateLimitResult = await rateLimit(request, {
     windowMs: 60 * 1000,
     maxRequests: 60,
@@ -36,7 +41,7 @@ export async function POST(
 
   try {
     const upload = await prisma.projectUpload.findFirst({
-      where: { id: uploadId, projectId },
+      where: { id: uploadId, projectId, uploadCompletedAt: { not: null } },
       select: { id: true },
     })
     if (!upload) {
@@ -51,7 +56,7 @@ export async function POST(
       .digest('hex')
 
     const redis = getRedis()
-    const payload = JSON.stringify({ projectId, uploadId, ipAddress, userAgentHash })
+    const payload = JSON.stringify({ ...studioMediaIdentity(access.user), projectId, uploadId, ipAddress, userAgentHash })
     // 5-minute TTL: long enough to click the download, short enough that a
     // leaked URL can't be replayed later.
     await redis.set(`project_upload_dl:${token}`, payload, 'EX', 300)

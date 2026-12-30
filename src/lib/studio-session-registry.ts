@@ -143,3 +143,15 @@ export async function isAdminSessionRevoked(sessionId: string): Promise<boolean>
   return (await redis.exists(revokedSessionKey(sessionId))) === 1
 }
 
+
+// Resolve the principal of a pre-upgrade media URL without touching session TTL.
+export async function registeredAdminUserId(sessionId: string): Promise<string | undefined> {
+  const raw = await getRedis().get(sessionKey(sessionId))
+  if (!raw) return undefined
+  try {
+    const owner = JSON.parse(raw)?.userId
+    return typeof owner === 'string' && owner ? owner : undefined
+  } catch {
+    return undefined
+  }
+}

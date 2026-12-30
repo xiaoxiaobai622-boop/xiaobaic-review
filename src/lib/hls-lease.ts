@@ -5,7 +5,7 @@ import { retryWindow } from './hls-retry-window'
 import { reportObservedFailure } from './playback-observation'
 
 export type StreamKind = 'hls' | 'source' | '720p' | '1080p' | '2160p'
-export type RenewStream = (videoId: string, kind?: StreamKind) => Promise<boolean | string>
+export type RenewStream = (videoId: string, kind?: StreamKind, manualPreviewRetry?: boolean) => Promise<boolean | string>
 type Lease = {
   video: HTMLVideoElement
   videoId: string
@@ -30,7 +30,8 @@ function identity(uri: string, base: string) {
       url.searchParams.delete(key)
     }
   }
-  if (content.test(url.pathname) && url.searchParams.has('manifest') && url.origin === location.origin) {
+  const scopedPart = url.searchParams.has('part') && /^[a-f0-9]{64}$/.test(url.searchParams.get('object') ?? '')
+  if (content.test(url.pathname) && (url.searchParams.has('manifest') || scopedPart) && url.origin === location.origin) {
     url.pathname = '/api/content/'
     url.searchParams.delete('_hls_retry')
   }

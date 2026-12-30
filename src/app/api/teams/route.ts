@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { getCurrentUserFromRequest } from '@/lib/auth'
 import { randomBytes } from 'crypto'
-import { BETA_PLAN, BETA_QUOTA } from '@/lib/platform-access'
+import { DEFAULT_TEAM_QUOTA, FREE_PLAN } from '@/lib/platform-access'
 import { seedTeamOnboardingProject } from '@/lib/team-onboarding-project'
 import { allocateTeamId, nextTeamIdentifier } from '@/lib/team-id'
 import {
@@ -96,7 +96,7 @@ export async function POST(request: NextRequest) {
         slug,
         shareKey: `tm_${randomBytes(5).toString('hex')}`,
         createdById: authResult.id,
-        subscriptionPlan: BETA_PLAN,
+        subscriptionPlan: FREE_PLAN,
         subscriptionStartedAt: now,
         subscriptionExpiresAt: null,
       },
@@ -113,7 +113,7 @@ export async function POST(request: NextRequest) {
     await tx.teamQuota.create({
       data: {
         teamId: created.id,
-        ...BETA_QUOTA,
+        ...DEFAULT_TEAM_QUOTA,
         source: 'PLAN',
       },
     })

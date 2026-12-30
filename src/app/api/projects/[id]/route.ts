@@ -1,3 +1,4 @@
+import { isLocal1080AllowedForDimensions } from '@/lib/playback-quality'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma, LIVE_VIDEO, LIVE_COMMENT } from '@/lib/db'
 import { requireApiAdmin, requireApiUser } from '@/lib/auth'
@@ -19,6 +20,7 @@ import { dispatchDurableTask } from '@/lib/durable-tasks'
 import { stageProjectDeletion } from '@/lib/project-deletion'
 import { recycleSystemSample } from '@/lib/recycle-bin'
 import { hasProgressivePlayback, canPlaySourceQuality } from '@/lib/video-playback'
+import { getTeamEntitlements, toPublicEntitlementSummary } from '@/lib/team-entitlements'
 import {
   checkWechatText,
   CONTENT_VIOLATION_MESSAGE,
@@ -169,12 +171,13 @@ export async function GET(
      * （src/lib/project-access.ts），成员名单走的是同一枚 where，所以「人数说能进」
      * 和「名单列得见人」不会各说各话。
      */
-    const [memberCount, projectTeam] = await Promise.all([
+    const [memberCount, projectTeam, teamEntitlements] = await Promise.all([
       prisma.teamMember.count({ where: projectViewersWhere(project) }),
       prisma.team.findUnique({
         where: { id: project.teamId },
         select: { id: true, name: true, avatarUrl: true },
       }),
+      getTeamEntitlements(project.teamId),
     ])
 
     const primaryRecipient = project.recipients?.find((r: any) => r.isPrimary) || project.recipients?.[0]
@@ -195,20 +198,24 @@ export async function GET(
 
     // Convert BigInt fields to strings for JSON serialization
     const sourceQualityEnabled = await isSourceQualityPlaybackEnabled()
+    const entitlementsSummary = toPublicEntitlementSummary(teamEntitlements)
     const projectData = {
       ...project,
       team: projectTeam,
+      teamEntitlements: entitlementsSummary,
       sourceQualityEnabled,
       memberCount,
       videos: project.videos.map((video: any) => ({
         ...video,
         // Background 1080p MP4 state, read by the review player's quality menu.
         // Kept explicit so the payload contract survives a narrower select later.
-        local1080Status: video.local1080Status ?? 'NONE',
+        local1080Status: entitlementsSummary.canPlay1080p && isLocal1080AllowedForDimensions(video.width, video.height)
+          ? (video.preview1080Path || (video.approved && video.cleanPreview1080Path) ? 'READY' : video.local1080Status === 'READY' ? 'ERROR' : video.local1080Status ?? 'NONE')
+          : 'NONE',
         local1080Error: video.local1080Error ?? null,
-        hasSourceQuality: Boolean(sourceQualityEnabled && canPlaySourceQuality(video)),
+        hasSourceQuality: Boolean(sourceQualityEnabled && entitlementsSummary.canPlaySourceQuality && canPlaySourceQuality(video)),
         hasProgressivePlayback: hasProgressivePlayback(video),
-        sourceQualityUnavailableReason: sourceQualityEnabled && !canPlaySourceQuality(video) && video.status === 'READY'
+        sourceQualityUnavailableReason: sourceQualityEnabled && entitlementsSummary.canPlaySourceQuality && !canPlaySourceQuality(video) && video.status === 'READY'
           ? 'source_quality_unsupported'
           : null,
         originalFileSize: video.originalFileSize.toString(),

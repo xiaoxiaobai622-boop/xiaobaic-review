@@ -10,6 +10,7 @@ import { getSecuritySettings } from '@/lib/video-access'
 import { Readable } from 'stream'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import { logError } from '@/lib/logging'
+import { requireProjectCapability } from '@/lib/team-entitlements'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -56,7 +57,7 @@ export async function GET(
       return NextResponse.json({ error: photoMessages.accessDenied || 'Access denied' }, { status: 403 })
     }
 
-    const where = await photoTokenWhere(verifiedToken)
+    const where = await photoTokenWhere(verifiedToken, isDownload ? 'download' : 'view')
     const photo = where ? await prisma.photo.findFirst({
       where: { AND: [where, { id: photoId }] },
       include: { project: { select: { allowPhotoDownload: true, hideFeedback: true } } },
@@ -67,6 +68,10 @@ export async function GET(
     }
     if (isDownload && (!photo.project.allowPhotoDownload || verifiedToken.isGuest || !canDownloadMedia(verifiedToken))) {
       return NextResponse.json({ error: photoMessages.downloadsNotAllowed || 'Photo downloads are not allowed' }, { status: 403 })
+    }
+    if (isDownload) {
+      const planDenied = await requireProjectCapability(verifiedToken.projectId, 'asset_download')
+      if (planDenied) return planDenied
     }
 
     const assetId = searchParams.get('assetId')

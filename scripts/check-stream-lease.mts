@@ -50,4 +50,21 @@ assert.notEqual(index(a).layout, index(b, 3).layout)
 assert.notEqual(index(a).layout, index(b + '&versionId=different').layout)
 assert.notEqual(index(a).layout, index(b.replace('cdn.', 'other.')).layout)
 assert.throws(() => playlistIndex('<html>', 'https://site.invalid/'))
+// A refreshed, application-scoped HLS grant may replace its token only.
+// An equal part number alone is not proof that it still names the same object.
+const oldLocation = Object.getOwnPropertyDescriptor(globalThis, 'location')
+try {
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('https://site.invalid/') })
+  const scoped = (grant: string, id = 'a', part = '4') =>
+    'https://site.invalid/api/content/' + grant + '?part=' + part + '&object=' + id.repeat(64)
+  assert.equal(index(scoped('old')).layout, index(scoped('new')).layout)
+  assert.notEqual(index(scoped('old')).layout, index(scoped('new', 'b')).layout)
+  assert.notEqual(index(scoped('old')).layout, index(scoped('new', 'a', '7')).layout)
+  assert.notEqual(index(scoped('old')).layout, index(scoped('new').replace('site.', 'other.')).layout)
+  assert.notEqual(index('/api/content/old?part=4').layout, index('/api/content/new?part=4').layout)
+} finally {
+  if (oldLocation) Object.defineProperty(globalThis, 'location', oldLocation)
+  else Reflect.deleteProperty(globalThis, 'location')
+}
+console.log('PASS scoped segment identity on renewal, part, object and origin changes')
 console.log('PASS same-second forced CDN signature rotation, cached control, object, timeline, version and origin checks')

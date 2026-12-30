@@ -1,3 +1,5 @@
+import { within720 } from './plan-preview'
+
 type PlaybackVideoShape = {
   status?: string | null
   approved?: boolean
@@ -5,9 +7,9 @@ type PlaybackVideoShape = {
   height?: number | null
   hlsPath?: string | null
   preview2160Path?: string | null
+  cleanPreview2160Path?: string | null
   preview1080Path?: string | null
   preview720Path?: string | null
-  cleanPreview2160Path?: string | null
   cleanPreview1080Path?: string | null
   cleanPreview720Path?: string | null
   originalStoragePath?: string | null
@@ -22,11 +24,12 @@ export function previewMenuTiers(video: PlaybackVideoShape) {
   const low = pick(video.cleanPreview720Path, video.preview720Path)
   const hd = pick(video.cleanPreview1080Path, video.preview1080Path)
   const uhd = pick(video.cleanPreview2160Path, video.preview2160Path)
-  const side = Math.min(video.width || 0, video.height || 0)
   const original = video.originalStoragePath
+  // A same-path legacy record is only a candidate for a separate derivative.
+  // The grant endpoint verifies the derivative before issuing its exact tier.
   return {
-    '720p': !!low && (low === original ? side === 720 : low !== hd && low !== uhd),
-    '1080p': !!hd && (hd === original ? side > 720 && side <= 1080 : hd !== low && hd !== uhd),
+    '720p': hasProgressivePlayback(video) && (!low || low === original || (low !== hd && low !== uhd)),
+    '1080p': !!hd && (hd === original || (hd !== low && hd !== uhd)),
   }
 }
 
@@ -40,11 +43,8 @@ export function previewMenuTiers(video: PlaybackVideoShape) {
  */
 export function hasProgressivePlayback(video: PlaybackVideoShape | null | undefined): boolean {
   if (!video) return false
-  if (video.preview2160Path || video.preview1080Path || video.preview720Path ||
-      video.cleanPreview2160Path || video.cleanPreview1080Path || video.cleanPreview720Path) {
-    return true
-  }
-  return !video.hlsPath && video.status === 'READY' && Boolean(video.originalStoragePath)
+  if (video.preview720Path || (video.approved && video.cleanPreview720Path)) return true
+  return !video.hlsPath && video.status === 'READY' && Boolean(video.originalStoragePath) && within720(video.width, video.height)
 }
 
 /**

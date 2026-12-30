@@ -11,6 +11,7 @@ import { ZipArchive } from 'archiver'
 import { Readable } from 'stream'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import { logError, logMessage } from '@/lib/logging'
+import { requireProjectCapability } from '@/lib/team-entitlements'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -59,12 +60,15 @@ export async function GET(
     const tokenData = JSON.parse(rawTokenData)
     const { projectId, scope, albumId, photoIds, includeAssets, accessToken } = tokenData
     const access = accessToken ? await verifyPhotoAccessToken(accessToken, request) : null
-    const where = access ? await photoTokenWhere(access) : null
+    const where = access ? await photoTokenWhere(access, 'download') : null
     if (!access || !where || access.projectId !== projectId || access.isGuest || (!access.isAdmin && !access.permissions.includes('download'))) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 })
     }
     const project = await prisma.project.findUnique({ where: { id: projectId }, select: { title: true, allowPhotoDownload: true } })
     if (!project?.allowPhotoDownload) return NextResponse.json({ error: 'Access denied' }, { status: 403 })
+
+    const planDenied = await requireProjectCapability(projectId, 'asset_download')
+    if (planDenied) return planDenied
     const photos = await prisma.photo.findMany({
       where: { AND: [where, { id: { in: photoIds } }, ...(albumId ? [{ albumId }] : [])] },
       orderBy: { createdAt: 'asc' },

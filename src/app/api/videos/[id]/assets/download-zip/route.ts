@@ -1,3 +1,4 @@
+import { ordinaryVideoAsset } from '@/lib/comment-asset-policy'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { downloadFile } from '@/lib/storage'
@@ -10,6 +11,7 @@ import { Readable } from 'stream'
 import { z } from 'zod'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import { logError } from '@/lib/logging'
+import { requireProjectCapability } from '@/lib/team-entitlements'
 
 export const runtime = 'nodejs'
 
@@ -74,16 +76,19 @@ export async function POST(
     const scopeDenied = await enforceShareVideoScope(request, project.id, videoId, accessCheck.isAdmin)
     if (scopeDenied) return scopeDenied
 
+    const planDenied = await requireProjectCapability(project.id, 'asset_download')
+    if (planDenied) return planDenied
+
     // Get all requested assets
     const assets = await prisma.videoAsset.findMany({
       where: {
+        ...ordinaryVideoAsset,
         id: { in: assetIds },
         videoId,
-        uploadCompletedAt: { not: null },
       },
     })
 
-    if (assets.length === 0) {
+    if (assets.length !== new Set(assetIds).size || !assets.length) {
   return NextResponse.json({ error: messages?.share?.noValidAssetsFound || 'No valid assets found' }, { status: 404 })
     }
 

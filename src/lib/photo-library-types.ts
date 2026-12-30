@@ -37,6 +37,7 @@ export type PhotoLibrary = {
   photos: PhotoRecord[]
   contentToken: string
   scope: { scopeType: string; scopeId: string | null }
+  canUseInternalComments?: boolean
   canDownload: boolean
   canComment: boolean
   canApprove: boolean

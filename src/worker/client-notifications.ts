@@ -1,3 +1,4 @@
+import { clientVisibleQueue } from '../lib/client-notification-visibility'
 import { prisma } from '../lib/db'
 import { getEmailSettings, getRecipientLocale, sendEmail } from '../lib/email'
 import { generateNotificationSummaryEmail } from '../lib/email-templates'
@@ -104,7 +105,7 @@ export async function processClientNotifications() {
 
       // Filter out cancelled notifications
       const redis = getRedis()
-      const validNotifications: typeof project.notificationQueue = []
+      const pendingRows: typeof project.notificationQueue = []
       const cancelledNotificationIds: string[] = []
 
       for (const notification of project.notificationQueue) {
@@ -117,7 +118,7 @@ export async function processClientNotifications() {
             continue
           }
         }
-        validNotifications.push(notification)
+        pendingRows.push(notification)
       }
 
       // Clean up cancelled notifications from queue
@@ -128,6 +129,7 @@ export async function processClientNotifications() {
         logMessage(`[CLIENT]   Removed ${cancelledNotificationIds.length} cancelled notification(s)`)
       }
 
+      const validNotifications = await clientVisibleQueue(pendingRows)
       if (validNotifications.length === 0) {
         logMessage(`[CLIENT]   No valid notifications to send (all cancelled)`)
         continue
@@ -202,7 +204,7 @@ export async function processClientNotifications() {
           where: { id: project.id },
           data: { lastClientNotificationSent: now }
         })
-        logMessage(`[CLIENT]   Summary sent (${project.notificationQueue.length} items to ${recipients.length} recipient(s))`)
+        logMessage(`[CLIENT]   Summary sent (${validNotifications.length} items to ${recipients.length} recipient(s))`)
       }
     }
 

@@ -6,6 +6,7 @@ import { photoProjectAccess, photoForbidden } from '@/lib/photo-policy'
 import { generatePhotoAccessToken } from '@/lib/photo-access'
 import { getRedis } from '@/lib/redis'
 import { rateLimit } from '@/lib/rate-limit'
+import { requireProjectCapability } from '@/lib/team-entitlements'
 
 const payload = z.object({ includeAssets: z.boolean().optional() }).and(z.discriminatedUnion('scope', [
   z.object({ scope: z.literal('selection'), albumId: z.string().optional(), photoIds: z.array(z.string().min(1)).min(1).max(200) }),
@@ -22,6 +23,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const auth = await photoProjectAccess(request, id, 'download')
   if (auth instanceof Response) return auth
   if (!auth.project.allowPhotoDownload) return photoForbidden()
+
+  const planDenied = await requireProjectCapability(id, 'asset_download')
+  if (planDenied) return planDenied
   const input = parsed.data
   const albumId = input.scope === 'project' ? undefined : input.albumId
   if (input.scope === 'project' && auth.scope.scopeType !== 'PROJECT') return photoForbidden()

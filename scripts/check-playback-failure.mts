@@ -128,34 +128,47 @@ async function checkTokenScope() {
     './utils': { getClientIpAddress: () => '127.0.0.1' },
     './redis': { getRedis: () => store },
     './settings': { getClientSessionTimeoutSeconds: async () => 90 },
-    './session-invalidation': {},
-    './studio-session-registry': { isAdminSessionRevoked: async () => revoked },
-  }
-  const api = {} as typeof import('../src/lib/video-access')
-  const js = ts.transpileModule(videoAccess, { compilerOptions: {
-    target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true,
-  } }).outputText
-  runInNewContext(js, {
-    exports: api,
-    require(id: string) {
-      if (!Object.hasOwn(deps, id)) throw Error('Unexpected dependency in token check')
-      return deps[id]
+    './session-invalidation': {}, './share-links': {},
+    './project-authorization': {
+      getProjectAccessContext: async (user: string, project: string) =>
+        user === 'tester' && project === 'project' ? { role: 'viewer' } : null,
     },
-  }, { timeout: 1000 })
+    './project-policy': { canProject: (role: string, action: string) => role === 'viewer' && action === 'view' },
+    './studio-session-registry': { isAdminSessionRevoked: async (id: string) => revoked || id !== 'local' },
+  }
+  function load(src: string) {
+    const exports = {}
+    const js = ts.transpileModule(src, { compilerOptions: {
+      target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true,
+    } }).outputText
+    runInNewContext(js, {
+      exports,
+      require(id: string) {
+        if (!Object.hasOwn(deps, id)) throw Error('Unexpected dependency in token check: ' + id)
+        return deps[id]
+      },
+    }, { timeout: 1000 })
+    return exports
+  }
+  deps['./studio-media-grant'] = load(readFileSync(resolve('src/lib/studio-media-grant.ts'), 'utf8'))
+  const api = load(videoAccess) as typeof import('../src/lib/video-access')
 
   const request = {} as Parameters<typeof api.generateVideoAccessToken>[3]
   const session = 'admin:local'
-  const options = { permissions: ['view', 'download'], assetId: 'a' }
+  const options = { permissions: ['view', 'download'], assetId: 'a', studioUserId: 'tester' }
   const mint = (force: boolean) => api.generateVideoAccessToken('film', 'project', '1080p', request, session,
     { ...options, skipCacheCheck: force })
   const lookup = (actor = session, id = 'film', tier = '1080p', rights = ['download', 'view'], asset = 'a') =>
-    api.getCachedVideoAccessToken(id, 'project', tier, actor, rights, asset)
+    api.getCachedVideoAccessToken(id, 'project', tier, actor, { ...options, permissions: rights, assetId: asset })
   const first = await mint(false)
   if (await mint(false) !== first || await lookup() !== first) return false
   const others = await Promise.all([
     lookup('admin:other'), lookup(session, 'other'), lookup(session, 'film', '720p'),
     lookup(session, 'film', '1080p', ['view']), lookup(session, 'film', '1080p', undefined, 'b'),
-    api.getCachedVideoAccessToken('film', 'project', '1080p', session, options.permissions),
+    api.getCachedVideoAccessToken('film', 'project', '1080p', session, { ...options, assetId: undefined }),
+    api.getCachedVideoAccessToken('film', 'project', '1080p', session, { ...options, studioUserId: 'other' }),
+    api.getCachedVideoAccessToken('film', 'project', '1080p', session, { ...options, shareId: 'other' }),
+    api.getCachedVideoAccessToken('film', 'project', '1080p', session, { ...options, policyFingerprint: 'changed' }),
   ])
   if (others.some(value => value !== null)) return false
   const newer = await mint(true)
@@ -221,7 +234,7 @@ check(
     shareTokenRoute.includes('skipCacheCheck: quality === \'source\' || force') &&
     studioTokenRoute.includes('quality !== \'source\' && !force') &&
     sharePage.includes('forceParam') &&
-    sharePage.includes('fetchTokensForVideos([video], 1, undefined, true)') &&
+    sharePage.includes('fetchTokensForVideos([candidate], 1, undefined, true)') &&
     studioPage.includes("query.set('force', '1')"),
   'P14 鉴权恢复强制 mint 新 token，服务端缓存不会把旧 token 还回来',
 )
@@ -248,9 +261,12 @@ check(
 check(
   hasProgressivePlayback({ hlsPath: 'h', status: 'READY', originalStoragePath: 'o' }) === false &&
     hasProgressivePlayback({ hlsPath: 'h', status: 'READY', preview720Path: 'p' }) === true &&
-    hasProgressivePlayback({ hlsPath: null, status: 'READY', originalStoragePath: 'o' }) === true &&
+    hasProgressivePlayback({ hlsPath: null, status: 'READY', originalStoragePath: 'o' }) === false &&
+    hasProgressivePlayback({ status: 'READY', originalStoragePath: 'o', width: 1280, height: 720 }) === true &&
+    hasProgressivePlayback({ status: 'READY', originalStoragePath: 'o', width: 3840, height: 2160 }) === false &&
+    hasProgressivePlayback({ status: 'READY', preview1080Path: 'p', hlsPath: 'h' }) === false &&
     hasProgressivePlayback({ hlsPath: null, status: 'READY' }) === false,
-  'P17 HLS-only + original 不算渐进源；有预览或纯 original 才算',
+  'P17 HLS-only + original 不算渐进源；仅允许 720 预览或无 HLS 的已知小尺寸原片',
 )
 
 check(
@@ -347,10 +363,26 @@ check(
   'P25 终态错误保留真实时钟和独立编号，未取到位置时不填默认零秒',
 )
 
+const studioShare = readFileSync(resolve('src/app/studio/projects/[id]/share/page.tsx'), 'utf8')
+const workspace = readFileSync(resolve('src/components/review/ReviewWorkspace.tsx'), 'utf8')
+check(
+  [sharePage, studioShare].every(page =>
+    page.includes('previewRequestFinished: true') &&
+    page.includes('const candidate = manualPreviewRetry ? { ...video, hasProgressivePlayback: true } : video') &&
+    page.includes('await fetchTokensForVideos([candidate], 1') &&
+    page.includes('!activeVideosRawRef.current.includes(video)')
+  ) &&
+    workspace.includes('video.previewRequestFinished && next.delete(video.id)') &&
+    player.includes('previewRequestFinished && !playbackSource.url && !playbackSource.hlsUrl') &&
+    player.includes("t('previewUnavailable')") &&
+    player.includes('await onStreamAuthExpired(selectedVideoIdValue, undefined, true)'),
+  'P26 两端拒签后终止加载并清除过期地址，手动重试可发现新补的 720P，丢弃已切换视频的响应',
+)
+
 if (failures.length > 0) {
   console.error(`\n播放失败分类契约 ${failures.length} 项不满足：`)
   for (const failure of failures) console.error(`  ${failure}`)
   process.exit(1)
 }
 
-console.log('\n播放失败分类契约 25 项全部通过')
+console.log('\n播放失败分类契约 26 项全部通过')

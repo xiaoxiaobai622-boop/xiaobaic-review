@@ -13,8 +13,17 @@ check(
   '有 720p 渐进流时走渐进预览',
 )
 check(
-  pickQuickPreviewSource({ status: 'READY', preview1080Path: 'p/1080.mp4', hlsPath: 'p/master.m3u8' }) === 'progressive',
-  '同时有渐进流与 HLS 时继续走 720p，保持原行为',
+  pickQuickPreviewSource({ status: 'READY', preview1080Path: 'p/1080.mp4', hlsPath: 'p/master.m3u8' }) === 'hls',
+  '仅有高清 MP4 和 HLS 时使用受限 HLS',
+)
+check(
+  pickQuickPreviewSource({ status: 'READY', preview720Path: 'p/720.mp4', hlsPath: 'p/master.m3u8' }) === 'progressive',
+  '同时有 720 渐进流与 HLS 时继续走渐进流',
+)
+check(
+  pickQuickPreviewSource({ status: 'READY', originalStoragePath: 'o/source.mp4' }) === 'unavailable' &&
+  pickQuickPreviewSource({ status: 'READY', originalStoragePath: 'o/source.mp4', width: 3840, height: 2160 }) === 'unavailable',
+  '未知尺寸或超限原片不能替代 720 预览',
 )
 check(
   pickQuickPreviewSource({ status: 'READY', hlsPath: 'p/master.m3u8', originalStoragePath: 'o/source.mp4' }) === 'hls',
@@ -25,7 +34,7 @@ check(
   '没有渐进预览但有 HLS 时走 HLS',
 )
 check(
-  pickQuickPreviewSource({ status: 'READY', originalStoragePath: 'o/source.mp4' }) === 'progressive',
+  pickQuickPreviewSource({ status: 'READY', originalStoragePath: 'o/source.mp4', width: 720, height: 1280 }) === 'progressive',
   '无 HLS 且原片可播时仍走渐进预览',
 )
 check(
@@ -43,4 +52,4 @@ if (failures.length > 0) {
   console.error(`\n快速预览源判定 ${failures.length} 项不满足`)
   process.exit(1)
 }
-console.log('\n快速预览源判定 10 项全部通过')
+console.log('\n快速预览源判定 12 项全部通过')

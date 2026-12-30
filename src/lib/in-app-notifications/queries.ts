@@ -1,4 +1,6 @@
 import { prisma } from '@/lib/db'
+import type { Prisma } from '@prisma/client'
+import { projectAccessWhereWithFolders } from '@/lib/project-access'
 import type { InAppCategory } from './types'
 
 export type NotificationFilter = 'all' | 'unread'
@@ -66,6 +68,32 @@ function toItem(row: {
   }
 }
 
+// Historical notification bodies can contain internal notes. Filter before
+// pagination, unread counts and read receipts, even for already-delivered rows.
+async function visibleNotifications({ userId, teamId }: {
+  userId: string
+  teamId: string
+}): Promise<Prisma.UserNotificationWhereInput> {
+  const membership = await prisma.teamMember.findUnique({
+    where: { teamId_userId: { teamId, userId }, status: 'ACTIVE', team: { status: 'ACTIVE' } },
+    select: { role: true, projectAccessScope: true },
+  })
+  if (!membership) return { OR: [] }
+  const base = { recipientUserId: userId, teamId, dismissedAt: null }
+  const viewer = { id: userId, teamRole: membership.role, projectAccessScope: membership.projectAccessScope }
+  const projects = await prisma.project.findMany({
+    where: await projectAccessWhereWithFolders(viewer, teamId),
+    select: { id: true },
+  })
+  return {
+    ...base,
+    OR: [
+      { projectId: null, commentId: null, videoId: null },
+      { projectId: { in: projects.map(project => project.id) } },
+    ],
+  }
+}
+
 export async function getNotificationFeed(params: {
   userId: string
   teamId: string
@@ -76,10 +104,9 @@ export async function getNotificationFeed(params: {
 }): Promise<NotificationFeed> {
   const limit = Math.min(Math.max(params.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT)
   const filter = params.filter ?? 'all'
+  const visible = await visibleNotifications(params)
   const where = {
-    recipientUserId: params.userId,
-    teamId: params.teamId,
-    dismissedAt: null,
+    ...visible,
     ...(params.category ? { category: params.category } : {}),
     ...(filter === 'unread' ? { readAt: null } : {}),
   }
@@ -94,9 +121,7 @@ export async function getNotificationFeed(params: {
     prisma.userNotification.groupBy({
       by: ['category'],
       where: {
-        recipientUserId: params.userId,
-        teamId: params.teamId,
-        dismissedAt: null,
+        ...visible,
         readAt: null,
       },
       _count: { _all: true },
@@ -130,9 +155,7 @@ export async function markNotificationsRead(params: {
   const now = new Date()
   const result = await prisma.userNotification.updateMany({
     where: {
-      recipientUserId: params.userId,
-      teamId: params.teamId,
-      dismissedAt: null,
+      ...await visibleNotifications(params),
       readAt: null,
       ...(params.all ? {} : { id: { in: params.ids ?? [] } }),
       ...(params.category ? { category: params.category } : {}),
@@ -151,9 +174,7 @@ export async function markNotificationsSeen(params: {
 }): Promise<number> {
   const result = await prisma.userNotification.updateMany({
     where: {
-      recipientUserId: params.userId,
-      teamId: params.teamId,
-      dismissedAt: null,
+      ...await visibleNotifications(params),
       seenAt: null,
       ...(params.all ? {} : { id: { in: params.ids ?? [] } }),
       ...(params.category ? { category: params.category } : {}),
@@ -170,9 +191,7 @@ export async function markNotificationClicked(params: {
 }): Promise<void> {
   await prisma.userNotification.updateMany({
     where: {
-      id: params.id,
-      recipientUserId: params.userId,
-      teamId: params.teamId,
+      AND: [{ id: params.id }, await visibleNotifications(params)],
     },
     data: { clickedAt: new Date() },
   })

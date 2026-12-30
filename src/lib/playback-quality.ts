@@ -7,7 +7,7 @@
  * without mounting the player.
  */
 
-export type PlaybackQuality = '720p' | '1080p' | '2160p'
+export type PlaybackQuality = '720p' | '1080p'
 
 export type Local1080Status = 'NONE' | 'PENDING' | 'PROCESSING' | 'READY' | 'ERROR'
 
@@ -20,6 +20,21 @@ const LOCAL_1080_STATUSES: ReadonlySet<string> = new Set([
 ])
 
 /**
+ * Normalize historical or stored quality preferences (including retired 2160p/900p)
+ * to the two supported preview tiers: 720p and 1080p.
+ */
+export function normalizePlaybackQuality(
+  value: string | null | undefined,
+  allow1080p = true,
+): PlaybackQuality {
+  const raw = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  if (raw === '1080p' || raw === '2160p') {
+    return allow1080p ? '1080p' : '720p'
+  }
+  return '720p'
+}
+
+/**
  * Whether the payload actually carries the local-1080 contract. Share links and
  * older project payloads omit both fields; those surfaces keep their previous
  * playback behaviour and do not render the menu.
@@ -28,27 +43,41 @@ export function isLocal1080StatusKnown(status: string | null | undefined): statu
   return typeof status === 'string' && LOCAL_1080_STATUSES.has(status)
 }
 
+/**
+ * True when dimensions are either unknown or at least 1080p-class.
+ * Prevents real 900p files from being falsely labelled or served as 1080p.
+ */
+export function isLocal1080AllowedForDimensions(
+  width?: number | null,
+  height?: number | null,
+): boolean {
+  const w = Number(width ?? 0)
+  const h = Number(height ?? 0)
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return true
+  const shortSide = Math.min(w, h)
+  return shortSide >= 1080
+}
+
 /** A 1080 rendition is playable only when the worker marked it READY and a URL exists. */
 export function isLocal1080Ready(input: {
   local1080Status?: string | null
   streamUrl1080p?: string | null
+  width?: number | null
+  height?: number | null
 }): boolean {
-  return input.local1080Status === 'READY' && Boolean(input.streamUrl1080p)
+  return (
+    input.local1080Status === 'READY' &&
+    Boolean(input.streamUrl1080p) &&
+    isLocal1080AllowedForDimensions(input.width, input.height)
+  )
 }
 
 /**
- * Menu label for the local top-quality MP4. Full-HD sources keep the 1080P
- * tier name; 900p-class sources are re-encoded at native resolution and are
- * labelled by their short side instead of pretending to be 1080p.
+ * Menu label for the local 1080p MP4 rendition. Always '1080P'; 900p is no
+ * longer surfaced as a separate tier.
  */
-export function local1080TierLabel(width?: number | null, height?: number | null): string {
-  const w = Number(width ?? 0)
-  const h = Number(height ?? 0)
-  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return '1080P'
-  const longSide = Math.max(w, h)
-  const shortSide = Math.min(w, h)
-  if (longSide >= 1920 || shortSide >= 1080) return '1080P'
-  return `${shortSide}P`
+export function local1080TierLabel(_width?: number | null, _height?: number | null): string {
+  return '1080P'
 }
 
 export type Local1080MenuState = 'ready' | 'processing' | 'unavailable'
@@ -69,16 +98,22 @@ export function local1080MenuState(
 }
 
 /**
- * Clip a requested quality to what the selected video can actually play.
- * Surfaces that do not expose `local1080Status` (share links) keep their old
- * behaviour untouched: their 1080 URL was never gated by this feature.
+ * Clip a requested quality to what the selected video and team plan can actually play.
  */
 export function clipPreferredQuality(
-  quality: PlaybackQuality,
-  input: { local1080Status?: string | null; streamUrl1080p?: string | null },
+  quality: PlaybackQuality | string,
+  input: {
+    local1080Status?: string | null
+    streamUrl1080p?: string | null
+    width?: number | null
+    height?: number | null
+  },
+  canPlay1080p = true,
 ): PlaybackQuality {
-  if (quality !== '1080p') return quality
-  if (!isLocal1080StatusKnown(input.local1080Status)) return quality
+  const normalized = normalizePlaybackQuality(quality, canPlay1080p)
+  if (normalized !== '1080p') return '720p'
+  if (!isLocal1080AllowedForDimensions(input.width, input.height)) return '720p'
+  if (!isLocal1080StatusKnown(input.local1080Status)) return '1080p'
   return isLocal1080Ready(input) ? '1080p' : '720p'
 }
 
@@ -100,56 +135,36 @@ export function resolvePlaybackSource(
     id?: string
     streamUrl720p?: string | null
     streamUrl1080p?: string | null
-    streamUrl2160p?: string | null
     hlsUrl720p?: string | null
     sourceUrl?: string | null
   } | null,
-  defaultQuality: PlaybackQuality,
+  defaultQuality: PlaybackQuality | string,
   supportsHls: boolean,
   preferSourceQuality = false,
 ): PlaybackSource {
+  const normalizedDefault = normalizePlaybackQuality(defaultQuality, true)
   if (!video) {
-    return { videoId: null, url: '', hlsUrl: '', quality: defaultQuality }
+    return { videoId: null, url: '', hlsUrl: '', quality: normalizedDefault }
   }
 
   if (preferSourceQuality && video.sourceUrl) {
-    return { videoId: video.id || null, url: video.sourceUrl, hlsUrl: '', quality: defaultQuality }
+    return { videoId: video.id || null, url: video.sourceUrl, hlsUrl: '', quality: normalizedDefault }
   }
 
   let url = ''
-  let quality: PlaybackQuality = defaultQuality
+  let quality: PlaybackQuality = normalizedDefault
 
-  if (defaultQuality === '2160p') {
-    if (video.streamUrl2160p) {
-      url = video.streamUrl2160p
-      quality = '2160p'
-    } else if (video.streamUrl1080p) {
+  if (normalizedDefault === '1080p') {
+    if (video.streamUrl1080p) {
       url = video.streamUrl1080p
       quality = '1080p'
     } else {
       url = video.streamUrl720p || ''
       quality = '720p'
     }
-  } else if (defaultQuality === '1080p') {
-    if (video.streamUrl1080p) {
-      url = video.streamUrl1080p
-      quality = '1080p'
-    } else if (video.streamUrl720p) {
-      url = video.streamUrl720p
-      quality = '720p'
-    } else {
-      url = video.streamUrl2160p || ''
-      quality = '2160p'
-    }
   } else if (video.streamUrl720p) {
     url = video.streamUrl720p
     quality = '720p'
-  } else if (video.streamUrl1080p) {
-    url = video.streamUrl1080p
-    quality = '1080p'
-  } else {
-    url = video.streamUrl2160p || ''
-    quality = '2160p'
   }
 
   const hlsUrl = supportsHls ? (video.hlsUrl720p || '') : ''

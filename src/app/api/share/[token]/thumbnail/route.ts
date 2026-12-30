@@ -3,7 +3,7 @@ import { prisma } from '@/lib/db'
 import { generateVideoAccessToken } from '@/lib/video-access'
 import { rateLimit } from '@/lib/rate-limit'
 import { logError } from '@/lib/logging'
-import { resolveShareMetadata, isShareLinkActive, isVideoInShareScope } from '@/lib/share-links'
+import { sharePolicyFingerprint, resolveShareMetadata, isShareLinkActive, isVideoInShareScope } from '@/lib/share-links'
 import { getAppUrl } from '@/lib/url'
 import { verifyProjectAccess } from '@/lib/project-access'
 
@@ -57,7 +57,7 @@ export async function GET(
       'thumbnail',
       request,
       `share-thumb:${project.id}:${token}`,
-      { shareId: token },
+      { shareId: token, policyFingerprint: sharePolicyFingerprint(resolved.policy, resolved.project) ?? undefined },
     )
 
     const appUrl = await getAppUrl(request)

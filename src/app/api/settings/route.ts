@@ -1,3 +1,4 @@
+import { normalizePlaybackQuality } from '@/lib/playback-quality'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { requirePlatformAdmin } from '@/lib/auth'
@@ -119,6 +120,7 @@ export async function GET(request: NextRequest) {
     // SECURITY: Never send SMTP password in cleartext — return masked placeholder
     const maskedSettings = {
       ...settings,
+      defaultPreviewResolution: normalizePlaybackQuality(settings.defaultPreviewResolution),
       enableSourceQualityPlayback: await isSourceQualityPlaybackEnabled(),
       smtpPassword: settings.smtpPassword ? '••••••••' : null,
     }
@@ -292,10 +294,10 @@ export async function PATCH(request: NextRequest) {
     }
 
     if (defaultPreviewResolution !== undefined) {
-      const validResolutions = ['720p', '1080p', '2160p']
+      const validResolutions = ['720p', '1080p']
       if (!validResolutions.includes(defaultPreviewResolution)) {
         return NextResponse.json(
-          { error: settingsMessages.invalidPreviewResolution || 'Invalid preview resolution. Must be 720p, 1080p, or 2160p.' },
+          { error: settingsMessages.invalidPreviewResolution || 'Invalid preview resolution. Must be 720p or 1080p.' },
           { status: 400 }
         )
       }
@@ -538,6 +540,7 @@ export async function PATCH(request: NextRequest) {
     // SECURITY: Never send SMTP password in cleartext — return masked placeholder
     const maskedSettings = {
       ...settings,
+      defaultPreviewResolution: normalizePlaybackQuality(settings.defaultPreviewResolution),
       enableSourceQualityPlayback: await isSourceQualityPlaybackEnabled(),
       smtpPassword: settings.smtpPassword ? '••••••••' : null,
     }

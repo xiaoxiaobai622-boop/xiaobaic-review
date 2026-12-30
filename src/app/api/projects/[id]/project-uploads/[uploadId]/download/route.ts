@@ -1,3 +1,4 @@
+import { currentStudioMediaGrant, type StudioMediaGrant } from '@/lib/studio-media-grant'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { requireProjectAction } from '@/lib/project-authorization'
@@ -6,12 +7,15 @@ import { getFilePath, getVideoProbeSource, isS3Mode, createWebReadableStream, do
 import { extractVideoPreviewFrame } from '@/lib/ffmpeg'
 import { isVideoUpload } from '@/lib/overwrite-plan'
 import { contentDispositionAttachment } from '@/lib/download-names'
-import { Readable } from 'stream'
-import { s3GetPresignedDownloadUrl, s3FileExists } from '@/lib/s3-storage'
+import { sanitizeContentType } from '@/lib/file-validation'
+import { reviewObjectResponse } from '@/lib/review-object-response'
 import { getRedis, consumeTokenAtomically } from '@/lib/redis'
 import { getClientIpAddress } from '@/lib/utils'
-import { createReadStream, existsSync } from 'fs'
+import { createReadStream, promises as fs } from 'fs'
+import { parseDownloadRangeHeader } from '@/lib/transfer-tuning'
+import { posix } from 'path'
 import { logError } from '@/lib/logging'
+import { requireProjectCapability } from '@/lib/team-entitlements'
 import crypto from 'crypto'
 
 export const runtime = 'nodejs'
@@ -20,7 +24,7 @@ const pendingFrames = new Map<string, Promise<Buffer>>()
 const MAX_CONCURRENT_FRAMES = 4
 const inlineHeaders = {
   'Content-Disposition': 'inline',
-  'Cache-Control': 'private, max-age=300',
+  'Cache-Control': 'private, no-store',
   'Vary': 'Authorization, X-Team-Id',
   'X-Content-Type-Options': 'nosniff',
 }
@@ -61,7 +65,7 @@ export async function GET(
     if (!raw) {
       return NextResponse.json({ error: 'Invalid or expired download link' }, { status: 403 })
     }
-    let payload: { projectId?: string; uploadId?: string; ipAddress?: string; userAgentHash?: string }
+    let payload: StudioMediaGrant & { projectId?: string; uploadId?: string; ipAddress?: string; userAgentHash?: string }
     try { payload = JSON.parse(raw) } catch { payload = {} }
 
     if (payload.projectId !== projectId || payload.uploadId !== uploadId) {
@@ -76,6 +80,9 @@ export async function GET(
       return NextResponse.json({ error: 'Access denied' }, { status: 403 })
     }
 
+    if (!await currentStudioMediaGrant(payload, projectId, 'share')) {
+      return NextResponse.json({ error: 'Access denied' }, { status: 403 })
+    }
     const consumed = await consumeTokenAtomically(redis, tokenKey, raw)
     if (!consumed) {
       return NextResponse.json({ error: 'Invalid or expired download link' }, { status: 403 })
@@ -108,15 +115,26 @@ export async function GET(
       },
     })
 
-    if (!upload) {
+    if (!upload?.uploadCompletedAt) {
       return NextResponse.json({ error: 'Upload not found' }, { status: 404 })
     }
 
     const rawFileName = upload.originalFileName || upload.fileName
 
-    if (inline) {
-      if (thumb && !upload.thumbnailPath) {
-        if (dlt || !upload.uploadCompletedAt || !isVideoUpload({ fileName: rawFileName, fileType: upload.fileType })) {
+    // Disposition is not an access grant. Only a separately stored thumbnail
+    // or a generated frame is a preview. Never serve the upload as its own thumbnail.
+    const preview = inline && thumb && !dlt
+    if (!preview) {
+      const planDenied = await requireProjectCapability(projectId, 'asset_download')
+      if (planDenied) return planDenied
+    }
+
+    if (inline && thumb) {
+      if (upload.thumbnailPath && posix.normalize(upload.thumbnailPath) === posix.normalize(upload.storagePath)) {
+        return NextResponse.json({ error: 'No thumbnail available' }, { status: 404 })
+      }
+      if (!upload.thumbnailPath) {
+        if (dlt || !isVideoUpload({ fileName: rawFileName, fileType: upload.fileType })) {
           return NextResponse.json({ error: 'No thumbnail available' }, { status: 404 })
         }
 
@@ -138,54 +156,42 @@ export async function GET(
           return NextResponse.json({ error: 'No thumbnail available' }, { status: 404 })
         }
       }
-      const fileStream = await downloadFile(thumb ? upload.thumbnailPath! : upload.storagePath)
-      const webStream = Readable.toWeb(fileStream as any) as ReadableStream
-      const headers: Record<string, string> = {
-        ...inlineHeaders,
-        'Content-Type': thumb ? 'image/webp' : (upload.fileType || 'application/octet-stream'),
-      }
-      if (!thumb) {
-        headers['Content-Length'] = upload.fileSize.toString()
-      }
-      return new NextResponse(webStream, { status: 200, headers })
+      const thumbBody = request.method === 'HEAD' ? null : createWebReadableStream(await downloadFile(upload.thumbnailPath))
+      return new NextResponse(thumbBody, { headers: { ...inlineHeaders, 'Content-Type': 'image/webp' } })
     }
 
-    // ── S3 mode: redirect directly to presigned URL ──────────────────────────
+    const disposition = contentDispositionAttachment(rawFileName).replace(/^attachment/, inline ? 'inline' : 'attachment')
     if (isS3Mode()) {
-      const exists = await s3FileExists(upload.storagePath)
-      if (!exists) {
-        return NextResponse.json({ error: 'File not found' }, { status: 404 })
-      }
-      const presignedUrl = await s3GetPresignedDownloadUrl(
-        upload.storagePath,
-        3600,
-        rawFileName,
-        upload.fileType || 'application/octet-stream'
-      )
-      return NextResponse.redirect(presignedUrl, {
-        status: 302,
-        headers: { 'Cache-Control': 'no-store' },
-      })
+      const response = await reviewObjectResponse(request, upload.storagePath, upload.fileType || 'application/octet-stream', rawFileName)
+      if (response.ok) response.headers.set('Content-Disposition', disposition)
+      return response
     }
 
     const filePath = getFilePath(upload.storagePath)
 
-    if (!existsSync(filePath)) {
+    const stat = await fs.stat(filePath).catch(() => null)
+    if (!stat?.isFile()) {
       return NextResponse.json({ error: 'File not found on disk' }, { status: 404 })
     }
 
-    const fileStream = createReadStream(filePath)
-    const webStream = createWebReadableStream(fileStream)
-
-    return new NextResponse(webStream, {
-      status: 200,
-      headers: {
-        'Content-Type': upload.fileType || 'application/octet-stream',
-        'Content-Length': upload.fileSize.toString(),
-        'Content-Disposition': contentDispositionAttachment(rawFileName),
-        'Cache-Control': 'no-store',
-      },
+    const range = request.headers.get('range')
+    const slice = range ? parseDownloadRangeHeader(range, stat.size) : undefined
+    const headers = new Headers({
+      'Content-Type': sanitizeContentType(upload.fileType || 'application/octet-stream'),
+      'Content-Disposition': disposition,
+      'Content-Security-Policy': "sandbox; default-src 'none'",
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
     })
+    if (range && (!slice || !stat.size)) {
+      headers.set('Content-Range', `bytes */${stat.size}`)
+      return new NextResponse(null, { status: 416, headers })
+    }
+    if (slice) headers.set('Content-Range', `bytes ${slice.start}-${slice.end}/${stat.size}`)
+    headers.set('Content-Length', String(slice ? slice.end - slice.start + 1 : stat.size))
+    const body = request.method === 'HEAD' ? null : createWebReadableStream(createReadStream(filePath, slice || undefined))
+    return new NextResponse(body, { status: slice ? 206 : 200, headers })
   } catch (error) {
     logError('Error downloading project upload:', error)
     return NextResponse.json({ error: 'Failed to download file' }, { status: 500 })

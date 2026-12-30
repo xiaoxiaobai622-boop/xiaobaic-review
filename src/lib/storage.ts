@@ -355,7 +355,7 @@ export function getVideoContentType(filename: string): string {
  * (BYOB) stream which adds per-chunk overhead in the Next.js response
  * pipeline and was measurably slower behind a Cloudflare tunnel.
  */
-export function createWebReadableStream(fileStream: fs.ReadStream): ReadableStream {
+export function createWebReadableStream(fileStream: Readable): ReadableStream {
   let closed = false
   return new ReadableStream({
     start(controller) {

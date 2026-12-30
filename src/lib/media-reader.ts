@@ -40,9 +40,9 @@ export async function hasMediaReader() {
           port?.close()
           port = channel.port1
           port.onmessage = event => {
-            if (controller === sw.controller && event.data === 'media-range-v1') finish(true)
+            if (controller === sw.controller && event.data === 'media-range-v2') finish(true)
           }
-          controller.postMessage('media-range-capability', [channel.port2])
+          controller.postMessage('media-range-capability-v2', [channel.port2])
         } catch { finish(false) }
       }
       sw.addEventListener('controllerchange', probe)

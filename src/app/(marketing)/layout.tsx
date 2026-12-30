@@ -52,7 +52,7 @@ export default async function MarketingLayout({ children }: Readonly<{ children:
             <SiteLink href="/guides" className="hover:text-[#171a20]">指南</SiteLink>
             <HelpLink href="/help" className="hover:text-[#171a20]">帮助</HelpLink>
             <SiteLink href="/whats-new" className="hover:text-[#171a20]">产品更新</SiteLink>
-            <SiteLink href="/news/beta" className="hover:text-[#171a20]">内测公告</SiteLink>
+            <SiteLink href="/news/beta" className="hover:text-[#171a20]">套餐说明</SiteLink>
             <SiteLink href="/" className="hover:text-[#171a20]">返回首页</SiteLink>
           </nav>
         </div>

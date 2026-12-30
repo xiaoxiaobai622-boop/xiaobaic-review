@@ -20,9 +20,9 @@ const limit = (value: string | undefined, fallback: number, min: number, max: nu
 }
 const pageSize = limit(process.env.MP4_RANGE_KIB, 1024, 512, 2048) * 1024
 const capacity = limit(process.env.MP4_RANGE_CONCURRENCY, 16, 1, 64)
+const ordinaryBlocks = approvedBlocks(approved)
 let inFlight = 0
 const queue = new Set<() => void>()
-const ordinaryBlocks = approvedBlocks(approved)
 
 // Directly hand off the slot to the oldest waiter. Pending requests retain
 // no object buffers. No new arrival can pass an older live request.
@@ -68,6 +68,10 @@ type Options = {
   type: string
   source: boolean
   cdn?: boolean
+  // Opt-in is set by the public tutorial route only. No header or query
+  // field on a project request can turn a scoped grant into a public one.
+  publicTutorial?: true
+  planned?: boolean
   bind: (identity: string, immutable?: string, requireExisting?: boolean) => Promise<boolean>
   hasProof: () => Promise<boolean>
   resolve?: (read: InlineRead) => ReturnType<typeof inlinePlayback>
@@ -296,10 +300,20 @@ function transfer(
   }
 
   async function fetchPage(key: string, object: Snapshot, span: Span, type: string,
-    offset: number, started = initialStart) {
+    offset: number, started = initialStart, indexed = false) {
     signal.throwIfAborted()
     const { etag, versionId } = object
-    const url = await signProgressiveRange(key, ttl, versionId, etag, span, false)
+    // Origin signatures stay on this side of the live authorization gate.
+    // Receipts are private metadata, never objects to read via the CDN.
+    async function address(lease: AbortSignal, fresh: boolean) {
+      if (!options.cdn || type === 'application/json') {
+        return signProgressiveRange(key, ttl, versionId, etag, span, fresh)
+      }
+      const signed = cdnMediaUrl(key, 60)
+      if (!indexed) await checkCdnRevision(signed, object, lease, fresh || replay)
+      return signed
+    }
+    const url = await address(signal, false)
     try {
       return await readPage(url, object, span, signal, type)
     } catch (error) {
@@ -307,7 +321,7 @@ function transfer(
         const current = await metadata(key, lease)
         if (current.identity !== object.identity) throw new Refusal(409)
         lease.throwIfAborted()
-        const fresh = await signProgressiveRange(key, ttl, versionId, etag, span, true)
+        const fresh = await address(lease, true)
         if (fresh === url) throw first
         const bytes = await readPage(fresh, object, span, lease, type)
         if (first.prefix && Buffer.compare(first.prefix, bytes.subarray(0, first.prefix.length)) !== 0) {
@@ -361,7 +375,7 @@ export async function progressiveRange(request: Request, options: Options): Prom
     active = true
     signal.throwIfAborted()
     if (waited && !await authorized()) return fail(403)
-    const replay = options.cdn ? request.headers.get('X-Media-Replay') : null
+    const replay = options.planned || options.publicTutorial ? request.headers.get('X-Media-Replay') : null
     // A 503 before the plan arrives leaves the browser without its digest.
     // This mode can only consume an existing, immutable per-attachment pin.
     // Re-read authorization and compare both digests in bind() below. It
@@ -412,15 +426,14 @@ export async function progressiveRange(request: Request, options: Options): Prom
     if (!await options.bind(identity, versionId ? object.identity : undefined, channel.retriedHead || replay !== null)) return fail(409)
     const { start } = span
     const end = requested ? Math.min(span.end, start + pageSize - 1) : span.end
-    if (options.cdn) {
-      if (!requested || request.method !== 'GET') return fail(416)
-      const extent = blocks ? aligned({ start, end }, size) : { start, end }
-      // Only the same-origin browser reader receives this metadata. Never
-      // assume versionId is part of a CDN cache key. Pin it at the origin
-      // and retain the CDN HEAD check for all ordinary objects, including
-      // explicitly indexed originals. A proof never changes selection.
+    if (options.publicTutorial) {
+      const address = new URL(request.url)
+      if (!rendition || !blocks || !versionId || !options.cdn || options.planned || options.source ||
+          !requested || request.method !== 'GET' || request.headers.get('X-Media-Plan') !== '1' ||
+          address.pathname !== '/api/help/tutorial/video' || address.searchParams.get('v') !== rendition.revision ||
+          key !== options.key || !key.endsWith('/' + rendition.revision + '.mp4')) return fail(409)
+      const extent = aligned({ start, end }, size)
       const url = cdnMediaUrl(key, 60)
-      if (!rendition) await checkCdnRevision(url, object, signal, !!replay)
       if (!await authorized()) return fail(403)
       signal.throwIfAborted()
       if (channel.replaced) headers.append('Server-Timing', 'mp4renew')
@@ -434,6 +447,38 @@ export async function progressiveRange(request: Request, options: Options): Prom
         used: pinned || channel.replaced,
       }, { headers })
     }
+    if (options.planned) {
+      if (!options.cdn || !requested || request.method !== 'GET') return fail(416)
+      const extent = blocks ? aligned({ start, end }, size) : { start, end }
+      // One bounded response supplies the reader with both the proof and
+      // its aligned bytes. It contains no second URL or storage credential.
+      const bytes = await channel.fetchPage(key, object, extent, type, start, requestStart, !!rendition)
+      if (blocks) {
+        // Even when the server rejects the upstream bytes before they can
+        // reach the reader, preserve its integrity incident without a URL.
+        try { checkedPage(bytes, blocks, extent.start) } catch (error) {
+          headers.set('X-Media-Integrity', 'rejected')
+          throw error
+        }
+      }
+      if (!await authorized()) return fail(403)
+      signal.throwIfAborted()
+      if (channel.replaced) headers.append('Server-Timing', 'mp4renew')
+      headers.set('Referrer-Policy', 'no-referrer')
+      headers.set('X-Media-Plan', '2')
+      if (pinned) headers.set('X-Media-Replay', 'pinned')
+      headers.set('X-Media-Page', JSON.stringify({
+        type, size, start, end, from: extent.start, to: extent.end,
+        identity: object.identity, immutable: !!versionId, etag: object.etag, validator: etag,
+        hashes: blocks?.hashes.slice(extent.start / BLOCK_BYTES, 1 + Math.floor(extent.end / BLOCK_BYTES)),
+        used: pinned || channel.replaced,
+      }))
+      headers.set('Content-Range', 'bytes ' + extent.start + '-' + extent.end + '/' + size)
+      headers.set('Content-Length', String(bytes.byteLength))
+      headers.set('Content-Type', type)
+      headers.set('ETag', object.etag)
+      return new Response(bytes, { status: 206, headers })
+    }
     if (requested) headers.set('Content-Range', 'bytes ' + start + '-' + end + '/' + size)
     headers.set('Content-Length', String(end - start + 1))
     headers.set('Content-Type', type)
@@ -445,16 +490,16 @@ export async function progressiveRange(request: Request, options: Options): Prom
       const started = offset === start ? requestStart : performance.now()
       const page = { start: offset, end: Math.min(end, offset + pageSize - 1) }
       const extent = blocks ? aligned(page, size) : page
-      const bytes = await channel.fetchPage(key, object, extent, type, offset, started)
+      const bytes = await channel.fetchPage(key, object, extent, type, offset, started, !!rendition)
       signal.throwIfAborted()
       if (blocks) checkedPage(bytes, blocks, extent.start)
       return bytes.subarray(offset - extent.start, page.end + 1 - extent.start)
     }
 
     const first = await read(start)
+    if (!await authorized()) return fail(403)
+    signal.throwIfAborted()
     if (channel.replaced) {
-      if (!await authorized()) return fail(403)
-      signal.throwIfAborted()
       headers.append('Server-Timing', 'mp4renew')
     }
     if (first.byteLength === end - start + 1) return new Response(first, init)
@@ -474,6 +519,7 @@ export async function progressiveRange(request: Request, options: Options): Prom
         try {
           if (!await authorized()) throw new Refusal(403)
           const data = await read(next)
+          if (!await authorized()) throw new Refusal(403)
           next += data.byteLength
           controller.enqueue(data)
           if (next > end) controller.close()

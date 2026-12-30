@@ -40,7 +40,8 @@ export function progressiveGrant(request: NextRequest, root: string, attachment:
     // succession can share this actor across those changing session ids.
     const chain = grant.shareId && !grant.isAdmin && !grant.assetId && grant.playbackChain
     const viewer = chain ? ['renewal', chain] : grant.sessionId
-    const actor = digest(JSON.stringify([viewer, grant.isAdmin, grant.shareId, grant.videoId,
+    const actor = digest(JSON.stringify([viewer, grant.isAdmin, grant.studioUserId, grant.shareId,
+      grant.policyFingerprint, grant.videoId,
       grant.projectId, grant.quality, !!grant.sourceQualityAllowed, [...(grant.permissions ?? [])].sort(), filePath]))
     if (control && (request.headers.get('X-Playback-Video') !== grant.videoId ||
         request.headers.get('X-Playback-Quality') !== grant.quality ||

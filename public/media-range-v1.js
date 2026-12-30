@@ -7,12 +7,15 @@
   const sha = /^[a-f0-9]{64}$/
   const failed = (status = 409, fault) => Object.assign(new Error('Media request failed'), { status, fault })
 
-  function validate(plan, range) {
+  function validate(plan, range, tutorial) {
+    if (!plan || typeof plan !== 'object' || typeof plan.used !== 'boolean') throw failed()
+    if (tutorial) {
+      const url = new URL(plan.url)
+      if (url.origin !== media || url.username || url.password || url.hash ||
+          !/^\?auth_key=\d+-[a-f0-9]{24}-0-[a-f0-9]{32}$/.test(url.search)) throw failed()
+    } else if ('url' in plan) throw failed()
     const { size, start, end, from, to, hashes, identity, validator, etag } = plan
-    const url = new URL(plan.url)
-    if (url.origin !== media || url.username || url.password || url.hash ||
-        !/^\?auth_key=\d+-[a-f0-9]{24}-0-[a-f0-9]{32}$/.test(url.search) ||
-        ![size, start, end, from, to].every(Number.isSafeInteger) ||
+    if (![size, start, end, from, to].every(Number.isSafeInteger) ||
         size <= 0 || start < 0 || end < start || end >= size || end - start >= maxPage ||
         !sha.test(identity) || typeof plan.immutable !== 'boolean' ||
         !/^"[^"\s]+"$/.test(etag) || !/^"[^"\s]+"$/.test(validator) ||
@@ -32,7 +35,11 @@
   }
 
   async function describe(request, range, previous, signal, pinned = false) {
-    const headers = new Headers({ 'X-Media-Plan': '1', Range: range })
+    // Only the registered public tutorial can deliver a v1 CDN plan.
+    // Scoped grants always return bytes on the authorized request itself.
+    const address = new URL(request.url)
+    const tutorial = address.pathname === '/api/help/tutorial/video'
+    const headers = new Headers({ 'X-Media-Plan': tutorial ? '1' : '2', Range: range })
     const validator = previous?.validator || request.headers.get('If-Range')
     if (validator) headers.set('If-Range', validator)
     if (previous) headers.set('X-Media-Replay', previous.identity)
@@ -41,9 +48,12 @@
       headers, signal, credentials: 'same-origin', mode: 'same-origin', redirect: 'error',
       cache: 'no-store', referrerPolicy: 'no-referrer',
     })
-    if (response.status !== 200) {
+    if (response.status !== (tutorial ? 200 : 206)) {
       response.body?.cancel().catch(() => {})
-      const error = failed(response.status)
+      if (!tutorial && response.status === 409 && response.headers.get('X-Media-Integrity') === 'rejected') {
+        throw failed(409, 'integrity')
+      }
+      const error = failed(response.status >= 400 ? response.status : 409)
       // A plan is a same-origin authorization exchange, not a CDN GET.
       // Do not stack a second retry on top of the origin's metadata repair.
       if (response.status === 503 && !previous && !pinned &&
@@ -59,12 +69,25 @@
       }
       throw error
     }
+    if (!tutorial) {
+      try {
+        if (response.headers.get('X-Media-Plan') !== '2') throw failed()
+        const raw = response.headers.get('X-Media-Page')
+        if (!raw || raw.length > 4096) throw failed()
+        const plan = validate(JSON.parse(raw), range, false)
+        if (pinned && (!plan.immutable || !plan.used || response.headers.get('X-Media-Replay') !== 'pinned')) throw failed()
+        if (previous && Object.keys(previous).some(k => JSON.stringify(previous[k]) !== JSON.stringify(plan[k]))) throw failed()
+        return { plan, response, timing: response.headers.get('Server-Timing') }
+      } catch (error) {
+        response.body?.cancel().catch(() => {})
+        throw error
+      }
+    }
     if (response.headers.get('X-Media-Plan') !== '1') throw failed()
-    const plan = validate(await response.json(), range)
+    const plan = validate(await response.json(), range, true)
     if (pinned && (!plan.immutable || plan.used !== true ||
         response.headers.get('X-Media-Replay') !== 'pinned')) throw failed()
-    const address = new URL(request.url)
-    if (address.pathname === '/api/help/tutorial/video') {
+    if (tutorial) {
       const revision = address.searchParams.get('v')
       if (!sha.test(revision) || plan.validator !== '"' + revision + '"' || !plan.immutable ||
           !plan.hashes || !new URL(plan.url).pathname.endsWith('/' + revision + '.mp4')) throw failed()
@@ -76,10 +99,10 @@
     return { plan, timing: response.headers.get('Server-Timing') }
   }
 
-  async function bytes(plan, signal) {
+  async function bytes({ plan, response: scoped }, signal) {
     const { from, to, size, etag, type, hashes } = plan
     const range = 'bytes=' + from + '-' + to
-    const response = await fetch(plan.url, {
+    const response = scoped || await fetch(plan.url, {
       headers: { Range: range }, credentials: 'omit', mode: 'cors', redirect: 'error',
       cache: 'no-store', referrerPolicy: 'no-referrer', signal,
     })
@@ -135,8 +158,12 @@
     const signal = request.signal
     let initial
     try {
-      initial = await describe(request, range, null, signal)
+      initial = await describe(request, range, null, AbortSignal.any([signal, AbortSignal.timeout(12500)]))
     } catch (error) {
+      if (error.fault === 'integrity') {
+        notify({ id: crypto.randomUUID(), fault: 'integrity', status: 206, started: performance.timeOrigin + started,
+          result: 409, renewed: false, integrityMismatch: true })
+      }
       if (error.fault !== 'plan') throw error
       const first = error.original || { id: crypto.randomUUID(), fault: 'plan', status: 503 }
       const incident = { ...first, started: performance.timeOrigin + started }
@@ -159,9 +186,10 @@
           lease.addEventListener('abort', cancel, { once: true })
         })
         lease.throwIfAborted()
-        const { plan, timing } = await describe(request, range, null, lease, true)
+        const renewed = await describe(request, range, null, lease, true)
+        const { plan, timing } = renewed
         lease.throwIfAborted()
-        const data = await bytes(plan, lease)
+        const data = await bytes(renewed, lease)
         lease.throwIfAborted()
         notify({ ...incident, start: plan.start, end: plan.end, result: 206, renewed: true })
         return { plan, timing, data: data.subarray(plan.start - plan.from, plan.end - plan.from + 1) }
@@ -184,7 +212,7 @@
       }
     }
     try {
-      data = await bytes(plan, AbortSignal.any([signal, AbortSignal.timeout(10000)]))
+      data = await bytes(initial, AbortSignal.any([signal, AbortSignal.timeout(10000)]))
     } catch (error) {
       if (signal.aborted) throw error
       const fault = error.fault || (error.name === 'TimeoutError' ? 'timeout' : error instanceof TypeError ? 'reset' : '')
@@ -206,7 +234,7 @@
         if (!fault || fault === 'integrity' || !plan.immutable || plan.used || budget <= 0 || (wait && wait !== '0')) throw error
         const lease = AbortSignal.any([signal, AbortSignal.timeout(budget)])
         const next = await describe(request, range, plan, lease)
-        data = await bytes(next.plan, lease)
+        data = await bytes(next, lease)
         if (error.prefix?.some((v, i) => v !== data[i])) throw failed()
         lease.throwIfAborted()
         notify({ ...incident, result: 206, renewed: true })
@@ -433,6 +461,9 @@
     }
     if (event.data === 'tutorial-range-capability' && event.origin === self.location.origin) {
       event.ports[0]?.postMessage('tutorial-range-v1')
+    }
+    if (event.data === 'media-range-capability-v2' && event.origin === self.location.origin) {
+      event.ports[0]?.postMessage('media-range-v2')
     }
     if (event.data === 'media-range-capability' && event.origin === self.location.origin) {
       event.ports[0]?.postMessage('media-range-v1')

@@ -16,6 +16,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ReviewCapabilities } from '@/lib/review-capabilities'
+import type { PlanCapability } from '@/lib/team-entitlements'
+import { EnterpriseUpgradeDialog } from '@/components/EnterpriseUpgradeDialog'
 import ReviewLayout from '@/components/review/ReviewLayout'
 import ShareReviewLeftSidebar from '@/components/share/ShareReviewLeftSidebar'
 import { cn } from '@/lib/utils'
@@ -51,7 +53,13 @@ export interface ReviewWorkspaceProps {
   /** 分享入口的地址 slug（CommentSection 走分享接口时用），后台入口为 null。 */
   projectSlug?: string | null
   isGuest?: boolean
-  defaultQuality?: '720p' | '1080p' | '2160p'
+  defaultQuality?: '720p' | '1080p'
+  planCapabilities?: {
+    canPlay1080p?: boolean
+    canPlaySourceQuality?: boolean
+    canDownloadAssets?: boolean
+    canUseInternalComments?: boolean
+  }
   clientName?: string
   clientEmail?: string | null
   /** 后台入口当前登录账号；批注署名与乐观更新要用，分享入口为 null。 */
@@ -131,7 +139,7 @@ function latestByName(videos: any[], name: string) {
 
 function hasPlaybackUrl(video: any): boolean {
   return Boolean(
-    video?.hlsUrl720p || video?.streamUrl720p || video?.streamUrl1080p || video?.streamUrl2160p
+    video?.hlsUrl720p || video?.streamUrl720p || video?.streamUrl1080p
   )
 }
 
@@ -139,6 +147,7 @@ function VideoReviewWorkspace(props: ReviewWorkspaceProps) {
   const {
     project, videos, videosByName, thumbnailsByName, activeVideoName, comments,
     capabilities, source, shareToken = null, projectSlug = null, isGuest = false, defaultQuality = '720p',
+    planCapabilities,
     clientName = '', clientEmail = null, adminUser = null, recipients = [], allowClientAssetUpload = false,
     isPasswordProtected = false, identity, actions, hideComments = false, commentPanelAvailable = true, slots,
     initialSeekTime, initialVideoIndex, followLatestVersion = true, focusCommentId = null, restrictCommentsToLatestVersion = false, smtpConfigured = false, hidePlayerDownload = false,
@@ -164,6 +173,7 @@ function VideoReviewWorkspace(props: ReviewWorkspaceProps) {
   const [knownVideos, setKnownVideos] = useState<Map<string, any>>(() => new Map())
   const [pinnedVideoId, setPinnedVideoId] = useState<string | null>(null)
   const [videoMenuOpen, setVideoMenuOpen] = useState(false)
+  const [upgradeFeature, setUpgradeFeature] = useState<PlanCapability | null>(null)
   const resolvedMenuOpen = drawerOpen !== undefined ? drawerOpen : videoMenuOpen
   const handleCloseDrawer = () => {
     if (onDrawerOpenChange) {
@@ -191,7 +201,7 @@ function VideoReviewWorkspace(props: ReviewWorkspaceProps) {
       )
   const stableVideos = useMemo(() => {
     return videos.map((video: any) => {
-      if (hasPlaybackUrl(video)) return video
+      if (video.previewRequestFinished || hasPlaybackUrl(video)) return video
       const previous = knownVideos.get(video.id)
       if (!previous) return video
       return {
@@ -199,7 +209,6 @@ function VideoReviewWorkspace(props: ReviewWorkspaceProps) {
         hlsUrl720p: previous.hlsUrl720p || '',
         streamUrl720p: previous.streamUrl720p || '',
         streamUrl1080p: previous.streamUrl1080p || '',
-        streamUrl2160p: previous.streamUrl2160p || '',
       }
     })
   }, [videos, knownVideos])
@@ -215,14 +224,16 @@ function VideoReviewWorkspace(props: ReviewWorkspaceProps) {
         }
       }
       for (const video of videos) {
-        if (!hasPlaybackUrl(video)) continue
+        if (!hasPlaybackUrl(video)) {
+          if (video.previewRequestFinished && next.delete(video.id)) changed = true
+          continue
+        }
         const previous = next.get(video.id)
         if (
           !previous ||
           previous.hlsUrl720p !== video.hlsUrl720p ||
           previous.streamUrl720p !== video.streamUrl720p ||
-          previous.streamUrl1080p !== video.streamUrl1080p ||
-          previous.streamUrl2160p !== video.streamUrl2160p
+          previous.streamUrl1080p !== video.streamUrl1080p
         ) {
           next.set(video.id, video)
           changed = true
@@ -262,7 +273,21 @@ function VideoReviewWorkspace(props: ReviewWorkspaceProps) {
     </>
   ) : undefined
 
-  return <ReviewLayout
+  const canPlay1080p = planCapabilities?.canPlay1080p ?? true
+  const canPlaySourceQuality = planCapabilities?.canPlaySourceQuality ?? true
+  const canUseInternalComments = planCapabilities?.canUseInternalComments ?? true
+  const isExternalVisitor = source === 'share' && capabilities.role !== 'MANAGER' && capabilities.role !== 'MEMBER'
+
+  return <>
+    <EnterpriseUpgradeDialog
+      open={Boolean(upgradeFeature)}
+      onOpenChange={(open) => { if (!open) setUpgradeFeature(null) }}
+      feature={upgradeFeature ?? 'enterprise_upgrade'}
+      teamId={isExternalVisitor ? null : (project.team?.id ?? null)}
+      teamName={isExternalVisitor ? null : (project.team?.name ?? null)}
+      isExternalVisitor={isExternalVisitor}
+    />
+    <ReviewLayout
     mediaKind="video"
     stageRevision={videos.length}
     railOffset={railOffset}
@@ -407,6 +432,9 @@ function VideoReviewWorkspace(props: ReviewWorkspaceProps) {
            projectId={project.id}
            projectStatus={project.status as any}
            defaultQuality={defaultQuality}
+           canPlay1080p={canPlay1080p}
+           canPlaySourceQuality={canPlaySourceQuality}
+           onRestrictedQuality={(feature) => setUpgradeFeature(feature)}
            projectTitle={project.title}
            projectDescription={isGuest ? undefined : project.description ?? undefined}
            clientName={clientName}
@@ -475,6 +503,8 @@ function VideoReviewWorkspace(props: ReviewWorkspaceProps) {
         showToggleButton={false}
         showVisibilitySelector={capabilities.canSetCommentVisibility}
         visibilitySelectorDisabled={!capabilities.canSetCommentVisibility}
+        canUseInternalComments={canUseInternalComments}
+        onInternalCommentRestricted={() => setUpgradeFeature('internal_comments')}
         showComposer={showCommentPanel}
         infoContent={(
           <ReviewInfoPanel
@@ -493,4 +523,5 @@ function VideoReviewWorkspace(props: ReviewWorkspaceProps) {
       />
     ) : undefined}
   />
+  </>
 }

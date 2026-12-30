@@ -1,3 +1,5 @@
+import { canIssueHls } from '@/lib/plan-hls'
+import { previewSelection, resolvePlanPreview } from '@/lib/resolve-plan-preview'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { getShareAuth } from '@/lib/auth'
@@ -11,9 +13,13 @@ import { logShareDenial, requestEndpoint } from '@/lib/share-auth'
 import { isSourceQualityPlaybackEnabled } from '@/lib/settings'
 import { trackSourceQualityEvent } from '@/lib/source-quality-analytics'
 import { canPlaySourceQuality } from '@/lib/video-playback'
+import { isLocal1080AllowedForDimensions } from '@/lib/playback-quality'
+import { getProjectTeamEntitlements, planEntitlementDeniedResponse } from '@/lib/team-entitlements'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+
+const SHARE_ALLOWED_QUALITIES = new Set(['thumbnail', 'hls', '720p', '1080p', 'source', 'original'])
 
 export async function GET(
   request: NextRequest,
@@ -32,6 +38,9 @@ export async function GET(
 
   if (!videoId) {
     return NextResponse.json({ error: shareMessages?.videoIdRequired || 'videoId is required' }, { status: 400 })
+  }
+  if (!SHARE_ALLOWED_QUALITIES.has(quality)) {
+    return NextResponse.json({ error: 'Unsupported quality' }, { status: 400 })
   }
 
   const shareAuth = await getShareAuth(request)
@@ -70,19 +79,14 @@ export async function GET(
   const video = await prisma.video.findUnique({
     where: { id: videoId, status: { not: 'ROLLED_BACK' } },
     select: {
-      id: true,
+      ...previewSelection,
       projectId: true,
-      approved: true,
-      status: true,
       thumbnailPath: true,
       name: true,
       folderId: true,
-      originalStoragePath: true,
       originalFileName: true,
       codec: true,
-      sourceQualityPath: true,
       sourceQualityError: true,
-      project: { select: { watermarkEnabled: true, applyPreviewLut: true } },
     },
   })
 
@@ -92,6 +96,45 @@ export async function GET(
 
   if (!(await isVideoInShareScope(resolved.policy, project.id, video))) {
     return NextResponse.json({ error: shareMessages?.accessDenied || 'Access denied' }, { status: 403 })
+  }
+
+  if (quality === 'hls') {
+    const team = await getProjectTeamEntitlements(project.id)
+    if (!team || !await canIssueHls(video.hlsPath, team.canPlay1080p)) {
+      return NextResponse.json({ error: '当前没有可用的合规预览', code: 'HLS_PREVIEW_UNAVAILABLE' }, { status: 403 })
+    }
+  }
+
+  if (quality === '1080p' || quality === 'source' || quality === 'original') {
+    const entitlements = await getProjectTeamEntitlements(project.id)
+    if (quality === '1080p' && entitlements && !entitlements.canPlay1080p) {
+      return planEntitlementDeniedResponse('hd_1080_playback', {
+        teamId: entitlements.teamId,
+        currentPlan: entitlements.displayPlan,
+      })
+    }
+    if (quality === '1080p' && !isLocal1080AllowedForDimensions(video.width, video.height)) {
+      return NextResponse.json(
+        { error: '1080P rendition is unavailable for this video resolution', code: 'QUALITY_UNAVAILABLE' },
+        { status: 403 }
+      )
+    }
+    if (quality === 'source' && entitlements && !entitlements.canPlaySourceQuality) {
+      return planEntitlementDeniedResponse('source_quality_playback', {
+        teamId: entitlements.teamId,
+        currentPlan: entitlements.displayPlan,
+      })
+    }
+    if (quality === 'original' && entitlements && !entitlements.canDownloadAssets) {
+      return planEntitlementDeniedResponse('asset_download', {
+        teamId: entitlements.teamId,
+        currentPlan: entitlements.displayPlan,
+      })
+    }
+  }
+
+  if ((quality === '1080p' || quality === '720p') && !await resolvePlanPreview(video, quality, true)) {
+    return NextResponse.json({ error: '预览尚未就绪，请稍后重试', code: 'PREVIEW_NOT_READY' }, { status: 409 })
   }
 
   if (quality === 'original' && !accessCheck.isAdmin && accessCheck.isGuest) {
@@ -127,8 +170,9 @@ export async function GET(
       sessionId,
       {
         shareId: token,
-        playbackChain: ['720p', '1080p', '2160p', 'source'].includes(quality)
+        playbackChain: ['720p', '1080p', 'source'].includes(quality)
           ? shareContext.playbackChain : undefined,
+        policyFingerprint: shareContext.policyFingerprint,
         permissions: linkPermissions(resolved.policy),
         sourceQualityAllowed: quality === 'source',
         skipCacheCheck: quality === 'source' || force ? true : undefined,

@@ -6,6 +6,8 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import Link from 'next/link'
+import { openEnterpriseSupport } from '@/lib/enterprise-support'
+import { PLAN_ENTITLEMENT_ERROR_CODE } from '@/lib/plan-errors'
 import AdminVideoManager from '@/components/AdminVideoManager'
 import OverlayMenu from '@/components/OverlayMenu'
 import { SharedHover } from '@/components/ui/SharedHover'
@@ -276,7 +278,7 @@ type ProjectOverlayState = { kind: 'settings'; section: ProjectSettingsSection }
  * 报倒计时就等于报一个谁也改不了的旧日期。停用那一档灰字标红。
  */
 function TeamExpiryText() {
-  const [state, setState] = useState<{ plan: string; days: string; danger: boolean } | null>(null)
+  const [state, setState] = useState<{ plan: string; days: string; danger: boolean; tipTitle: string; tipBody: string } | null>(null)
   const [tipOpen, setTipOpen] = useState(false)
   const tipPresence = usePresence(tipOpen, 140)
 
@@ -288,25 +290,38 @@ function TeamExpiryText() {
       const team = (data.teams || []).find((item: any) => item.team.id === data.activeTeamId) || data.teams?.[0]
       if (!team || cancelled) return
       const current = team.team
-      // 内测期没有到期这回事。另外五处（团队页／概览／切换器／顶栏／运营后台）10-01 就收敛成
-      // 「已停用／长期有效」，而 `subscriptionExpiresAt` 现在没有任何界面写得到（写它的那套计费
-      // 在 src/disabled-billing/，不进构建）——这里再报倒计时，报的是一个谁也改不了的旧日期，
-      // 还顺带把人指向「团队设置里调整到期时间」那枚根本不存在的控件。
       const disabled = current.status === 'DISABLED'
+      const isEnterprise = Boolean(current.entitlements?.isEnterprise)
+      const hasLegacy = Boolean(current.entitlements?.hasLegacyEntitlement)
+      const planLabel = disabled ? '已停用' : isEnterprise ? '企业版' : '免费版'
+      const statusText = disabled
+        ? '已停用'
+        : isEnterprise
+          ? '长期有效'
+          : hasLegacy
+            ? '原内测权益已保留'
+            : '长期有效'
+      const tipTitle = disabled ? '团队已停用' : isEnterprise ? '企业版团队' : hasLegacy ? '免费版（原内测权益已保留）' : '免费版团队'
+      const tipBody = disabled
+        ? '团队已被平台停用，请联系平台管理员。'
+        : isEnterprise
+          ? '已开通企业版，支持 1080P 与原画质审阅、下载及内部评论。'
+          : hasLegacy
+            ? '存量老团队已保留原有高清/原画质审阅、下载与内部评论权益。'
+            : '免费版支持 720P 逐帧审阅与公开评论；如需 1080P、原画质、下载或内部评论，可联系客服开通企业版。'
       if (!cancelled) setState({
-        plan: disabled ? '已停用' : '免费内测',
-        days: disabled ? '已停用' : '长期有效',
+        plan: planLabel,
+        days: statusText,
         danger: disabled,
+        tipTitle,
+        tipBody,
       })
     }).catch(() => {})
     return () => { cancelled = true }
   }, [])
 
   if (!state) return null
-  const tipTitle = state.plan === '已停用' ? '团队已停用' : '团队长期有效'
-  const tipBody = state.plan === '已停用'
-    ? '团队已被平台停用，请联系平台管理员。'
-    : '内测期不限时，也不会因为到期被停用。'
+  const { tipTitle, tipBody } = state
   return (
     <span className="relative flex shrink-0 items-center gap-2">
       <span
@@ -320,7 +335,7 @@ function TeamExpiryText() {
         </svg>
         团队
         <span className="opacity-60">•</span>
-        免费内测
+        {state.plan}
       </span>
       <span className={`text-xs ${state.danger ? 'font-medium text-destructive' : 'text-muted-foreground'}`}>{state.days}</span>
       {tipPresence.mounted && (
@@ -1471,6 +1486,17 @@ function ProjectWorkspace({ id }: { id: string }) {
       const response = await apiFetch(`/api/videos/${video.id}/download-token`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
       const data = await response.json().catch(() => ({}))
       if (!response.ok || !data.url) {
+        if (data?.code === PLAN_ENTITLEMENT_ERROR_CODE) {
+          const confirmed = await appConfirm({
+            title: '下载功能为企业版专属权益',
+            message: '当前团队为免费版，不支持视频与审阅素材下载。是否联系客服开通企业版？',
+            confirmLabel: '联系客服开通',
+          })
+          if (confirmed) {
+            openEnterpriseSupport({ teamId: project?.teamId, teamName: project?.team?.name, feature: 'asset_download' })
+          }
+          return
+        }
         appAlert(data.error || '生成下载链接失败')
         return
       }
@@ -1488,6 +1514,17 @@ function ProjectWorkspace({ id }: { id: string }) {
     })
     const data = await response.json().catch(() => ({}))
     if (!response.ok || !data.url) {
+      if (data?.code === PLAN_ENTITLEMENT_ERROR_CODE) {
+        const confirmed = await appConfirm({
+          title: '文件夹打包下载为企业版专属权益',
+          message: '当前团队为免费版，不支持文件夹打包下载。是否联系客服开通企业版？',
+          confirmLabel: '联系客服开通',
+        })
+        if (confirmed) {
+          openEnterpriseSupport({ teamId: project?.teamId, teamName: project?.team?.name, feature: 'asset_download' })
+        }
+        return
+      }
       appAlert(data.error || '生成打包下载链接失败')
       return
     }
@@ -1812,6 +1849,9 @@ function ProjectWorkspace({ id }: { id: string }) {
               )}
               <VideoPlayer
                 videos={reviewStreams}
+                canPlay1080p={project.teamEntitlements?.canPlay1080p ?? false}
+                canPlaySourceQuality={project.teamEntitlements?.canPlaySourceQuality ?? false}
+                onRestrictedQuality={feature => openEnterpriseSupport({ teamId: project.teamId, teamName: project.team?.name, feature })}
                 fillContainer={true}
                 projectId={project.id}
                 projectStatus={project.status}

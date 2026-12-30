@@ -33,6 +33,7 @@ import { useTranslations } from 'next-intl'
 import VideoReviewStatusSelect from '@/components/VideoReviewStatusSelect'
 import { FeishuPushButton } from '@/components/FeishuPushButton'
 import { useStorageProvider } from '@/components/StorageConfigProvider'
+import { normalizePlaybackQuality } from '@/lib/playback-quality'
 
 const MAX_TOKEN_FETCH_ATTEMPTS = 2
 const TOKEN_FETCH_RETRY_BASE_MS = 120
@@ -42,12 +43,6 @@ const COMMENT_REFRESH_INTERVAL_MS = 30_000
 // a mint older than this is refused by /api/content even though the cache still
 // hands the player a URL.
 const STREAM_TOKEN_MAX_AGE_MS = 10 * 60_000
-
-const QUALITY_PROBE_ORDER: Record<'720p' | '1080p' | '2160p', Array<'720p' | '1080p' | '2160p'>> = {
-  '720p': ['720p', '1080p', '2160p'],
-  '1080p': ['1080p', '720p', '2160p'],
-  '2160p': ['2160p', '1080p', '720p'],
-}
 
 // Approval/review status changes do not change the media source. Keep them
 // out of this signature so a status action can update the shell without
@@ -171,7 +166,7 @@ function AdminReviewPage({ id }: { id: string }) {
   const [viewMode, setViewMode] = useState<ShareViewMode>('grid')
 
   useEffect(() => { setViewMode(loadShareViewMode()) }, [])
-  const [defaultQuality, setDefaultQuality] = useState<'720p' | '1080p' | '2160p'>('720p')
+  const [defaultQuality, setDefaultQuality] = useState<'720p' | '1080p'>('720p')
   const [activeVideoName, setActiveVideoName] = useState<string>('')
   const [activeVideos, setActiveVideos] = useState<any[]>([])
   const [activeVideosRaw, setActiveVideosRaw] = useState<any[]>([])
@@ -448,7 +443,6 @@ function AdminReviewPage({ id }: { id: string }) {
             // already-issued URLs so status updates never reset the source.
             streamUrl720p: video.streamUrl720p || nextVideo.streamUrl720p || '',
             streamUrl1080p: video.streamUrl1080p || nextVideo.streamUrl1080p || '',
-            streamUrl2160p: video.streamUrl2160p || nextVideo.streamUrl2160p || '',
             hlsUrl720p: supportsHls ? (video.hlsUrl720p || nextVideo.hlsUrl720p || '') : '',
             thumbnailUrl: video.thumbnailUrl || nextVideo.thumbnailUrl || null,
           }
@@ -483,7 +477,10 @@ function AdminReviewPage({ id }: { id: string }) {
         // MP4-only result from a transient HLS token failure, otherwise the
         // player can silently remain on the progressive fallback for the rest
         // of the session.
-        if (!supportsHls || cached.video.hlsUrl720p) {
+        if ((!supportsHls || cached.video.hlsUrl720p) &&
+            cached.video.local1080Status === video.local1080Status &&
+            cached.video.hasSourceQuality === video.hasSourceQuality &&
+            cached.video.hasProgressivePlayback === video.hasProgressivePlayback) {
           tokenizedById.set(video.id, cached.video)
           return
         }
@@ -491,58 +488,31 @@ function AdminReviewPage({ id }: { id: string }) {
       }
 
       try {
-        const qualityOrder = QUALITY_PROBE_ORDER[defaultQuality]
-        const streamTokens: Record<'720p' | '1080p' | '2160p', string> = {
-          '720p': '',
-          '1080p': '',
-          '2160p': '',
-        }
-
-        // HLS and the preferred progressive rendition are independent. Start
-        // both together, then probe lower renditions only when needed.
-        const hasHls = Boolean(video.hlsPath)
-        const hasProgressivePlayback = !hasHls || Boolean(
-          video.preview2160Path ||
-          video.preview1080Path ||
-          video.preview720Path ||
-          video.cleanPreview2160Path ||
-          video.cleanPreview1080Path ||
-          video.cleanPreview720Path,
-        )
-        const [tokenHls, preferredToken, tokenSource, local1080Token] = await Promise.all([
-          supportsHls && hasHls ? fetchAdminVideoTokenWithRetry(video.id, 'hls', sessionId, signal) : Promise.resolve(''),
-          hasProgressivePlayback
-            ? fetchAdminVideoTokenWithRetry(video.id, qualityOrder[0], sessionId, signal)
+        // Mint each advertised tier independently. Switching quality must
+        // not require probing a different resolution on a failed request.
+        const [streamTokenHls, streamToken720p, sourceToken, streamToken1080p] = await Promise.all([
+          supportsHls && video.hlsPath ? fetchAdminVideoTokenWithRetry(video.id, 'hls', sessionId, signal) : Promise.resolve(''),
+          video.hasProgressivePlayback !== false
+            ? fetchAdminVideoTokenWithRetry(video.id, '720p', sessionId, signal)
             : Promise.resolve(''),
           video.hasSourceQuality
             ? fetchAdminVideoTokenWithRetry(video.id, 'source', sessionId, signal).catch(() => '')
             : Promise.resolve(''),
-          hasProgressivePlayback && video.local1080Status === 'READY' && qualityOrder[0] !== '1080p'
-            ? fetchAdminVideoTokenWithRetry(video.id, '1080p', sessionId, signal)
+          video.local1080Status === 'READY'
+            ? fetchAdminVideoTokenWithRetry(video.id, '1080p', sessionId, signal).catch(() => '')
             : Promise.resolve(''),
         ])
         if (signal?.aborted) return
-        streamTokens[qualityOrder[0]] = preferredToken
-        if (local1080Token) streamTokens['1080p'] = local1080Token
-
-        if (!preferredToken && hasProgressivePlayback) {
-          for (const quality of qualityOrder.slice(1)) {
-            if (signal?.aborted) return
-            const streamToken = await fetchAdminVideoTokenWithRetry(video.id, quality, sessionId, signal)
-            streamTokens[quality] = streamToken
-            if (streamToken) break
-          }
-        }
 
         const tokenized = {
           ...video,
           // Resolve a non-default 720p choice on demand, outside the startup path.
           requestPreview720: (abort: AbortSignal) => fetchAdminVideoToken(video.id, '720p', abort),
-          streamUrl720p: streamTokens['720p'] ? `/api/content/${streamTokens['720p']}` : '',
-          hlsUrl720p: tokenHls ? `/api/content/${tokenHls}` : '',
-          streamUrl1080p: streamTokens['1080p'] ? `/api/content/${streamTokens['1080p']}` : '',
-          streamUrl2160p: streamTokens['2160p'] ? `/api/content/${streamTokens['2160p']}` : '',
-          sourceUrl: tokenSource ? `/api/content/${tokenSource}` : '',
+          previewRequestFinished: true,
+          streamUrl720p: streamToken720p ? `/api/content/${streamToken720p}` : '',
+          hlsUrl720p: streamTokenHls ? `/api/content/${streamTokenHls}` : '',
+          streamUrl1080p: streamToken1080p ? `/api/content/${streamToken1080p}` : '',
+          sourceUrl: sourceToken ? `/api/content/${sourceToken}` : '',
           // Downloads and thumbnails are requested independently when the
           // corresponding UI needs them; they should not delay playback.
           downloadUrl: null,
@@ -551,13 +521,13 @@ function AdminReviewPage({ id }: { id: string }) {
 
         const hasCacheablePlayback = supportsHls
           ? Boolean(tokenized.hlsUrl720p)
-          : Boolean(tokenized.streamUrl720p || tokenized.streamUrl1080p || tokenized.streamUrl2160p)
+          : Boolean(tokenized.streamUrl720p || tokenized.streamUrl1080p)
         if (hasCacheablePlayback) {
           tokenCacheRef.current.set(cacheKey, { video: tokenized, mintedAt: Date.now() })
         }
         tokenizedById.set(video.id, tokenized)
       } catch {
-        tokenizedById.set(video.id, video)
+        if (!signal?.aborted) tokenizedById.set(video.id, { ...video, previewRequestFinished: true })
       }
     })
 
@@ -572,19 +542,22 @@ function AdminReviewPage({ id }: { id: string }) {
   // can fix by reloading: drop this video's cached mint and sign a fresh one so
   // the player remounts on its own. Returning false hands the refusal back to
   // the player, which then says so.
-  const recoverStreamAuth = useCallback(async (videoId: string, kind?: import('@/lib/hls-lease').StreamKind) => {
+  const recoverStreamAuth = useCallback(async (videoId: string, kind?: import('@/lib/hls-lease').StreamKind, manualPreviewRetry = false) => {
     tokenCacheRef.current.delete(`${sessionIdRef.current}:${videoId}:${defaultQuality}`)
     const video = activeVideosRawRef.current.find((item: any) => item.id === videoId)
     if (!video) return false
+    if (kind === '2160p') return false
     if (kind) {
       const fresh = await fetchAdminVideoToken(videoId, kind, undefined, true)
-      return fresh ? '/api/content/' + fresh : false
+      return fresh && activeVideosRawRef.current.includes(video) ? '/api/content/' + fresh : false
     }
 
-    const [refreshed] = await fetchTokensForVideos([video], 1)
-    if (!refreshed || refreshed === video || refreshed.id !== videoId) return false
-    if (!refreshed.hlsUrl720p && !refreshed.streamUrl720p &&
-        !refreshed.streamUrl1080p && !refreshed.streamUrl2160p) return false
+    // A 720p copy may have been prepared since the page loaded. On explicit
+    // retry ask the server again, even when the original metadata lacked it.
+    const candidate = manualPreviewRetry ? { ...video, hasProgressivePlayback: true } : video
+    const [refreshed] = await fetchTokensForVideos([candidate], 1)
+    if (!refreshed || refreshed === candidate || refreshed.id !== videoId || !activeVideosRawRef.current.includes(video)) return false
+    if (!refreshed.hlsUrl720p && !refreshed.streamUrl720p && !refreshed.streamUrl1080p) return false
 
     setActiveVideos((current: any[]) => current.map((item: any) => (
       item.id === videoId ? refreshed : item
@@ -643,8 +616,8 @@ function AdminReviewPage({ id }: { id: string }) {
             const transformedData = transformProjectData(projectData)
             setProject(transformedData)
 
-            // Use the project's configured preview quality for playback.
-            setDefaultQuality(projectData.previewResolution || '720p')
+            // Use the project's configured preview quality for playback (normalized to 720p/1080p).
+            setDefaultQuality(normalizePlaybackQuality(projectData.previewResolution, projectData.teamEntitlements?.canPlay1080p ?? true))
             // The project response contains video/project metadata only.
             // Load the comment tree separately so a large
             // history cannot delay the project/video shell.
@@ -1145,6 +1118,7 @@ function AdminReviewPage({ id }: { id: string }) {
       shareToken={null}
       allowClientAssetUpload={capabilities.canAttachFiles}
       defaultQuality={defaultQuality}
+      planCapabilities={project.teamEntitlements}
       clientName={clientDisplayName}
       isPasswordProtected={project.hasSharePassword}
       actions={{

@@ -1,3 +1,4 @@
+import { tutorialPreview } from './plan-preview'
 import { randomBytes } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import { encrypt } from '@/lib/encryption'
@@ -30,22 +31,20 @@ export async function seedTeamOnboardingProject(tx: Prisma.TransactionClient, { 
       status: 'IN_REVIEW',
       watermarkEnabled: false,
       skipTranscoding: true,
-      previewResolution: '2160p',
+      previewResolution: '720p',
       enableRevisions: true,
       authMode: 'PASSWORD',
       sharePassword: encrypt(randomBytes(24).toString('base64url')),
       videos: { create: {
         name: ONBOARDING_TUTORIAL_TITLE,
-        version: 1, versionLabel: 'v1', status: 'READY', uploadProgress: 100, processingProgress: 100,
+        version: 1, versionLabel: 'v1', status: 'READY', local1080Status: 'READY', uploadProgress: 100, processingProgress: 100,
         originalFileName: '教程.mp4', fileType: 'video/mp4', originalFileSize: BigInt(media.fileSize),
         duration: media.duration, width: media.width, height: media.height, fps: media.fps, codec: media.codec,
         originalStoragePath: media.videoStoragePath,
-        preview2160Path: media.videoStoragePath,
-        preview1080Path: media.videoStoragePath,
-        preview720Path: media.videoStoragePath,
-        cleanPreview2160Path: media.videoStoragePath,
-        cleanPreview1080Path: media.videoStoragePath,
-        cleanPreview720Path: media.videoStoragePath,
+        preview1080Path: tutorialPreview(media.videoStoragePath, '1080p'),
+        preview720Path: tutorialPreview(media.videoStoragePath, '720p'),
+        cleanPreview1080Path: tutorialPreview(media.videoStoragePath, '1080p'),
+        cleanPreview720Path: tutorialPreview(media.videoStoragePath, '720p'),
         thumbnailPath: media.thumbnailStoragePath,
         uploadedBy: creatorUserId,
       } },

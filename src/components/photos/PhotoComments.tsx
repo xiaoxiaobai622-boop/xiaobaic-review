@@ -1,5 +1,6 @@
 'use client'
 
+import { openEnterpriseSupport } from '@/lib/enterprise-support'
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslations } from 'next-intl'
 import { Check, Globe, MessageSquare, Paperclip, Pencil, Trash2, X } from 'lucide-react'
@@ -30,6 +31,7 @@ type Comment = {
 }
 
 export default function PhotoComments({ projectId, photo, token, shareToken, byGroup, canComment, canAttach, canDownload, internal,
+  canUseInternalComments = true, onInternalCommentRestricted,
   draft, onDraft, onFocus, onChange, onRequireLogin, latestRestricted, reviewPanel }: {
   projectId: string
   photo: PhotoRecord
@@ -40,6 +42,8 @@ export default function PhotoComments({ projectId, photo, token, shareToken, byG
   canAttach: boolean
   canDownload: boolean
   internal: boolean
+  canUseInternalComments?: boolean
+  onInternalCommentRestricted?: () => void
   draft: Shape[]
   onDraft: (shapes: Shape[]) => void
   onFocus: (id: string, shapes: Shape[]) => void
@@ -114,6 +118,7 @@ export default function PhotoComments({ projectId, photo, token, shareToken, byG
   }
 
   function renderComment(comment: Comment, isReply = false) {
+    const readOnly = !canUseInternalComments && comment.visibility === 'INTERNAL'
     return <article key={comment.id} className={`min-w-0 border-b border-border/70 py-3 ${isReply ? 'ml-3 pl-3 border-l' : ''}`}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
         <span className="font-semibold">{comment.authorName || t('reviewer')}</span>
@@ -126,13 +131,13 @@ export default function PhotoComments({ projectId, photo, token, shareToken, byG
       <div className="photo-comment-content mt-1.5 break-words text-sm leading-relaxed [overflow-wrap:anywhere]" dangerouslySetInnerHTML={{ __html: comment.content }} />
       {canDownload && comment.assets?.map(asset => <a className="mt-1 flex items-center gap-1 truncate text-xs underline" key={asset.id} href={photoContentUrl(token, comment.photoId, 'download', asset.id)}><Paperclip className="h-3 w-3 shrink-0" />{asset.originalFileName || asset.fileName}</a>)}
       <SharedHover className="mt-1 flex flex-wrap items-center gap-1">
-        {canComment && !isReply && <Button size="sm" variant="ghost" data-hover-item="" className="h-7 px-2 text-xs hover:bg-transparent" onClick={() => {
+        {!readOnly && canComment && !isReply && <Button size="sm" variant="ghost" data-hover-item="" className="h-7 px-2 text-xs hover:bg-transparent" onClick={() => {
           setAttachments([])
           setReply(comment)
           onFocus(comment.photoId, comment.annotations?.shapes ?? [])
         }}><MessageSquare className="mr-1 h-3 w-3" />{t('reply')}</Button>}
-        {canComment && <Button size="icon" variant={comment.resolved ? 'secondary' : 'ghost'} data-hover-item="" className="h-7 w-7 hover:bg-transparent" aria-label={t(comment.resolved ? 'reopen' : 'resolve')} title={t(comment.resolved ? 'reopen' : 'resolve')} onClick={() => void act(comment, 'PATCH')}><Check className="h-3.5 w-3.5" /></Button>}
-        {comment.canDelete && <Button size="icon" variant="ghost" data-hover-item="" className="h-7 w-7 hover:bg-transparent" aria-label={t('deleteComment')} title={t('deleteComment')} onClick={() => void act(comment, 'DELETE')}><Trash2 className="h-3.5 w-3.5" /></Button>}
+        {!readOnly && canComment && <Button size="icon" variant={comment.resolved ? 'secondary' : 'ghost'} data-hover-item="" className="h-7 w-7 hover:bg-transparent" aria-label={t(comment.resolved ? 'reopen' : 'resolve')} title={t(comment.resolved ? 'reopen' : 'resolve')} onClick={() => void act(comment, 'PATCH')}><Check className="h-3.5 w-3.5" /></Button>}
+        {!readOnly && comment.canDelete && <Button size="icon" variant="ghost" data-hover-item="" className="h-7 w-7 hover:bg-transparent" aria-label={t('deleteComment')} title={t('deleteComment')} onClick={() => void act(comment, 'DELETE')}><Trash2 className="h-3.5 w-3.5" /></Button>}
       </SharedHover>
       {comment.replies?.map(item => renderComment(item, true))}
     </article>
@@ -169,6 +174,7 @@ export default function PhotoComments({ projectId, photo, token, shareToken, byG
       currentVideoRestricted={Boolean(latestRestricted)} restrictionMessage={t('onlyLatestComment')}
       commentsDisabled={photo.status !== 'READY'}
       visibility={visibility} onVisibilityChange={setVisibility} showVisibilitySelector={internal}
+      canUseInternalComments={canUseInternalComments} onInternalCommentRestricted={onInternalCommentRestricted ?? (() => openEnterpriseSupport({ feature: 'internal_comments' }))}
       mentionCandidates={roster} mentionedUserIds={mentions} onMentionedUserIdsChange={setMentions} attachmentAction={attachmentAction} sendInsideComposer />
     {error && <p role="alert" className="px-1 text-xs text-destructive">{error}</p>}
   </div>

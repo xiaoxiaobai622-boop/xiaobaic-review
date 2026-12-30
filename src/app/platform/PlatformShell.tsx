@@ -57,7 +57,9 @@ function PlatformConsole({ children, pathname }: { children: React.ReactNode; pa
                   key={href}
                   href={href}
                   aria-current={active ? 'page' : undefined}
-                  className={`flex min-w-0 items-center gap-2 rounded-md px-3 py-2.5 text-sm transition-colors lg:w-full ${active ? 'bg-primary-visible font-medium text-primary' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}
+                  className={`flex min-w-0 items-center gap-2 rounded-md px-3 py-2.5 text-sm transition-colors lg:w-full [@media(any-pointer:coarse)]:min-h-[50px] ${active
+                    ? 'bg-primary-visible font-medium text-[color:color-mix(in_srgb,hsl(var(--primary))_55%,hsl(var(--foreground)))]'
+                    : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}
                 >
                   <Icon className="h-4 w-4" />
                   {label}

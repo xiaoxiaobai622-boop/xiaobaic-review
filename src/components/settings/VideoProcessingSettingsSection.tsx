@@ -1,3 +1,4 @@
+import { normalizePlaybackQuality } from '@/lib/playback-quality'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -140,14 +141,13 @@ export function VideoProcessingSettingsSection({
       {!defaultSkipTranscoding && (
       <div className="space-y-3 border p-4 rounded-lg bg-muted/30">
         <Label>{t('videoProcessing.previewResolution')}</Label>
-        <Select value={defaultPreviewResolution} onValueChange={setDefaultPreviewResolution}>
+        <Select value={normalizePlaybackQuality(defaultPreviewResolution)} onValueChange={setDefaultPreviewResolution}>
           <SelectTrigger>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="720p">{t('videoProcessing.resolution720')}</SelectItem>
             <SelectItem value="1080p">{t('videoProcessing.resolution1080')}</SelectItem>
-            <SelectItem value="2160p">{t('videoProcessing.resolution2160')}</SelectItem>
           </SelectContent>
         </Select>
         <p className="text-xs text-muted-foreground">

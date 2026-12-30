@@ -96,14 +96,14 @@ export default async function WhatsNewIndexPage() {
           <section className="mt-10 rounded-[20px] border border-border bg-card px-6 py-10 sm:px-8">
             <h2 className="text-lg font-semibold text-foreground">当前公开发布的迭代说明</h2>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
-              新的公开版本说明发布后会在此汇总展示。你也可以先查看已上线的功能说明、内测公告与团队选型指南：
+              新的公开版本说明发布后会在此汇总展示。你也可以先查看已上线的功能说明、套餐说明与团队选型指南：
             </p>
             <div className="mt-6 grid gap-4 sm:grid-cols-3">
               <Link
                 href="/news/beta"
                 className="rounded-xl border border-border bg-background p-4 transition-colors hover:border-foreground/30"
               >
-                <p className="text-sm font-semibold text-foreground">成长计划内测公告</p>
+                <p className="text-sm font-semibold text-foreground">套餐说明</p>
                 <p className="mt-1 text-xs leading-5 text-muted-foreground">了解 10 GB 存储空间、5 人席位与扩容申请方式。</p>
               </Link>
               <Link

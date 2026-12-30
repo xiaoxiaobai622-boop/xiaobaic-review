@@ -1,3 +1,4 @@
+import { currentStudioMediaGrant, type StudioMediaGrant } from '@/lib/studio-media-grant'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma, LIVE_VIDEO } from '@/lib/db'
 import { getRedis, consumeTokenAtomically } from '@/lib/redis'
@@ -6,6 +7,7 @@ import { buildZipEntryName, contentDispositionAttachment } from '@/lib/download-
 import { ZipArchive } from 'archiver'
 import { Readable } from 'stream'
 import { logError } from '@/lib/logging'
+import { requireProjectCapability } from '@/lib/team-entitlements'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -18,7 +20,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     const raw = await redis.get(tokenKey)
     if (!raw) return NextResponse.json({ error: 'Invalid or expired download link' }, { status: 403 })
 
-    const tokenData = JSON.parse(raw) as {
+    const tokenData = JSON.parse(raw) as StudioMediaGrant & {
       projectId: string
       videos: Array<{ id: string; name: string; versionLabel: string; path: string; fileName: string }>
     }
@@ -28,25 +30,31 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     })
     if (!project) return NextResponse.json({ error: 'Project not found' }, { status: 404 })
 
+    if (!await currentStudioMediaGrant(tokenData, tokenData.projectId, 'download')) {
+      return NextResponse.json({ error: 'Access denied' }, { status: 403 })
+    }
+    const planDenied = await requireProjectCapability(tokenData.projectId, 'asset_download')
+    if (planDenied) return planDenied
+
     const consumed = await consumeTokenAtomically(redis, tokenKey, raw)
     if (!consumed) return NextResponse.json({ error: 'Invalid or expired download link' }, { status: 403 })
 
     // A video trashed after the token was issued must not leak into the archive.
-    const liveIds = new Set((await prisma.video.findMany({
+    const livePaths = new Map((await prisma.video.findMany({
       where: {
         id: { in: tokenData.videos.map((video) => video.id) },
         projectId: tokenData.projectId,
         ...LIVE_VIDEO,
       },
-      select: { id: true },
-    })).map((video) => video.id))
+      select: { id: true, originalStoragePath: true },
+    })).map((video) => [video.id, video.originalStoragePath] as const))
 
     const archive = new ZipArchive({ store: true })
     archive.on('error', (error) => logError('[DOWNLOAD] Selection ZIP archive error:', error))
     const takenEntryNames = new Set<string>()
     let appendedCount = 0
     for (const video of tokenData.videos) {
-      if (!liveIds.has(video.id)) continue
+      if (livePaths.get(video.id) !== video.path) continue
       try {
         const stream = await downloadFile(video.path)
         archive.append(stream, { name: buildZipEntryName(takenEntryNames, video.name, video.versionLabel, video.fileName) })

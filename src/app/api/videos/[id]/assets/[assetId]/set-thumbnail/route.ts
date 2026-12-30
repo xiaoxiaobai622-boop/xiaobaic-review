@@ -4,11 +4,10 @@ import { requireProjectAction } from '@/lib/project-authorization'
 import { rateLimit } from '@/lib/rate-limit'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import { logError } from '@/lib/logging'
-import { teamProjectStorageKey } from '@/lib/storage-keys'
+import { currentCoverSelection, prepareVideoCover, releaseVideoCover, systemCover } from '@/lib/video-cover'
+import { LIVE_PROJECT } from '@/lib/project-recycle-policy'
 
 export const runtime = 'nodejs'
-
-const THUMBNAIL_FILE_TYPES = ['image/jpeg', 'image/png', 'image/jpg']
 
 // POST /api/videos/[id]/assets/[assetId]/set-thumbnail - Set asset as video thumbnail
 export async function POST(
@@ -34,11 +33,12 @@ export async function POST(
 
   try {
     const body = await request.json()
-    const action = body.action || 'set'
+    const action = body.action ?? 'set'
+    if (action !== 'set' && action !== 'remove') return NextResponse.json({ error: 'Invalid action' }, { status: 400 })
 
-    const video = await prisma.video.findUnique({
-      where: { id: videoId },
-      select: { projectId: true },
+    const video = await prisma.video.findFirst({
+      where: { id: videoId, project: LIVE_PROJECT, status: { not: 'ROLLED_BACK' } },
+      select: { id: true, projectId: true, thumbnailPath: true, originalStoragePath: true, project: { select: { teamId: true } } },
     })
 
     if (!video) {
@@ -47,54 +47,37 @@ export async function POST(
     const access = await requireProjectAction(request, video.projectId, 'edit')
     if (access instanceof Response) return access
 
-    if (action === 'remove') {
-      const project = await prisma.project.findUnique({ where: { id: video.projectId }, select: { teamId: true } })
-      if (!project) return NextResponse.json({ error: 'Project not found' }, { status: 404 })
-      const systemThumbnailPath = teamProjectStorageKey(project.teamId, video.projectId, 'videos', videoId, 'thumbnail.jpg')
-
-      await prisma.video.update({
-        where: { id: videoId },
-        data: {
-          thumbnailPath: systemThumbnailPath,
-        },
-      })
-
-      return NextResponse.json({
-        success: true,
-        message: videoMessages.thumbnailReverted || 'Reverted to system-generated thumbnail',
-      })
-    }
-
-    const asset = await prisma.videoAsset.findUnique({
-      where: { id: assetId },
-      select: { videoId: true, fileType: true, storagePath: true },
-    })
-
-    if (!asset || asset.videoId !== videoId) {
+    const asset = action === 'set' ? await prisma.videoAsset.findUnique({ where: { id: assetId } }) : null
+    if (action === 'set' && asset?.videoId !== video.id) {
       return NextResponse.json(
         { error: videoMessages.assetNotFoundForVideo || 'Asset not found or does not belong to this video' },
         { status: 404 }
       )
     }
-
-    // fileType is only populated once the TUS upload completes.
-    if (!THUMBNAIL_FILE_TYPES.includes(asset.fileType.toLowerCase())) {
+    const key = asset ? await prepareVideoCover(video, asset) : systemCover(video)
+    if (!key) {
       return NextResponse.json(
-        { error: videoMessages.invalidThumbnailFileType || 'Only JPG and PNG images can be set as thumbnails' },
+        { error: videoMessages.invalidThumbnailFileType || 'Select a completed standalone JPEG or PNG image' },
         { status: 400 }
       )
     }
 
-    await prisma.video.update({
-      where: { id: videoId },
-      data: {
-        thumbnailPath: asset.storagePath,
-      },
+    // Image preparation may overlap deletion, attachment to a comment or
+    // another editor selecting a new image. Publish only against our snapshot.
+    const selected = await prisma.video.updateMany({
+      where: currentCoverSelection(video, asset),
+      data: { thumbnailPath: key },
     })
-
+    if (!selected.count) {
+      if (asset) await releaseVideoCover({ ...video, thumbnailPath: key })
+      return NextResponse.json({ error: 'Cover source changed, reload and retry' }, { status: 409 })
+    }
+    await releaseVideoCover(video)
     return NextResponse.json({
       success: true,
-      message: videoMessages.thumbnailUpdated || 'Thumbnail updated successfully',
+      message: action === 'remove'
+        ? videoMessages.thumbnailReverted || 'Reverted to system-generated thumbnail'
+        : videoMessages.thumbnailUpdated || 'Thumbnail updated successfully',
     })
   } catch (error) {
     logError('Error setting asset as thumbnail:', error)

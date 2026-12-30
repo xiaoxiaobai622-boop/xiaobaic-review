@@ -10,7 +10,9 @@ import { LIVE_PROJECT } from './project-recycle-policy'
 
 type DbClient = PrismaClient | Prisma.TransactionClient
 
-export function projectAccessWhere(user: AuthUser, teamId?: string | null): Prisma.ProjectWhereInput {
+type ProjectViewerContext = Pick<AuthUser, 'id' | 'authorizedTeamId' | 'teamRole' | 'projectAccessScope'>
+
+export function projectAccessWhere(user: ProjectViewerContext, teamId?: string | null): Prisma.ProjectWhereInput {
   const scopedTeamId = teamId || user.authorizedTeamId
   return {
     ...LIVE_PROJECT,
@@ -72,7 +74,7 @@ async function loadFolderRestrictions(db: DbClient, teamId: string) {
  * a folder restriction is inherited by its subtree, and its projects stay
  * visible only to their ProjectMembers and team OWNER/ADMIN.
  */
-export async function projectAccessWhereWithFolders(user: AuthUser, teamId?: string | null): Promise<Prisma.ProjectWhereInput> {
+export async function projectAccessWhereWithFolders(user: ProjectViewerContext, teamId?: string | null): Promise<Prisma.ProjectWhereInput> {
   const base = projectAccessWhere(user, teamId)
   if (user.teamRole === 'OWNER' || user.teamRole === 'ADMIN') return base
 
@@ -96,6 +98,15 @@ export async function projectAccessWhereWithFolders(user: AuthUser, teamId?: str
   }
 }
 
+export async function isProjectFolderRestricted(
+  db: DbClient,
+  project: { teamId: string; groupId: string | null },
+): Promise<boolean> {
+  if (!project.groupId) return false
+  const rows = await loadFolderRestrictions(db, project.teamId)
+  return restrictedFolderIds(rows).includes(project.groupId)
+}
+
 /** True when the project sits in a restricted folder and this user is neither a member nor a team admin. */
 export async function projectFolderAccessDenied(
   db: DbClient,
@@ -106,8 +117,7 @@ export async function projectFolderAccessDenied(
   if (!project.groupId) return false
   if (user.teamRole === 'OWNER' || user.teamRole === 'ADMIN') return false
   if (hasProjectMembership) return false
-  const rows = await loadFolderRestrictions(db, project.teamId)
-  return restrictedFolderIds(rows).includes(project.groupId)
+  return isProjectFolderRestricted(db, project)
 }
 
 function projectAccessWhereForUser(user: AuthUser, projectId: string): Prisma.ProjectWhereInput {
@@ -285,6 +295,7 @@ export async function findAccessibleVideo(
   projectId: string
   status: string
   originalStoragePath: string
+  hlsPath: string | null
   originalFileName: string
   codec: string | null
   sourceQualityPath: string | null
@@ -302,6 +313,7 @@ export async function findAccessibleVideo(
       projectId: true,
       status: true,
       originalStoragePath: true,
+      hlsPath: true,
       originalFileName: true,
       codec: true,
       sourceQualityPath: true,
@@ -449,7 +461,10 @@ export async function verifyProjectAccess(
   isAuthenticated: boolean
   isGuest?: boolean
   permissions?: string[]
+  studioUserId?: string
   shareTokenSessionId?: string
+  shareId?: string
+  policyFingerprint?: string
   shareFailure?: ShareTokenFailure
   errorResponse?: NextResponse
 }> {
@@ -475,6 +490,7 @@ export async function verifyProjectAccess(
       isAdmin: true,
       isAuthenticated: true,
       permissions: ['view', 'comment', 'download', 'approve', 'attach'],
+      studioUserId: currentUser.id,
       shareTokenSessionId: currentUser.sessionId
         ? `admin:${currentUser.sessionId}`
         : `member:${currentUser.id}`,
@@ -588,6 +604,8 @@ export async function verifyProjectAccess(
     isGuest,
     permissions,
     shareTokenSessionId: shareContext.sessionId,
+    shareId: shareContext.shareId,
+    policyFingerprint: shareContext.policyFingerprint,
   }
 }
 

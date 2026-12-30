@@ -134,7 +134,7 @@ model Team {
   avatarUrl   String?
   status      String   @default("ACTIVE")
   createdById String
-  subscriptionPlan       String   @default("TRIAL")
+  subscriptionPlan       String   @default("FREE")
   subscriptionStartedAt  DateTime @default(now())
   subscriptionExpiresAt  DateTime?
   createdBy   User     @relation("TeamCreator", fields: [createdById], references: [id], onDelete: Restrict)
@@ -152,8 +152,42 @@ model Team {
   projectGroups   ProjectGroup[]
   orders          Order[]
   auditEvents     TeamAuditEvent[]
+  betaGift        TeamBetaGift?
 
   @@index([createdById])
+}
+
+// One durable campaign receipt survives audit retention, team deletion and rollback.
+model BetaGiftCampaign {
+  id             String    @id
+  batchId        String    @unique
+  cutoffAt       DateTime
+  startsAt       DateTime
+  expiresAt      DateTime
+  manifestSha256 String
+  issuedCount    Int
+  actor          String
+  reason         String
+  createdAt      DateTime  @default(now())
+  rolledBackAt   DateTime?
+  rollbackActor  String?
+  rollbackReason String?
+  gifts          TeamBetaGift[]
+}
+
+model TeamBetaGift {
+  teamId        String    @id
+  campaignId    String
+  teamCreatedAt DateTime
+  basis         String
+  createdAt     DateTime  @default(now())
+  revokedAt     DateTime?
+  revokedBy     String?
+  revokeReason  String?
+  team          Team             @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  campaign      BetaGiftCampaign @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+
+  @@index([campaignId])
 }
 
 model PlatformFeature {

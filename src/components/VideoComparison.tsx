@@ -42,21 +42,18 @@ interface VideoComparisonProps {
   projectId?: string
   videoVersions: Video[]
   open?: boolean
-  defaultQuality?: '720p' | '1080p' | '2160p'
+  defaultQuality?: '720p' | '1080p'
   defaultVersionA?: number
   defaultVersionB?: number
   comments?: VideoComparisonComment[]
   onClose: () => void
 }
 
-function getVideoFallbackUrl(video: Video, quality: '720p' | '1080p' | '2160p'): string {
-  if (quality === '2160p') {
-    return (video as any).streamUrl2160p || (video as any).streamUrl1080p || (video as any).streamUrl720p || ''
-  }
+function getVideoFallbackUrl(video: Video, quality: '720p' | '1080p'): string {
   if (quality === '1080p') {
-    return (video as any).streamUrl1080p || (video as any).streamUrl720p || (video as any).streamUrl2160p || ''
+    return (video as any).streamUrl1080p || (video as any).streamUrl720p || ''
   }
-  return (video as any).streamUrl720p || (video as any).streamUrl1080p || (video as any).streamUrl2160p || ''
+  return (video as any).streamUrl720p || (video as any).streamUrl1080p || ''
 }
 
 function progressiveQuality(video: Video, url: string) {

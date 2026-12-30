@@ -1,3 +1,5 @@
+import { protectCommentAttachments } from '@/lib/comment-attachment-retention'
+import { releaseVideoCover } from '@/lib/video-cover'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma, LIVE_COMMENT } from '@/lib/db'
 import { rateLimit } from '@/lib/rate-limit'
@@ -9,6 +11,7 @@ import { cancelCommentNotification } from '@/lib/comment-helpers'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import { SHARE_ERROR_CODES } from '@/lib/share-error-codes'
 import { logShareDenial, requestEndpoint, shareTokenFromPath } from '@/lib/share-auth'
+import { requireProjectCapability } from '@/lib/team-entitlements'
 export const runtime = 'nodejs'
 
 function logCommentPermissionDenial(request: NextRequest) {
@@ -132,6 +135,15 @@ export async function PATCH(
 
     if (!await canAccessCommentHost(request, comment, access.isAdmin) || !await getCurrentUserFromRequest(request)) return notAvailable()
 
+    if (
+      body.visibility === 'INTERNAL' ||
+      comment.visibility === 'INTERNAL' ||
+      comment.parent?.visibility === 'INTERNAL'
+    ) {
+      const planDenied = await requireProjectCapability(project.id, 'internal_comments')
+      if (planDenied) return planDenied
+    }
+
     // Resolving is a shared workflow toggle: any signed-in account with comment
     // access may flip it. Author/team checks stay on DELETE.
     const updated = await prisma.comment.update({
@@ -223,13 +235,25 @@ export async function DELETE(
       )
     }
 
-    // Cancel any pending notifications for this comment
-    await cancelCommentNotification(id)
+    // Deleting a public parent must not cascade into read-only internal replies.
+    const internal = existingComment.visibility === 'INTERNAL' || existingComment.parent?.visibility === 'INTERNAL' ||
+      Boolean(await prisma.comment.count({ where: { parentId: id, visibility: 'INTERNAL' } }))
+    if (internal) {
+      if (!access.isAdmin) return notAvailable()
+      const denied = await requireProjectCapability(existingComment.projectId, 'internal_comments')
+      if (denied) return denied
+    }
 
-    // Delete the comment and its replies (cascade)
-    await prisma.comment.delete({
-      where: { id },
+    const result = await prisma.$transaction(async tx => {
+      const protectedThread = await protectCommentAttachments(tx, id, existingComment, internal)
+      if (!protectedThread) return null
+      await tx.comment.delete({ where: { id } })
+      return protectedThread
     })
+    if (!result) return notAvailable()
+    // A rolled-back deletion must not invalidate pending notifications.
+    await cancelCommentNotification(id)
+    if (result.cover) await releaseVideoCover(result.cover)
 
     // Return success - client will refresh to get updated comments
     return NextResponse.json({ success: true })

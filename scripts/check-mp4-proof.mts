@@ -42,19 +42,21 @@ for (const damaged of [false, true, false]) {
   }
   runInNewContext(code, {
     self: scope, crypto: globalThis.crypto, URL, Headers, Response, AbortSignal, performance, ReadableStream,
-    fetch: async (address: string) => {
-      if (address === request.url) {
-        plans++
-        return Response.json({
-          url: 'https://media.vidx.cn/fixture?auth_key=1-' + 'a'.repeat(24) + '-0-' + 'b'.repeat(32),
-          type: 'video/mp4', etag, validator: etag, identity, immutable: true,
-          size, start: 0, from: 0, to: size - 1, end: size - 1, hashes: blocks.hashes,
-        }, { headers: { 'X-Media-Plan': '1' } })
+    fetch: async (address: string, init: RequestInit) => {
+      // Both plan and body must come from a single, live same-origin read.
+      assert.equal(address, request.url)
+      assert.equal(init.redirect, 'error')
+      assert.equal(new Headers(init.headers).get('X-Media-Plan'), '2')
+      plans++
+      const plan = {
+        type: 'video/mp4', etag, validator: etag, identity, immutable: true, used: false,
+        size, start: 0, from: 0, to: size - 1, end: size - 1, hashes: blocks.hashes,
       }
       gets++
       const body = Uint8Array.from(good)
       if (damaged) body[block + 16] ^= 1
       return new Response(body, { status: 206, headers: {
+        'X-Media-Plan': '2', 'X-Media-Page': JSON.stringify(plan),
         'Content-Type': 'video/mp4', ETag: etag, 'Content-Length': String(size),
         'Content-Range': 'bytes 0-' + (size - 1) + '/' + size,
       } })

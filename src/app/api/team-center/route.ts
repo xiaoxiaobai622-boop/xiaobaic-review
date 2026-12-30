@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db'
 import { getCurrentUserFromRequest } from '@/lib/auth'
 import { getRequestedTeamId } from '@/lib/team-access'
 import { phoneWhereOrNone } from '@/lib/phone-field'
+import { getTeamEntitlementsBatch, toTeamEntitlementSummary } from '@/lib/team-entitlements'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -96,11 +97,18 @@ export async function GET(request: NextRequest) {
     }),
   ])
 
-  const teams = memberships.map((membership) => ({
-    role: membership.role,
-    memberSince: membership.createdAt,
-    team: membership.team,
-  }))
+  const entitlementsByTeam = await getTeamEntitlementsBatch(memberships.map((m) => m.team.id))
+  const teams = memberships.map((membership) => {
+    const resolved = entitlementsByTeam.get(membership.team.id)
+    return {
+      role: membership.role,
+      memberSince: membership.createdAt,
+      team: {
+        ...membership.team,
+        entitlements: resolved ? toTeamEntitlementSummary(resolved) : undefined,
+      },
+    }
+  })
 
   const requestedTeamId = getRequestedTeamId(request)
   let activeTeamId: string | null

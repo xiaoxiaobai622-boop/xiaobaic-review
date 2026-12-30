@@ -1,4 +1,5 @@
 import crypto from 'crypto'
+import { isShareLinkActive, isVideoInShareScope, resolveShareMetadata, sharePolicyFingerprint } from './share-links'
 import { NextRequest } from 'next/server'
 import { prisma } from './db'
 import { logError, logMessage } from './logging'
@@ -6,7 +7,7 @@ import { getClientIpAddress, maskEmail } from './utils'
 import { getClientSessionTimeoutSeconds } from './settings'
 import { getRedis } from './redis'
 import { isShareSessionRevoked, isShareLinkRevoked } from './session-invalidation'
-import { isAdminSessionRevoked } from './studio-session-registry'
+import { currentStudioMediaGrant } from './studio-media-grant'
 
 type CachedValue<T> = { value: T; expiresAt: number }
 type SecuritySettingsResult = {
@@ -33,9 +34,8 @@ const securitySettingsCache: CachedValue<SecuritySettingsResult> = {
 
 const MAX_IDLE_TOUCH_DELAY_MS = 10_000
 // A minted content token is renewed while it keeps being used, but never past
-// this absolute deadline, so a long review cannot outlive the mint. It matches
-// the CDN stream URL lifetime handed out by /api/content.
-const TOKEN_MAX_LIFETIME_SECONDS = 4 * 60 * 60
+// this absolute deadline. An origin lease cannot extend a viewer's rights.
+export const TOKEN_MAX_LIFETIME_SECONDS = 4 * 60 * 60
 // This map can only suppress a redundant EXPIRE. A hit may never
 // authorize a request or substitute for a live session and link check.
 const nextIdleTouch = new Map<string, number>()
@@ -45,14 +45,23 @@ function permissionsFingerprint(permissions?: string[]): string {
   return permissions?.length ? permissions.toSorted().join('+') : 'none'
 }
 
+type VideoGrantOptions = {
+  playbackChain?: string
+  studioUserId?: string
+  skipCacheCheck?: boolean
+  shareId?: string
+  policyFingerprint?: string
+  permissions?: string[]
+  sourceQualityAllowed?: boolean
+  assetId?: string
+}
+
 export async function getCachedVideoAccessToken(
   videoId: string,
   projectId: string,
   quality: string,
   sessionId: string,
-  permissions?: string[],
-  assetId?: string,
-  playbackChain?: string
+  { permissions, assetId, shareId, policyFingerprint, studioUserId, playbackChain }: VideoGrantOptions = {},
 ): Promise<string | null> {
   const redis = getRedis()
   const cacheKey = `video_token_cache:${sessionId}:${videoId}:${quality}:${permissionsFingerprint(permissions)}:${assetId ?? 'none'}`
@@ -66,7 +75,9 @@ export async function getCachedVideoAccessToken(
   // transfer another viewer's continuation proof, in either direction.
   try {
     const live = JSON.parse(tokenData) as VideoAccessToken
-    if (live.videoId !== videoId || live.projectId !== projectId || live.quality !== quality ||
+    if (!Number.isFinite(live.createdAt) || Date.now() - live.createdAt >= TOKEN_MAX_LIFETIME_SECONDS * 1000 ||
+        live.shareId !== shareId || live.studioUserId !== studioUserId || live.policyFingerprint !== policyFingerprint ||
+        live.videoId !== videoId || live.projectId !== projectId || live.quality !== quality ||
         live.sessionId !== sessionId || live.assetId !== assetId || live.playbackChain !== playbackChain ||
         permissionsFingerprint(live.permissions) !== permissionsFingerprint(permissions)) return null
     return cachedToken
@@ -82,6 +93,7 @@ interface VideoAccessToken {
   createdAt: number
   isAdmin: boolean
   playbackChain?: string
+  studioUserId?: string
   // Asset-scoped tokens may read that one asset (inline preview or download);
   // playback tokens must never be able to point at an arbitrary asset id.
   assetId?: string
@@ -89,12 +101,42 @@ interface VideoAccessToken {
   // reach the bytes, not only the page, and the project id is too coarse: a
   // project can carry several live links.
   shareId?: string
+  policyFingerprint?: string
   // Download is authorized by the link, so the permission must travel with the
   // token that can turn into a download. Playback does not consult this list.
   permissions?: string[]
   // Source-quality bytes are a separate playback capability. Old tokens and
   // preview tokens must not become source-quality streams by changing a URL.
   sourceQualityAllowed?: boolean
+}
+
+// Check on every application request, even when a mint lookup is warm.
+// Earlier unbound visitor URLs must be minted again with the current policy.
+export async function currentMediaGrant(data: {
+  projectId: string; sessionId: string; isAdmin: boolean; shareId?: string; policyFingerprint?: string
+  studioUserId?: string; quality?: string; videoId?: string
+}) {
+  if (!data.shareId) {
+    const action = !data.quality || data.quality === 'original' ? 'download' : 'view'
+    return data.isAdmin === true && currentStudioMediaGrant(data, data.projectId, action)
+  }
+  if (!data.policyFingerprint) return false
+  const [{ project, policy }, revoked, sessionRevoked] = await Promise.all([
+    resolveShareMetadata(data.shareId),
+    isShareLinkRevoked(data.shareId),
+    isShareSessionRevoked(data.sessionId),
+  ])
+  if (revoked || sessionRevoked || !project || project.id !== data.projectId || !policy ||
+      !isShareLinkActive(policy) || sharePolicyFingerprint(policy, project) !== data.policyFingerprint) return false
+  if (policy.scopeType === 'PROJECT') return true
+  // Moving a video out of a shared folder or renaming a version does not
+  // change the link itself. Recheck actual membership on byte and ZIP reads.
+  if (!data.videoId) return false
+  const video = await prisma.video.findFirst({
+    where: { id: data.videoId, projectId: project.id, status: { not: 'ROLLED_BACK' } },
+    select: { id: true, name: true, folderId: true },
+  })
+  return !!video && isVideoInShareScope(policy, project.id, video)
 }
 
 /**
@@ -107,12 +149,12 @@ export async function generateVideoAccessToken(
   quality: string,
   request: NextRequest,
   sessionId: string,
-  options?: { skipCacheCheck?: boolean; playbackChain?: string; shareId?: string; permissions?: string[]; sourceQualityAllowed?: boolean; assetId?: string },
+  options?: VideoGrantOptions,
 ): Promise<string> {
   const redis = getRedis()
 
   if (!options?.skipCacheCheck) {
-    const cachedToken = await getCachedVideoAccessToken(videoId, projectId, quality, sessionId, options?.permissions, options?.assetId, options?.playbackChain)
+    const cachedToken = await getCachedVideoAccessToken(videoId, projectId, quality, sessionId, options)
     if (cachedToken) {
       return cachedToken
     }
@@ -128,7 +170,9 @@ export async function generateVideoAccessToken(
     sessionId,
     ipAddress,
     createdAt: Date.now(),
-    isAdmin: sessionId.startsWith('admin:'),
+    isAdmin: !options?.shareId && !!options?.studioUserId,
+    studioUserId: options?.studioUserId,
+    policyFingerprint: options?.policyFingerprint,
     assetId: options?.assetId,
     shareId: options?.shareId,
     playbackChain: options?.playbackChain,
@@ -192,7 +236,6 @@ export async function verifyVideoAccessToken(
 
   if (!Number.isFinite(tokenData.createdAt) ||
       now - tokenData.createdAt >= TOKEN_MAX_LIFETIME_SECONDS * 1000) return null
-  const isAdminSession = tokenData.isAdmin === true
 
   if (tokenData.sessionId !== sessionId) {
     await logSecurityEvent({
@@ -208,20 +251,7 @@ export async function verifyVideoAccessToken(
     return null
   }
 
-  if (tokenData.shareId && await isShareLinkRevoked(tokenData.shareId)) return null
-
-  if (isAdminSession) {
-    const adminSessionId = tokenData.sessionId.startsWith('admin:')
-      ? tokenData.sessionId.slice('admin:'.length)
-      : ''
-    if (!adminSessionId || await isAdminSessionRevoked(adminSessionId)) return null
-  } else if (
-    !tokenData.sessionId.startsWith('none:') &&
-    !tokenData.sessionId.startsWith('guest:') &&
-    await isShareSessionRevoked(tokenData.sessionId)
-  ) {
-    return null
-  }
+  if (!await currentMediaGrant(tokenData)) return null
 
   // A revoked studio session can retain its media token, and an account
   // sign-out can leave the link itself active. Always check both above.
