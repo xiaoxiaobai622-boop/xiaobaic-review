@@ -3,6 +3,7 @@
  * Clean, minimal, and easy to scan
  */
 
+import { displayBrand } from '@/lib/marketing/brand'
 import {
   escapeHtml,
   renderEmailButton,
@@ -69,7 +70,7 @@ interface AdminSummaryData {
  * Client notification summary
  */
 export async function generateNotificationSummaryEmail(data: NotificationSummaryData): Promise<{ subject: string; html: string }> {
-  const companyName = data.companyName || 'FrameReview'
+  const companyName = displayBrand(data.companyName, data.locale)
   const brand = getEmailBrand(data.accentColor)
   const emailMessages: Record<string, any> = await loadEmailMessages(data.locale || 'en').catch(() => ({}))
   const summaryMessages = emailMessages.clientActivitySummary || {}
@@ -176,7 +177,7 @@ export async function generateNotificationSummaryEmail(data: NotificationSummary
  * Admin summary - multi-project
  */
 export async function generateAdminSummaryEmail(data: AdminSummaryData): Promise<{ subject: string; html: string }> {
-  const companyName = data.companyName || 'FrameReview'
+  const companyName = displayBrand(data.companyName, data.locale)
   const brand = getEmailBrand(data.accentColor)
   const emailMessages: Record<string, any> = await loadEmailMessages(data.locale || 'en').catch(() => ({}))
   const summaryMessages = emailMessages.adminActivitySummary || {}

@@ -1,3 +1,4 @@
+import { displayBrand } from '@/lib/marketing/brand'
 import { NextRequest, NextResponse } from 'next/server'
 import { requirePlatformAdmin } from '@/lib/auth'
 import { rateLimit } from '@/lib/rate-limit'
@@ -76,7 +77,7 @@ export async function POST(request: NextRequest) {
     const templateType = type as EmailTemplateType
 
     const settings = await getEmailSettings(true)
-    const companyName = settings.companyName || 'Your Company'
+    const companyName = displayBrand(settings.companyName, locale)
     const appDomain = settings.appDomain || 'https://example.com'
     const brand = getEmailBrand(settings.accentColor)
     const emailHeaderStyle = settings.emailHeaderStyle || 'LOGO_AND_NAME'

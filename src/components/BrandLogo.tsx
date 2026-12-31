@@ -1,5 +1,6 @@
 'use client'
 
+import { BRAND } from '@/lib/marketing/brand'
 import { readPreference, writePreference } from '@/lib/optional-preferences'
 import { useEffect, useState } from 'react'
 import { cn } from '@/lib/utils'
@@ -13,7 +14,7 @@ type BrandLogoProps = {
 }
 
 /**
- * Displays a configured company logo, otherwise the 逐帧审阅 product mark.
+ * Displays a configured company logo, otherwise the product product mark.
  * Fetches brandingLogoPath from /api/settings/theme (cached in localStorage).
  */
 function BrandLogo({ size = 64, height, className, ariaHidden = false, alt }: BrandLogoProps) {
@@ -69,7 +70,7 @@ function BrandLogo({ size = 64, height, className, ariaHidden = false, alt }: Br
     // eslint-disable-next-line @next/next/no-img-element
     <img
       src="/brand/logo.png"
-      alt={alt ?? '逐帧审阅'}
+      alt={alt ?? BRAND.zh}
       width={resolvedHeight}
       height={resolvedHeight}
       className={cn('shrink-0 object-contain', className)}

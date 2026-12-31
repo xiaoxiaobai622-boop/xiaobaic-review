@@ -1,5 +1,6 @@
 'use client'
 
+import { BrandText } from '@/components/BrandText'
 import Link from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -23,7 +24,7 @@ export default function ShareNotFound() {
       </div>
       <div className="w-full max-w-md text-center">
         <BrandLogo height={64} className="mx-auto mb-4" />
-        <h1 className="text-3xl font-bold text-foreground mb-2">{tc('viTransfer')}</h1>
+        <h1 className="text-3xl font-bold text-foreground mb-2"><BrandText>{tc('viTransfer')}</BrandText></h1>
 
         <Card className="mt-6">
           <CardHeader className="text-center">

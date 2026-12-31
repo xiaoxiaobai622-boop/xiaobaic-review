@@ -49,7 +49,11 @@ const nextConfig = {
   async headers() {
     return [
       {
-        source: '/:path(brand|favicon|manifest\\.json|robots\\.txt|sw\\.js)/:rest*',
+        source: '/:path(manifest\\.json|platform\\.webmanifest|sw\\.js|og/brand-1200x630\\.png)',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=0, must-revalidate' }],
+      },
+      {
+        source: '/:path(brand|favicon|manifest\\.json|platform\\.webmanifest|robots\\.txt|sw\\.js)/:rest*',
         headers: [
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'X-Frame-Options', value: 'DENY' },

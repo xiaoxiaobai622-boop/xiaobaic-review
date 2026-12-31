@@ -1,6 +1,6 @@
 {
-  "name": "逐帧审阅",
-  "short_name": "逐帧审阅",
+  "name": "一帧一画",
+  "short_name": "一帧一画",
   "description": "专业视频审阅、版本管理与素材收录平台",
   "start_url": "/studio",
   "display": "standalone",

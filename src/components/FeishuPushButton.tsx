@@ -1,5 +1,6 @@
 'use client'
 
+import { BRAND } from '@/lib/marketing/brand'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Send, AlertTriangle, ChevronDown, ChevronUp, Check, RotateCcw, Loader2 } from 'lucide-react'
 import { Button } from './ui/button'
@@ -229,8 +230,8 @@ export function FeishuPushButton({ projectId, videoId, className = '', size = 'd
       if (data.totalComments === 0) {
         setError(
           videoId
-            ? '当前视频暂无逐帧审阅批注意见，无需推送。'
-            : '当前项目暂无逐帧审阅批注意见，无需推送。'
+            ? `当前视频暂无${BRAND.zh}的批注意见，无需推送。`
+            : `当前项目暂无${BRAND.zh}的批注意见，无需推送。`
         )
         setLoading(false)
         return

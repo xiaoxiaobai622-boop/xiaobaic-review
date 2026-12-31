@@ -1,12 +1,14 @@
+import { BRAND } from '@/lib/marketing/brand'
 import type { Metadata } from 'next'
 import PlatformShell from './PlatformShell'
 
 export const metadata: Metadata = {
+  title: { absolute: BRAND.platform },
   manifest: '/platform.webmanifest',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: '逐帧审阅 运营',
+    title: BRAND.platform,
   },
 }
 

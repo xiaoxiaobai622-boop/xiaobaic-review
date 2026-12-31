@@ -1,3 +1,4 @@
+import { getShareMetadata } from '@/lib/marketing/site-url'
 import type { Metadata } from 'next'
 import { headers } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
@@ -12,9 +13,8 @@ import HandoffLaunchClient from './HandoffLaunchClient'
 
 export const dynamic = 'force-dynamic'
 
-export const metadata: Metadata = {
-  title: { absolute: '逐帧审阅 - 不负每一帧热爱' },
-  robots: { index: false, follow: false },
+export async function generateMetadata(): Promise<Metadata> {
+  return getShareMetadata(false)
 }
 
 /**

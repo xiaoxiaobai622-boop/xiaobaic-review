@@ -290,7 +290,7 @@ try {
     'H2 滚动浮现改成局部类名，属性选择器清零')
   check(/try\s*\{[\s\S]{0,200}new THREE\.WebGLRenderer/.test(bends) && /catch/.test(bends),
     'H3 装饰层 WebGLRenderer 构造被 try 兜住（没有 WebGL 不许带崩整页）')
-  check(!/aria-label="逐帧审阅首页"/.test(client.match(/<section[^>]*/g)?.join('') || ''),
+  check(!/aria-label="一帧一画首页"/.test(client.match(/<section[^>]*/g)?.join('') || ''),
     'H4 首屏 section 不再和顶栏品牌共用同一个无障碍名')
 
   // ── 一·二、改动点 1＋3＋5（10-08 点单）：首屏真视频、背景铺满跟指针、减少动效停下来 ──

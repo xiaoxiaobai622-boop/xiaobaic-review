@@ -18,7 +18,7 @@ const readLocale = (lang: string): Record<string, Record<string, string>> =>
   JSON.parse(readFileSync(fileURLToPath(new URL(`src/locales/${lang}.json`, root)), 'utf8'))
 
 const LOCALES = ['zh', 'en', 'de', 'nl'] as const
-const BRAND = '逐帧审阅'
+const BRAND = '一帧一画'
 const failures: string[] = []
 let passed = 0
 

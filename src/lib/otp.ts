@@ -1,3 +1,4 @@
+import { displayBrand } from '@/lib/marketing/brand'
 import crypto from 'crypto'
 import { prisma } from './db'
 import { renderUnsubscribeSection, sendEmail, getEmailSettings, renderEmailShell, getEmailBrand, processTemplateContent } from './email'
@@ -196,7 +197,7 @@ export async function sendOTPEmail(
   locale: string = 'en'
 ): Promise<void> {
   const settings = await getEmailSettings()
-  const companyName = settings.companyName || 'FrameReview'
+  const companyName = displayBrand(settings.companyName, locale)
   const brand = getEmailBrand(settings.accentColor)
   const messages = await loadLocaleMessages(locale)
   const otpMessages = messages?.shareOtpEmail || {}

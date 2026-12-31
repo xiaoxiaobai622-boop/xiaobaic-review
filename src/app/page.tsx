@@ -20,6 +20,7 @@ export async function generateMetadata(): Promise<Metadata> {
     title: { absolute: BRAND.homeTitle },
     description: BRAND.homeDescription,
     keywords: [...BRAND.keywords],
+    twitter: { card: 'summary_large_image', title: BRAND.homeTitle, description: BRAND.homeDescription, images: [BRAND.ogImage] },
     alternates: { canonical: site },
     openGraph: {
       type: 'website',
@@ -29,7 +30,7 @@ export async function generateMetadata(): Promise<Metadata> {
       description: BRAND.homeDescription,
       url: site,
       // 与 `(marketing)/layout.tsx` 同一张图；换成 1200×630 的分享卡片图要另做一张素材。
-      images: [{ url: '/og/brand-1200x630.png', width: 1200, height: 630, alt: BRAND.zh }],
+      images: [{ url: BRAND.ogImage, width: 1200, height: 630, alt: BRAND.zh }],
     },
   }
 }

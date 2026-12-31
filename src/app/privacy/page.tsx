@@ -24,7 +24,7 @@ export async function generateMetadata(): Promise<Metadata> {
       type: 'website',
       locale: 'zh_CN',
       siteName: BRAND.zh,
-      images: [{ url: `${site}/og/brand-1200x630.png`, width: 1200, height: 630, alt: BRAND.zh }],
+      images: [{ url: `${site}${BRAND.ogImage}`, width: 1200, height: 630, alt: BRAND.zh }],
     },
   }
 }

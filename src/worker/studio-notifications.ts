@@ -14,7 +14,7 @@ import { logError, logMessage } from '../lib/logging'
 export async function processAdminNotifications() {
   try {
     const emailSettings = await getEmailSettings()
-    const companyName = emailSettings.companyName || 'FrameReview'
+    const companyName = emailSettings.companyName || undefined
 
     // Get admin notification settings
     const settings = await prisma.settings.findUnique({

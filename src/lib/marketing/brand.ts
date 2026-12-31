@@ -6,19 +6,22 @@
  * - `public/platform.webmanifest`
  * - `src/locales/{zh,en,de,nl}.json`
  * - `public/og/brand-1200x630.png`
- * - `content/marketing/*.md`（如正文中出现旧品牌名或对比口径）
+ * - `public/icon.svg`、`public/icons/*.svg` 的无障碍标签
+ * - 更新分享封面版本号及 Service Worker 缓存版本
  */
-const ZH = '逐帧审阅'
+const ZH = '一帧一画'
 const EN = 'FrameReview'
+const HOME_TITLE = `${ZH}｜在线视频审片与逐帧批注协作平台`
 
 export const BRAND = {
   zh: ZH,
   en: EN,
-  // 浏览器标签与搜索结果里那条不带页面名的标题（品类词前置，品牌词后置）
-  tabTitle: `在线视频审片与逐帧批注协作平台 | ${ZH}`,
-  homeTitle: `在线视频审片与逐帧批注协作平台 | ${ZH}`,
+  platform: `${ZH}运营后台`,
+  ogImage: '/og/brand-1200x630.png?v=b40187f6',
+  tabTitle: HOME_TITLE,
+  homeTitle: HOME_TITLE,
   titleTemplate: `%s | ${ZH}`,
-  description: '面向影视团队的在线审片、版本管理与素材收录平台',
+  description: `${ZH}是面向影视团队的在线审片、版本管理与素材收录平台`,
   icpNumber: '桂ICP备2026022852号-1',
   /**
    * 首页 meta description 的长版。百度结果页摘要约 78 个汉字、Google 约 150 字符，
@@ -55,6 +58,26 @@ export const BRAND = {
   /** 运营主体，与页脚、套餐说明、ICP 备案主体一致。 */
   legalName: '南宁轻创社科技有限公司',
 } as const
+
+/** 仅用于平台品牌设置的展示，兼容已有配置，保留自定义公司名。 */
+export function displayBrand(configured: string | null | undefined, locale: string = 'zh') {
+  if (configured?.trim() && !['逐帧审阅', '逐帧審閱', '逐幀審閱'].includes(configured.trim())) return configured
+  return locale === 'zh' ? BRAND.zh : BRAND.en
+}
+
+/** 静态分享预览只使用公开品牌信息，避免泄露受保护项目的名称或封面。 */
+const SHARE_TITLE = `${ZH} - 不负每一帧热爱`
+export const SHARE_METADATA = {
+  title: { absolute: SHARE_TITLE },
+  description: BRAND.description,
+  openGraph: {
+    siteName: ZH,
+    title: SHARE_TITLE,
+    description: BRAND.description,
+    images: [{ url: BRAND.ogImage, width: 1200, height: 630, alt: ZH }],
+  },
+  twitter: { card: 'summary_large_image' as const, title: SHARE_TITLE, description: BRAND.description, images: [BRAND.ogImage] },
+}
 
 /**
  * 「这个功能有没有」以 `content/marketing/` 的功能页为准；这张表里每一条都在那三篇或首页原文里出现过。

@@ -451,7 +451,7 @@ export async function flushPendingAdminNotifications(): Promise<void> {
     }
 
     const emailSettings = await getEmailSettings()
-    const companyName = emailSettings.companyName || 'FrameReview'
+    const companyName = emailSettings.companyName || undefined
     const projects = Object.values(projectGroups)
 
     // Each admin only gets the projects whose team they own/administer.
@@ -563,7 +563,7 @@ export async function flushPendingClientNotifications(projectId: string): Promis
     }
 
     const emailSettings = await getEmailSettings()
-    const companyName = emailSettings.companyName || 'FrameReview'
+    const companyName = emailSettings.companyName || undefined
     const notifications = validNotifications.map(n =>
       normalizeNotificationDataTimecode(n.data as any)
     )

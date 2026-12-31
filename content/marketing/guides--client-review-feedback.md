@@ -46,7 +46,7 @@
   ],
   "illustration": {
     "src": "/home/review-comments.webp",
-    "alt": "逐帧审阅的播放器、时间码和批注列表",
+    "alt": "{{brand}}的播放器、时间码和批注列表",
     "caption": "来源：本站现有产品界面截图。批注对应具体画面；客户能执行哪些操作，以分享链接权限为准。",
     "width": 1400,
     "height": 940

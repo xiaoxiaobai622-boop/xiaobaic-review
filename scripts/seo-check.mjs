@@ -67,7 +67,7 @@ const has = (b, re, label) => report(re.test(b), label)
 for (const p of [...PAGES.map(x => ({ ...x, kind: 'page' })), ...HUBS.map(path => ({ path, kind: 'hub' }))]) {
   const { status, body } = await html(p.path)
   if (status !== 200) { report(false, `${p.path} 返回 ${status}（期望 200）`); continue }
-  has(body, /<title>.*\| 逐帧审阅<\/title>/, `${p.path} title 含品牌后缀`)
+  has(body, /<title>.*\| 一帧一画<\/title>/, `${p.path} title 含品牌后缀`)
   has(body, /<meta name="description" content="[^"]{20,}"/, `${p.path} description ≥20 字`)
   // React 把 <link> 渲染成自闭合 `/>`，所以收尾两种写法都收。SITE+path 仍是字面量全等。
   has(body, new RegExp(`<link rel="canonical" href="${esc(SITE)}${esc(p.path)}"\\/?>`), `${p.path} canonical 用 SITE 前缀`)
@@ -126,7 +126,7 @@ for (const p of [...PAGES.map(x => x.path), ...HUBS, '/whats-new']) {
 const llms = await html('/llms.txt')
 report(llms.status === 200, '/llms.txt 返回 200')
 report((llms.res?.headers.get('content-type') ?? '').startsWith('text/plain'), '/llms.txt 是 text/plain')
-report(llms.body.startsWith('# 逐帧审阅（FrameReview）'), '/llms.txt 首行是品牌名')
+report(llms.body.startsWith('# 一帧一画（FrameReview）'), '/llms.txt 首行是品牌名')
 report(!/<\/?[a-z][a-z0-9]*>/i.test(llms.body), '/llms.txt 里没有 HTML 标记')
 for (const p of [...PAGES.map(x => x.path), ...HUBS, '/', '/terms', '/privacy', '/whats-new']) {
   // 首页那条现在不带尾斜杠（与 canonical 同形），用 `${SITE}${p}` 会退化成 `${SITE}/`
@@ -152,13 +152,13 @@ for (const p of ['/terms', '/privacy']) {
 const home = await html('/')
 report(home.status === 200 && /"@type":"Organization"/.test(home.body), '首页有 Organization 节点')
 const homeTitle = home.body.match(/<title>([^<]*)<\/title>/)?.[1] ?? ''
-report(homeTitle.startsWith('在线视频审片'), `首页 title 品类词前置（实测「${homeTitle}」）`)
+report(homeTitle === '一帧一画｜在线视频审片与逐帧批注协作平台', `首页 title 品牌词前置（实测「${homeTitle}」）`)
 // 首页此前整页没有 canonical 也没有 og:*（www 与 apex 两份 200 同内容，没有主 URL 信号）。
 // 根路径 canonical 被 Next 归一成**不带尾斜杠**（线上实测 `https://vidx.cn`），断言就按这个形判；
 // sitemap 的首页那条必须跟它一模一样，差一个斜号等于给同一个页面两个地址。
 report(home.status === 200 && new RegExp(`<link rel="canonical" href="${esc(SITE)}"\\/?>`).test(home.body), '首页 canonical 是 SITE（不带尾斜杠）')
 report(home.body.includes('<meta property="og:url"'), '首页有 og:url')
-// 只断「有 og:image」是假绿：10-08 实测首页画的是 http://localhost:4321/og/brand-1200x630.png
+// 检查首页分享封面使用带版本号的绝对地址。
 // （相对路径 + 根 layout 没有 metadataBase），微信/推特分享就没有图。所以断它是绝对址，
 // 而且 origin 必须跟同一页的 canonical 一致——origin 从页面自己派生，dev 与生产都成立。
 const metaHref = (re) => home.body.match(re)?.[1] ?? ''
@@ -166,7 +166,7 @@ const originOf = (href) => { try { return new URL(href, `${SITE}/`).origin } cat
 const canonicalOrigin = originOf(metaHref(/<link rel="canonical" href="([^"]+)"\s*\/?>/))
 const ogImageHref = metaHref(/<meta property="og:image" content="([^"]+)"\s*\/?>/)
 report(
-  /^https?:\/\/\S+/.test(ogImageHref) && !!canonicalOrigin && originOf(ogImageHref) === canonicalOrigin,
+  /^https?:\/\/\S+/.test(ogImageHref) && !!canonicalOrigin && originOf(ogImageHref) === canonicalOrigin && ogImageHref.includes('/og/brand-1200x630.png?v='),
   `首页 og:image 是绝对址且与 canonical 同源（不是 localhost 兜底）`,
 )
 // Google 站长验证靠这枚 meta；根 layout 一改就容易静默丢掉，掉了验证状态就废。
@@ -191,7 +191,7 @@ for (const p of HUBS) {
 for (const p of PAGES) {
   const { body } = await html(p.path)
   report(/"@type":"BreadcrumbList"/.test(body), `${p.path} 有 BreadcrumbList 节点`)
-  // 长标题要带品类词，不能只是导航里那几个字（「逐帧批注 | 逐帧审阅」）。
+  // 长标题要带品类词，不能只是导航里那几个字（「逐帧批注 | 一帧一画」）。
   const t = body.match(/<title>([^<]*)<\/title>/)?.[1] ?? ''
   report([...t].length >= 18, `${p.path} title 是带品类词的长标题（实测「${t}」）`)
 }

@@ -1,5 +1,6 @@
 'use client'
 
+import { BrandText } from '@/components/BrandText'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { AlertTriangle, CheckCircle2, MailX } from 'lucide-react'
@@ -66,7 +67,7 @@ export function UnsubscribeClient({ token }: { token: string }) {
         <div className="w-full max-w-md">
           <div className="text-center mb-8">
             <BrandLogo height={64} className="mx-auto mb-4" />
-            <h1 className="text-3xl font-bold text-foreground">{tc('viTransfer')}</h1>
+            <h1 className="text-3xl font-bold text-foreground"><BrandText>{tc('viTransfer')}</BrandText></h1>
             <p className="text-sm text-muted-foreground mt-2">{tc('videoReviewTagline')}</p>
           </div>
 

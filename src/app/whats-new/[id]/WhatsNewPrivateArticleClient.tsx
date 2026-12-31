@@ -1,5 +1,6 @@
 'use client'
 
+import { BrandText } from '@/components/BrandText'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Check, ImageOff, Link2, Mail, MessageCircle, Send } from 'lucide-react'
@@ -280,7 +281,7 @@ function PrivateArticleInner({ id }: { id: string }) {
                             </span>
                           </li>
                           <li className="min-w-0">
-                            <p className="entry-meta-author text-[14px] font-normal leading-[21px] text-foreground">{author.name}</p>
+                            <p className="entry-meta-author text-[14px] font-normal leading-[21px] text-foreground"><BrandText>{author.name}</BrandText></p>
                             <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[14px] leading-[21px] text-muted-foreground">
                               <span className="entry-meta-date whitespace-nowrap">{publishedDay} 发布</span>
                               <span aria-hidden="true">·</span>

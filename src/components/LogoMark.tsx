@@ -1,5 +1,6 @@
 'use client'
 
+import { BRAND } from '@/lib/marketing/brand'
 import { cn } from '@/lib/utils'
 
 type LogoMarkProps = {
@@ -10,7 +11,7 @@ type LogoMarkProps = {
 }
 
 /**
- * Reusable 逐帧审阅 logomark fallback.
+ * Reusable product logomark fallback.
  */
 function LogoMark({
   size = 64,
@@ -25,7 +26,7 @@ function LogoMark({
       viewBox="0 0 64 64"
       role={ariaHidden ? 'presentation' : 'img'}
       aria-hidden={ariaHidden}
-      aria-label={ariaHidden ? undefined : '逐帧审阅 logo'}
+      aria-label={ariaHidden ? undefined : `${BRAND.zh} logo`}
       className={cn('shrink-0', className)}
     >
       <rect width="64" height="64" rx="14" fill="var(--logo-bg)" />

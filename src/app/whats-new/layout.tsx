@@ -1,3 +1,4 @@
+import { BrandText } from '@/components/BrandText'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import BrandLogo from '@/components/BrandLogo'
@@ -24,9 +25,9 @@ export async function generateMetadata(): Promise<Metadata> {
       siteName: BRAND.zh,
       locale: 'zh_CN',
       url: site,
-      images: [{ url: '/og/brand-1200x630.png', width: 1200, height: 630, alt: BRAND.zh }],
+      images: [{ url: BRAND.ogImage, width: 1200, height: 630, alt: BRAND.zh }],
     },
-    twitter: { card: 'summary_large_image', title: BRAND.zh, images: ['/og/brand-1200x630.png'] },
+    twitter: { card: 'summary_large_image', title: BRAND.zh, images: [BRAND.ogImage] },
     robots: { index: true, follow: true },
   }
 }
@@ -45,7 +46,7 @@ export default function WhatsNewLayout({ children }: Readonly<{ children: React.
               className="site-logo flex items-center gap-2 rounded-md text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <BrandLogo height={24} ariaHidden />
-              <span className="text-[15px] font-semibold">{BRAND.zh}</span>
+              <span className="whitespace-nowrap text-[15px] font-semibold">{BRAND.zh}</span>
             </Link>
           </div>
 
@@ -85,7 +86,7 @@ export default function WhatsNewLayout({ children }: Readonly<{ children: React.
 
       <footer className="site-footer border-t border-border bg-white dark:bg-background">
         <div className="site-footer-inner mx-auto flex w-full max-w-[1200px] flex-col gap-3 px-5 py-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-8 lg:px-[25px]">
-          <span>© {year} {BRAND.zh} · {BRAND.legalName}</span>
+          <span>© {year} <BrandText /> · {BRAND.legalName}</span>
           <nav className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <Link href="/privacy" className="rounded-sm transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               隐私政策

@@ -1,3 +1,4 @@
+import { BrandText } from '@/components/BrandText'
 import TutorialVideo from './TutorialVideo'
 import { tutorialPlayback } from '@/lib/playback-rendition'
 import { onboardingTutorial } from '@/lib/onboarding-tutorial-manifest'
@@ -68,12 +69,12 @@ export default function HelpDocShell({ doc, docs, index, locale, videoReady }: {
         {doc.videoEmbed && videoReady && revision && <figure className={styles.tutorialVideo} id="tutorial">
           <TutorialVideo key={revision} revision={revision} title={doc.videoEmbed.title}
             poster={doc.videoEmbed.poster ?? '/api/help/tutorial/poster'} />
-          <figcaption>{doc.videoEmbed.title}</figcaption>
+          <figcaption><BrandText>{doc.videoEmbed.title}</BrandText></figcaption>
         </figure>}
         <div className={styles.prose}><MarkdownBody html={doc.bodyHtml} /></div>
         {doc.faq?.length ? <section className={styles.docFaq} id="faq">
           <h2>{copy.faq}</h2>
-          <dl>{doc.faq.map(item => <div key={item.q}><dt>{item.q}</dt><dd>{item.a}</dd></div>)}</dl>
+          <dl>{doc.faq.map(item => <div key={item.q}><dt><BrandText>{item.q}</BrandText></dt><dd><BrandText>{item.a}</BrandText></dd></div>)}</dl>
         </section> : null}
         {doc.related.length > 0 && <section className={styles.related}><h2>{copy.related}</h2><ul>
           {doc.related.map(slug => {

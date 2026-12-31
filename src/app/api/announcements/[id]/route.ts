@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/marketing/brand'
 import { NextRequest, NextResponse } from 'next/server'
 import { getCurrentUserFromRequest } from '@/lib/auth'
 import { prisma } from '@/lib/db'
@@ -69,7 +70,7 @@ export async function GET(
     const creatorName = creator?.name?.trim() || ''
     const authorName = creatorName && creatorName.toLowerCase() !== 'admin'
       ? creatorName
-      : '逐帧审阅团队'
+      : `${BRAND.zh}团队`
 
     return NextResponse.json({
       item: {

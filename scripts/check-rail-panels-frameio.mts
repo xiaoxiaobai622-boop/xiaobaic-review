@@ -832,7 +832,7 @@ try {
       `→ ${offSurface.length ? `不在栏面上的：${JSON.stringify(Object.fromEntries(offSurface))}` : '六块同一层'} ｜ 整页 ${surfaces.slice(0, 220)}`)
     await evalJs(page5, `localStorage.setItem('theme', 'dark'); true`)
     await page5.s('Page.navigate', { url: `${BASE}/studio/desktop` })
-    await waitFor(page5, `document.body.innerText.includes('逐帧审阅桌面客户端')`, 60_000)
+    await waitFor(page5, `document.body.innerText.includes('一帧一画桌面客户端')`, 60_000)
     await shot(page5, 'g-客户端页-深色')
 
     // ── H 组：窄栏「?」＝帮助面板（帮助文档 + 联系客服二维码）────────────────

@@ -52,7 +52,7 @@
   ],
   "illustration": {
     "src": "/home/collect-upload.webp",
-    "alt": "逐帧审阅的素材收录界面",
+    "alt": "{{brand}}的素材收录界面",
     "caption": "来源：本站现有素材收录界面截图。回传需要单独的收录链接与站点登录账号。",
     "width": 1600,
     "height": 850

@@ -1,3 +1,4 @@
+import { BrandText } from '@/components/BrandText'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import Image from 'next/image'
@@ -39,7 +40,7 @@ export async function docMetadata(group: string, slug: string): Promise<Metadata
       // `resolve-metadata.js` 的 `case 'openGraph'` 是整体替换，不是深合并：这一页一旦带
       // openGraph，layout 那份（含 images）就整块被顶掉，og:image 会直接消失。所以 images
       // 必须在页级再写一遍，和 `(marketing)/layout.tsx` 保持同一张图。
-      images: [{ url: '/og/brand-1200x630.png', width: 1200, height: 630, alt: BRAND.zh }],
+      images: [{ url: BRAND.ogImage, width: 1200, height: 630, alt: BRAND.zh }],
     },
     robots: { index: true, follow: true },
   }
@@ -52,7 +53,7 @@ const PROSE =
   + '[&_code]:rounded-[3px] [&_code]:bg-[#eef0f4] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[13px] [&_code]:text-[#171a20] '
   + '[&_h2]:mt-10 [&_h2]:text-lg [&_h2]:font-semibold [&_h2]:text-[#171a20] '
   + '[&_h3]:mt-7 [&_h3]:text-base [&_h3]:font-semibold [&_h3]:text-[#171a20] '
-  + '[&_li]:mt-1 [&_ol]:my-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mt-4 '
+  + '[&_li]:mt-1 [&_ol]:my-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mt-4 [&_p]:[overflow-wrap:anywhere] '
   + '[&_table]:my-6 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-[#dfe2e7] [&_td]:px-3 [&_td]:py-2 [&_td]:align-top '
   + '[&_th]:border [&_th]:border-[#dfe2e7] [&_th]:bg-white [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:font-semibold '
   + '[&_ul]:my-4 [&_ul]:list-disc [&_ul]:pl-5'
@@ -98,7 +99,7 @@ export async function DocPage({
             fetchPriority="high"
             className="h-auto w-full rounded-lg border border-[#dfe2e7]"
           />
-          <figcaption className="mt-2 text-sm leading-6 text-[#6f7580]">{doc.illustration.caption}</figcaption>
+          <figcaption className="mt-2 text-sm leading-6 text-[#6f7580]"><BrandText>{doc.illustration.caption}</BrandText></figcaption>
         </figure>
       )}
 
@@ -111,8 +112,8 @@ export async function DocPage({
         <dl className="mt-4 space-y-4">
           {doc.faq.map((f) => (
             <div key={f.q}>
-              <dt className="text-[15px] font-medium text-[#171a20]">{f.q}</dt>
-              <dd className="mt-1 text-[15px] leading-7 text-[#3f4550]">{f.a}</dd>
+              <dt className="text-[15px] font-medium text-[#171a20]"><BrandText>{f.q}</BrandText></dt>
+              <dd className="mt-1 text-[15px] leading-7 text-[#3f4550]"><BrandText>{f.a}</BrandText></dd>
             </div>
           ))}
         </dl>
@@ -129,7 +130,7 @@ export async function DocPage({
             {related.map((r) => (
               <li key={`${r.group}/${r.slug}`}>
                 <Link href={`/${r.group}/${r.slug}`} className="text-[15px] text-[#245fe7] hover:underline">
-                  {r.title}
+                  <BrandText>{r.title}</BrandText>
                 </Link>
               </li>
             ))}
@@ -160,7 +161,7 @@ export async function DocPage({
           },
           mainEntityOfPage: { '@type': 'WebPage', '@id': url },
           about: { '@id': `${site}/#software` },
-          image: `${site}/og/brand-1200x630.png`,
+          image: `${site}${BRAND.ogImage}`,
           url,
         }}
       />
@@ -194,7 +195,7 @@ export async function DocPage({
       <p className="mt-8 border-t border-[#dfe2e7] pt-4 text-xs text-[#8b919b]">
         {/* 这句只交代文稿本身的核稿日。竞品那几处的核实日期在正文里逐条带着（依据 URL + 核实于），
             两个日期不是一回事，别让这一行替它们背书。 */}
-        文稿最后核对于 {doc.updatedOn}　·　{BRAND.zh}（{BRAND.en}）
+        文稿最后核对于 {doc.updatedOn}　·　<BrandText />（{BRAND.en}）
       </p>
     </article>
   )

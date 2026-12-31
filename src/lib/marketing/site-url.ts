@@ -1,4 +1,6 @@
+import type { Metadata } from 'next'
 import { headers } from 'next/headers'
+import { SHARE_METADATA } from './brand'
 
 let cached: string | null = null
 
@@ -60,4 +62,13 @@ export async function getSiteUrlFromRequest(): Promise<string> {
     ?.trim()
   const proto = forwardedProto || (process.env.NODE_ENV === 'production' ? 'https' : 'http')
   return getSiteUrl(host ? `${proto}://${host}` : null)
+}
+
+/** 分享图与站点使用同一公开 origin，避免生产预览指向容器地址。 */
+export async function getShareMetadata(follow: boolean): Promise<Metadata> {
+  return {
+    ...SHARE_METADATA,
+    metadataBase: new URL(await getSiteUrlFromRequest()),
+    robots: { index: false, follow },
+  }
 }

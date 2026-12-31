@@ -12,6 +12,8 @@
  *
  * 跑法：npx tsx scripts/check-branding-read-paths.mts
  */
+import { createHash } from 'node:crypto'
+import { BRAND, displayBrand } from '../src/lib/marketing/brand'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -23,6 +25,30 @@ let fail = 0
 function check(ok: boolean, name: string, evidence: string) {
   if (ok) { pass++; console.log(`  PASS  ${name}  ${evidence}`) }
   else { fail++; console.log(`  FAIL  ${name}  ${evidence}`) }
+}
+
+// 静态清单和 SVG 由浏览器直接读取，发布前核对品牌常量与封面版本。
+const studio = JSON.parse(read('public/manifest.json'))
+const platform = JSON.parse(read('public/platform.webmanifest'))
+const zh = JSON.parse(read('src/locales/zh.json'))
+check(studio.name === BRAND.zh && studio.short_name === BRAND.zh && zh.common.viTransfer === BRAND.zh,
+  '品牌与中文工作台入口一致', BRAND.zh)
+check(platform.name === BRAND.platform && platform.short_name.startsWith(BRAND.zh) && platform.description.startsWith(BRAND.zh),
+  '运营后台安装名称与品牌一致', BRAND.platform)
+check(['icon.svg', 'icons/icon-192.svg', 'icons/icon-512.svg'].every(file =>
+  read('public/' + file).includes(`aria-label="${BRAND.zh}"`)), '静态图标的无障碍名称', BRAND.zh)
+const cover = new URL(BRAND.ogImage, 'https://example.invalid')
+const hash = createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'public', cover.pathname))).digest('hex')
+check(cover.searchParams.get('v') === hash.slice(0, 8), '分享图版本与文件一致', hash.slice(0, 8))
+check(displayBrand(null) === BRAND.zh && displayBrand(null, 'en') === BRAND.en &&
+  displayBrand(BRAND.legalName) === BRAND.legalName, '邮件品牌与自定义公司名', BRAND.zh)
+
+for (const legacy of ['逐帧审阅', '逐帧審閱', '逐幀審閱']) {
+  check(displayBrand(legacy) === BRAND.zh && displayBrand(legacy, 'en') === BRAND.en,
+    '旧平台名称按语言展示', legacy)
+  const customName = `${legacy}工作室`
+  check(displayBrand(customName) === customName && displayBrand(`支持${legacy}`) === `支持${legacy}`,
+    '只匹配完整平台名', customName)
 }
 
 const logoGet = read('src/app/api/branding/logo/route.ts')
