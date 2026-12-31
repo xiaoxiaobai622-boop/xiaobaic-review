@@ -12,6 +12,7 @@ import { processAdminNotifications } from './studio-notifications'
 import { processClientNotifications } from './client-notifications'
 import { processExternalNotificationJob } from './external-notifications/processExternalNotificationJob'
 import { processUploadNotificationBatch } from './upload-notification-batch'
+import { checkSmsVerificationGap } from '../lib/sms-security/events'
 import { processDueDateReminders } from './due-date-reminders'
 import { cleanupOldTempFiles, ensureTempDir } from './cleanup'
 import { runPreviewThumbnailBackfill } from './backfill'
@@ -170,6 +171,7 @@ async function main() {
         processAdminNotifications(),
         processClientNotifications(),
         processDueDateReminders(),
+        checkSmsVerificationGap().catch(() => logError('SMS verification monitor unavailable')),
       ])
 
       logMessage('Notification check completed')

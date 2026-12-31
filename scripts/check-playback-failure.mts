@@ -150,6 +150,7 @@ async function checkTokenScope() {
     }, { timeout: 1000 })
     return exports
   }
+  deps['./phone-display'] = load(readFileSync(resolve('src/lib/phone-display.ts'), 'utf8'))
   deps['./studio-media-grant'] = load(readFileSync(resolve('src/lib/studio-media-grant.ts'), 'utf8'))
   const api = load(videoAccess) as typeof import('../src/lib/video-access')
 

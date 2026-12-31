@@ -3020,5 +3020,26 @@
     "photoScope": "Alle Fotoversionen",
     "versionScope": "Einzelne Fotoversion",
     "operationFailed": "Aktion fehlgeschlagen. Bitte erneut versuchen."
+  },
+  "smsSecurity": {
+    "title": "Sicherheitsprüfung",
+    "drag": "Ziehe den Regler zum Ziel. Mit den Pfeiltasten kannst du nachjustieren.",
+    "type": "Gib die Zeichen im Bild ein",
+    "close": "Schließen",
+    "board": "Puzzlebild",
+    "slide": "Nach rechts ziehen",
+    "refresh": "Neues Bild",
+    "text": "Zeichenprüfung",
+    "puzzle": "Schieberegler",
+    "confirm": "Prüfen",
+    "loading": "Wird geladen…",
+    "sending": "Wird geprüft…",
+    "sent": "Geprüft. SMS gesendet.",
+    "limited": "Zu viele Anfragen. Versuche es später erneut.",
+    "expired": "Abgelaufen. Lade ein neues Bild.",
+    "incorrect": "Falsch. Lade ein neues Bild.",
+    "unknown": "Versand unklar. Prüfe deine Nachrichten.",
+    "invalid": "Prüfe die Nummer oder bestätige deine Identität erneut.",
+    "unavailable": "SMS derzeit nicht verfügbar. Wähle eine andere Anmeldung."
   }
 }

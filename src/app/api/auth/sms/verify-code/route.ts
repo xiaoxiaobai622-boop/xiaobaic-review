@@ -2,10 +2,11 @@ import crypto from 'crypto'
 import { Prisma } from '@prisma/client'
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
-import { getRedis } from '@/lib/redis'
 import { getCurrentUserFromRequest, issueAdminTokens } from '@/lib/auth'
 import { hashPassword } from '@/lib/encryption'
-import { hashPhoneCode, phoneCodeKey, PHONE_REGEX } from '@/lib/phone-auth'
+import { bindCodeKey, consumePhoneCode, phoneCodeKey, PHONE_REGEX } from '@/lib/phone-auth'
+import { readBody, source, verifyTraffic } from '@/lib/sms-security/service'
+import { record } from '@/lib/sms-security/events'
 import { rateLimit } from '@/lib/rate-limit'
 import { createPhoneOnlyEmail, normalizePhone, phoneHashField, phoneWhereOrNone, readPhone } from '@/lib/phone-field'
 import { logWarn } from '@/lib/logging'
@@ -19,7 +20,16 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function POST(request: NextRequest) {
-  const body = await request.json().catch(() => null)
+  try {
+    return await verify(request)
+  } catch {
+    return NextResponse.json({ error: '暂时无法处理，请稍后重试' }, {status: 503})
+  }
+}
+
+async function verify(request: NextRequest) {
+  if (!await verifyTraffic(request)) return NextResponse.json({ error: '操作过于频繁，请稍后再试' }, { status:429 })
+  const body = await readBody(request)
   const phone = typeof body?.phone === 'string' ? body.phone.trim() : ''
   const code = typeof body?.code === 'string' ? body.code.trim() : ''
   if (!PHONE_REGEX.test(phone) || !/^\d{6}$/.test(code)) {
@@ -33,26 +43,18 @@ export async function POST(request: NextRequest) {
   }, 'auth-sms-verify', phone)
   if (limited) return limited
 
-  const redis = getRedis()
-  const key = phoneCodeKey(phone)
-  const raw = await redis.get(key)
-  if (!raw) return NextResponse.json({ error: '验证码已过期，请重新获取' }, { status: 400 })
-  const stored = JSON.parse(raw) as { hash: string; attempts: number }
-  if (stored.attempts >= 5) {
-    await redis.del(key)
-    return NextResponse.json({ error: '验证码错误次数过多，请重新获取' }, { status: 400 })
-  }
-  const expected = Buffer.from(stored.hash, 'hex')
-  const actual = Buffer.from(hashPhoneCode(phone, code), 'hex')
-  if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) {
-    const ttl = await redis.ttl(key)
-    await redis.setex(key, Math.max(ttl, 1), JSON.stringify({ ...stored, attempts: stored.attempts + 1 }))
-    return NextResponse.json({ error: '验证码错误' }, { status: 400 })
-  }
   // 短信验证默认就是「以这个号码登录」；只有显式 intent=bind 才是绑到当前会话。
   // 旧登录页不会带 intent，若默认成 bind，已登录用户换号会被当成绑定而 409。
   const intent = body?.intent === 'bind' ? 'bind' : 'login'
   const currentUser = intent === 'bind' ? await getCurrentUserFromRequest(request) : null
+  if (intent === 'bind' && (!currentUser || currentUser.phone)) {
+    return NextResponse.json({ error: '请重新验证账号身份' }, { status: 403 })
+  }
+  const key = currentUser ? bindCodeKey(phone,currentUser.id) : phoneCodeKey(phone)
+  const result = await consumePhoneCode(key,phone,code,'portal_phone_code:'+phone)
+  if (result.status !== 'ok') return NextResponse.json({
+    error: result.status === 'expired' ? '验证码已过期，请重新获取' : '验证码错误',
+  }, {status:400})
   const existingPhoneUser = await prisma.user.findFirst({ where: phoneWhereOrNone(phone) })
 
   let user
@@ -65,10 +67,12 @@ export async function POST(request: NextRequest) {
         conflictUserId: existingPhoneUser.id,
       }, { status: 409 })
     }
-    user = await prisma.user.update({
-      where: { id: currentUser.id },
+    const updated = await prisma.user.updateMany({
+      where: { id: currentUser.id, phone: null },
       data: { phone, ...phoneHashField(phone) },
     })
+    if (!updated.count) return NextResponse.json({error:'请重新验证账号身份'}, {status:409})
+    user = await prisma.user.findUniqueOrThrow({where:{id:currentUser.id}})
   } else if (existingPhoneUser) {
     user = existingPhoneUser
   } else {
@@ -133,8 +137,7 @@ export async function POST(request: NextRequest) {
     })
   }
 
-  // 一次性码留到「这件事真的要做」之后才烧：前面任何一条岔路（码错、冲突）都不该把它消耗掉。
-  await redis.del(key)
+  await record({phone, purpose:intent, ip:source(request)}, 'verified', '', '', result.issuedHour)
 
   const tokens = await issueAdminTokens({
     id: user.id,

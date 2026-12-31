@@ -1,6 +1,8 @@
 'use client'
 
 import type { CSSProperties } from 'react'
+import { usePathname } from 'next/navigation'
+import { shouldMountSupportWidget } from './support/SupportWidgetMount'
 import { cn } from '@/lib/utils'
 
 // 气泡问号图标直接从对标截图里抠（public/rail/support.png），alpha 当遮罩，颜色跟当前文字走。
@@ -17,6 +19,9 @@ const ICON_MASK: CSSProperties = {
 
 /** 左栏客服：打开现有的客服聊天窗，入口从原来悬浮在左中的边签搬到这里。 */
 export default function RailSupport({ className }: { className?: string }) {
+  const pathname = usePathname()
+  if (!shouldMountSupportWidget(pathname ?? '/')) return null
+
   return (
     <button
       type="button"

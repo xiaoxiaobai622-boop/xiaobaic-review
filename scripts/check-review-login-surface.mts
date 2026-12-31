@@ -313,11 +313,12 @@ const repairWriteAt = at(smsRoute, /user\.update\([\s\S]{0,140}?data:\s*phoneHas
 check(repairFindAt >= 0 && repairWriteAt >= 0 && repairWriteAt < createAt,
   'N3b 兜底比对命中就顺手把那行的摘要补回去（read-repair：同一个号第二次不会再走兜底）',
   `→ 补写@${repairWriteAt}`)
-const eqAt = at(smsRoute, /timingSafeEqual/)
-const delSpots = [...smsRoute.matchAll(/redis\.del\(key\)/g)].map(m => m.index)
-check(delSpots.length > 0 && delSpots.every(i => i < eqAt || i > createAt),
-  'N4 一次性码只在这件事真的要做了才烧（建号/绑定之后），错路路径都不许提前烧码',
-  `→ 删码位置 ${JSON.stringify(delSpots)}，比对@${eqAt}，建号@${createAt}`)
+const codeService = stripComments(read('lib/phone-auth.ts'))
+const consumed = at(smsRoute, /await consumePhoneCode\(/)
+check(consumed > 0 && consumed < createAt && /redis.call\('DEL', key\)/.test(codeService)
+  && /getRedis\(\).eval/.test(codeService),
+  'N4 原子校验和消费短信码，防止并发重复登录或绑定',
+  `→ 消费位置 ${consumed}，建号@${createAt}`)
 const retiredKeys = ['newAccountConfirm', 'newAccountConfirmButton', 'smsIndexUnready']
 const retiredLeft = LOCALES.flatMap(lang => retiredKeys.filter(k => readLocale(lang).auth?.[k]).map(k => `${lang}:${k}`))
 check(retiredLeft.length === 0 && !retiredKeys.some(k => loginPageSrc.includes(k)),

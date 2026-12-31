@@ -3,7 +3,8 @@ import { prisma } from '@/lib/db'
 import { verifyCredentials, issueAdminTokens } from '@/lib/auth'
 import { checkRateLimit, incrementRateLimit, clearRateLimit } from '@/lib/rate-limit'
 import { validateRequest, loginSchema, safeParseBody } from '@/lib/validation'
-import { logSecurityEvent } from '@/lib/video-access'
+import { logSecurityEvent, maskSecurityIdentifier } from '@/lib/video-access'
+import { phoneDigest } from '@/lib/phone-auth'
 import { getClientIpAddress } from '@/lib/utils'
 import { enqueueExternalNotification } from '@/lib/external-notifications/enqueueExternalNotification'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
@@ -38,6 +39,8 @@ export async function POST(request: NextRequest) {
     }
     
     const { email, password } = validation.data
+    const masked = maskSecurityIdentifier(email)
+    const loginRef = phoneDigest('password-login:' + email.trim().toLowerCase()).slice(0, 16)
 
     // Check rate limit TIED TO THE USERNAME/EMAIL being attempted
     // This prevents brute-force attacks via browser rotation
@@ -50,7 +53,8 @@ export async function POST(request: NextRequest) {
         severity: 'WARNING',
         ipAddress,
         details: {
-          email,
+          email: masked,
+          loginRef,
           retryAfter: rateLimitCheck.retryAfter,
         },
         wasBlocked: true,
@@ -83,23 +87,21 @@ export async function POST(request: NextRequest) {
         type: 'ADMIN_PASSWORD_LOGIN_FAILED',
         severity: 'WARNING',
         ipAddress,
-        details: {
-          email,
-        },
+        details: { email: masked, loginRef },
         wasBlocked: false,
       })
 
       if (lockedOut) {
         // Lockout just triggered — send SECURITY_ALERT (not ADMIN_ACCESS)
-        const lockoutBody = authMessages.adminLoginLockedOutForEmailAfterTooManyAttempts?.replace('{email}', email)
-          || `Admin login locked out for ${email} after too many failed attempts`
+        const lockoutBody = authMessages.adminLoginLockedOutForEmailAfterTooManyAttempts?.replace('{email}', masked)
+          || `Admin login locked out for ${masked} after too many failed attempts`
         void enqueueExternalNotification({
           eventType: 'SECURITY_ALERT',
           title: authMessages.securityAlertTitle || 'Security Alert',
           body: lockoutBody,
           notifyType: 'failure',
           pushData: {
-            email,
+            email: masked,
             ip: ipAddress,
             title: authMessages.securityAlertTitle || 'Security Alert',
             body: lockoutBody,
@@ -138,7 +140,8 @@ export async function POST(request: NextRequest) {
       ipAddress,
       details: {
         userId: user.id,
-        email: user.email,
+        email: maskSecurityIdentifier(user.email),
+        loginRef,
       },
       wasBlocked: false,
     })
