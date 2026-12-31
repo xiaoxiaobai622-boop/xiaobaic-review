@@ -6,7 +6,7 @@ import { PlatformAuthProvider, usePlatformAuth } from '@/components/PlatformAuth
 import { InitialPending } from '@/components/InitialPending'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Headphones, LayoutDashboard, Megaphone, MessageSquarePlus, Settings2, ShieldCheck, Sparkles, UserCog, Users, type LucideIcon } from 'lucide-react'
+import { Headphones, LayoutDashboard, Megaphone, MessageSquarePlus, Settings2, MessageSquareLock, ShieldCheck, Sparkles, UserCog, Users, type LucideIcon } from 'lucide-react'
 
 const sections: Array<{ label: string; href: string; icon: LucideIcon }> = [
   { label: '团队总览', href: '/platform', icon: LayoutDashboard },
@@ -17,6 +17,7 @@ const sections: Array<{ label: string; href: string; icon: LucideIcon }> = [
   { label: '新增功能', href: '/platform/whats-new', icon: Sparkles },
   { label: '客服', href: '/platform/support', icon: Headphones },
   { label: '消息与反馈', href: '/platform/messages', icon: MessageSquarePlus },
+  { label: '短信安全中心', href: '/platform/sms', icon: MessageSquareLock },
   { label: '安全', href: '/platform/security', icon: ShieldCheck },
 ]
 

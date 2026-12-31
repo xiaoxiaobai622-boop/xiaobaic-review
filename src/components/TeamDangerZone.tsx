@@ -1,5 +1,7 @@
 'use client'
 
+import { useSms } from '@/components/auth/useSms'
+
 import { useEffect, useState } from 'react'
 import { LogOut, Trash2 } from 'lucide-react'
 import { appAlert, appConfirm } from '@/components/AppDialogProvider'
@@ -34,6 +36,7 @@ export default function TeamDangerZone({
   const [code, setCode] = useState('')
   const [codeNotice, setCodeNotice] = useState('')
   const [dissolveError, setDissolveError] = useState('')
+  const sms = useSms()
   const [sendingCode, setSendingCode] = useState(false)
   const [verifying, setVerifying] = useState(false)
   const [cooldown, setCooldown] = useState(0)
@@ -91,7 +94,7 @@ export default function TeamDangerZone({
     setDissolveError('')
     setCodeNotice('')
     try {
-      await apiPost('/api/account/phone', { action: 'send-old' })
+      if (!await sms.send({ purpose: 'send-old' }, 'team-dissolve-code')) return
       setCodeNotice(`验证码已发送到 ${phone || '当前手机号'}`)
       setCooldown(60)
     } catch (error) {
@@ -132,6 +135,7 @@ export default function TeamDangerZone({
 
   return (
     <>
+      {sms.dialog}
       <Card className="border-destructive/30">
         <CardHeader>
           <CardTitle className="text-base text-destructive">危险操作</CardTitle>
@@ -198,6 +202,7 @@ export default function TeamDangerZone({
                 autoComplete="one-time-code"
                 placeholder="6 位验证码"
                 disabled={verifying}
+                id="team-dissolve-code"
                 aria-label="手机验证码"
               />
               <Button

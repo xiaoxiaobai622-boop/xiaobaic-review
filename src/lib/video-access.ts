@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server'
 import { prisma } from './db'
 import { logError, logMessage } from './logging'
 import { getClientIpAddress, maskEmail } from './utils'
+import { maskPhoneDisplay } from './phone-display'
 import { getClientSessionTimeoutSeconds } from './settings'
 import { getRedis } from './redis'
 import { isShareSessionRevoked, isShareLinkRevoked } from './session-invalidation'
@@ -464,15 +465,27 @@ export async function trackVideoAccess(params: {
   })
 }
 
-/** Audit rows live for months and are readable from the console, so no address goes in. */
-function maskEmailsInDetails(details: any): any {
-  if (!details || typeof details !== 'object' || Array.isArray(details)) return details
+// Login accepts email, username or phone in the same field. Treat digit-heavy
+// identifiers as phone numbers even when callers use an email field.
+export function maskSecurityIdentifier(value: string) {
+  if (/^\d{3}\*+\d{4}$/.test(value)) return value
+  const digits = value.replace(/\D/g, '')
+  if (digits.length >= 8) return maskPhoneDisplay(digits) ?? '****'
+  return value.includes('@') ? maskEmail(value) : '****'
+}
 
-  const masked: Record<string, any> = {}
-  for (const [key, value] of Object.entries(details)) {
-    masked[key] = typeof value === 'string' && value.includes('@') ? maskEmail(value) : value
+function maskSecurityDetails(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(maskSecurityDetails)
+  if (!value || typeof value !== 'object') {
+    return typeof value === 'string' && value.includes('@') ? maskSecurityIdentifier(value) : value
   }
-  return masked
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => {
+    if (/password|secret|credential|authorization|token|code|cookie|signature/i.test(key)) return [key, '[redacted]']
+    if (typeof item === 'string' && /^(email|phone|phoneNumber|mobile|identifier|username)$/i.test(key)) {
+      return [key, maskSecurityIdentifier(item)]
+    }
+    return [key, maskSecurityDetails(item)]
+  }))
 }
 
 export async function logSecurityEvent(params: {
@@ -499,6 +512,7 @@ export async function logSecurityEvent(params: {
     const actorId = params.userId
       || (params.details && typeof params.details.userId === 'string' ? params.details.userId : undefined)
 
+    const details = maskSecurityDetails(params.details) as import('@prisma/client').Prisma.InputJsonValue | undefined
     await prisma.securityEvent.create({
       data: {
         type: params.type,
@@ -509,7 +523,7 @@ export async function logSecurityEvent(params: {
         sessionId: params.sessionId,
         ipAddress: params.ipAddress,
         referer: params.referer,
-        details: maskEmailsInDetails(params.details),
+        details,
         wasBlocked: params.wasBlocked || false,
       }
     })
@@ -517,11 +531,12 @@ export async function logSecurityEvent(params: {
     const redis = getRedis()
     await redis.lpush('security:events:recent', JSON.stringify({
       ...params,
+      details,
       timestamp: new Date().toISOString()
     }))
     await redis.ltrim('security:events:recent', 0, 999)
-  } catch (error) {
-    logError('[SECURITY_EVENT] Failed to log:', error)
+  } catch {
+    logError('[SECURITY_EVENT] Failed to log')
   }
 }
 

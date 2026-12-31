@@ -3020,5 +3020,26 @@
     "photoScope": "Alle fotoversies",
     "versionScope": "Eén fotoversie",
     "operationFailed": "Actie mislukt. Probeer het opnieuw."
+  },
+  "smsSecurity": {
+    "title": "Veiligheidscontrole",
+    "drag": "Sleep de schuif om de puzzel te voltooien. Gebruik de pijltjestoetsen voor precisie.",
+    "type": "Voer de tekens op de afbeelding in",
+    "close": "Sluiten",
+    "board": "Puzzelafbeelding",
+    "slide": "Schuif naar rechts",
+    "refresh": "Nieuwe afbeelding",
+    "text": "Tekens invoeren",
+    "puzzle": "Schuifregelaar",
+    "confirm": "Controleren",
+    "loading": "Laden…",
+    "sending": "Bezig met controleren…",
+    "sent": "Gecontroleerd. Sms verzonden.",
+    "limited": "Te veel verzoeken. Probeer het later opnieuw.",
+    "expired": "Verlopen. Kies een nieuwe afbeelding.",
+    "incorrect": "Onjuist. Kies een nieuwe afbeelding.",
+    "unknown": "Verzending onzeker. Controleer je berichten.",
+    "invalid": "Controleer je nummer of bevestig je identiteit opnieuw.",
+    "unavailable": "Sms tijdelijk niet beschikbaar. Kies een andere aanmeldmethode."
   }
 }

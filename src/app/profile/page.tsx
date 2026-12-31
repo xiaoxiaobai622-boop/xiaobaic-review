@@ -1,6 +1,8 @@
 'use client'
 
 import { BrandText } from '@/components/BrandText'
+import { useSms } from '@/components/auth/useSms'
+
 import { appConfirm } from '@/components/AppDialogProvider'
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Camera, Check, KeyRound, Link2, LogOut, MessageSquare, RefreshCw, UserRound } from 'lucide-react'
@@ -60,6 +62,7 @@ function ProfileContent() {
   // null = 仍在加载；false = 随机占位密码（微信/短信建号），走「设置密码」；true = 走「修改密码」。
   const [passwordSet, setPasswordSet] = useState<boolean | null>(null)
   const [contactEmail, setContactEmail] = useState('')
+  const sms = useSms()
   const [phoneDialogOpen, setPhoneDialogOpen] = useState(false)
   // change = 已有号码换号（双验证）；bind = 还没有号码，短信验证后首次绑定。
   const [phoneMode, setPhoneMode] = useState<'change' | 'bind'>('change')
@@ -121,18 +124,15 @@ function ProfileContent() {
     setPhoneMethod(method)
     setPhoneCredential('')
     setPhoneError('')
-    setPhoneStep('verify')
-    if (method !== 'sms') return
+    if (method !== 'sms') {
+      setPhoneStep('verify')
+      return
+    }
 
     setPhoneSubmitting(true)
     try {
-      const response = await apiFetch('/api/account/phone', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'send-old' }),
-      })
-      const data = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(data.error || ta('smsSendFailed'))
+      if (!await sms.send({ purpose: 'send-old' }, 'phone-current-credential')) return
+      setPhoneStep('verify')
       setPhoneCodeCooldown(60)
     } catch (sendError) {
       setPhoneError(sendError instanceof Error ? sendError.message : ta('smsSendFailed'))
@@ -188,19 +188,10 @@ function ProfileContent() {
     setPhoneSubmitting(true)
     setPhoneError('')
     try {
-      const response = phoneMode === 'bind'
-        ? await apiFetch('/api/auth/sms/send-code', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ phone: newPhone }),
-          })
-        : await apiFetch('/api/account/phone', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'send-new', token: phoneGrantToken, phone: newPhone }),
-          })
-      const data = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(data.error || ta('smsSendFailed'))
+      const sent = await sms.send(phoneMode === 'bind'
+        ? { purpose: 'bind', phone: newPhone }
+        : { purpose: 'send-new', phone: newPhone, token: phoneGrantToken }, 'phone-new-code')
+      if (!sent) return
       setNewPhoneCode('')
       setNewPhoneCodeCooldown(60)
       setPhoneStep('confirm')
@@ -216,19 +207,10 @@ function ProfileContent() {
     setPhoneSubmitting(true)
     setPhoneError('')
     try {
-      const response = phoneMode === 'bind'
-        ? await apiFetch('/api/auth/sms/send-code', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ phone: newPhone }),
-          })
-        : await apiFetch('/api/account/phone', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'send-new', token: phoneGrantToken, phone: newPhone }),
-          })
-      const data = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(data.error || ta('smsSendFailed'))
+      const sent = await sms.send(phoneMode === 'bind'
+        ? { purpose: 'bind', phone: newPhone }
+        : { purpose: 'send-new', phone: newPhone, token: phoneGrantToken }, 'phone-new-code')
+      if (!sent) return
       setNewPhoneCodeCooldown(60)
     } catch (resendError) {
       setPhoneError(resendError instanceof Error ? resendError.message : ta('smsSendFailed'))
@@ -593,6 +575,7 @@ function ProfileContent() {
   return (
     // 个人中心从后台进入：左侧窄图标栏保留（对标 frame.io 设置页常驻 rail）。
     <div className="flex min-h-dvh bg-background">
+      {sms.dialog}
       <StudioRail />
       <div className="flex min-w-0 flex-1 flex-col">
       <header className="relative flex items-center justify-between gap-4 border-b border-border pb-3 lg:mb-[2px] lg:shrink-0 lg:rounded-[8px] lg:border-b-0 lg:bg-popover lg:px-4 lg:py-3">

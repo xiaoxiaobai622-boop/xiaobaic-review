@@ -1,10 +1,19 @@
 import crypto from 'crypto'
+import { getRedis } from './redis'
 
 export const PHONE_REGEX = /^1[3-9]\d{9}$/
 export const PHONE_CODE_TTL_SECONDS = 300
 
+export function bindCodeKey(phone: string, account: string): string {
+  return 'sms:v1:bind:' + phoneDigest(account + ':' + phone)
+}
+
 export function phoneCodeKey(phone: string): string {
-  return `portal_phone_code:${phone}`
+  return 'portal_phone_code:' + phoneDigest(phone)
+}
+
+export function phoneDigest(value: string) {
+  return hashPhoneCode('sms-security', value)
 }
 
 export function hashPhoneCode(phone: string, code: string): string {
@@ -32,11 +41,13 @@ function aliyunSignature(params: Record<string, string>, accessKeySecret: string
     .digest('base64')
 }
 
+export type Delivery = 'accepted' | 'rejected' | 'unknown' | 'suspended' | 'unconfigured'
+
 async function sendAliyunSms(
   phone: string,
   code: string,
   options?: { templateCode?: string; min?: number },
-): Promise<void> {
+): Promise<Delivery> {
   const accessKeyId = process.env.ALIYUN_SMS_ACCESS_KEY_ID
   const accessKeySecret = process.env.ALIYUN_SMS_ACCESS_KEY_SECRET
   // 短信服务（Dysmsapi）的签名与模板都在控制台维护；当前验证码模板
@@ -45,8 +56,9 @@ async function sendAliyunSms(
   const templateCode = options?.templateCode || process.env.ALIYUN_SMS_TEMPLATE_CODE
   const endpoint = process.env.ALIYUN_SMS_ENDPOINT || 'https://dysmsapi.aliyuncs.com'
 
+  if (!endpoint.startsWith('https://')) return 'unconfigured'
   if (!accessKeyId || !accessKeySecret || !signName || !templateCode) {
-    throw new Error('SMS_NOT_CONFIGURED')
+    return 'unconfigured'
   }
 
   const commonParams: Record<string, string> = {
@@ -73,35 +85,37 @@ async function sendAliyunSms(
     .map((key) => `${percentEncode(key)}=${percentEncode(params[key])}`)
     .join('&')
 
-  const response = await fetch(`${endpoint}/?${query}`, {
+  const response = await fetch(endpoint, {
+    body: query,
+    redirect: 'error',
+    cache: 'no-store',
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     signal: AbortSignal.timeout(10000),
   })
 
   const data = await response.json().catch(() => null)
-  if (!response.ok) {
-    throw new Error(`SMS_PROVIDER_ERROR_${response.status}: ${data?.Code || ''} ${data?.Message || ''}`.trim())
-  }
-  if (data?.Code !== 'OK') {
-    throw new Error(`SMS_PROVIDER_ERROR_${data?.Code || 'UNKNOWN'}: ${data?.Message || ''}`.trim())
-  }
+  if (response.ok && data?.Code === 'OK') return 'accepted'
+  if (data?.Code === 'isv.OUT_OF_SERVICE') return 'suspended'
+  if (typeof data?.Code === 'string' && /^isv\.[A-Z_]+$/.test(data.Code)) return 'rejected'
+  return 'unknown'
 }
 
 export async function sendPhoneCode(
   phone: string,
   code: string,
   options?: { templateCode?: string; min?: number },
-): Promise<void> {
+): Promise<Delivery> {
   if (process.env.SMS_PROVIDER === 'aliyun') {
-    await sendAliyunSms(phone, code, options)
-    return
+    return sendAliyunSms(phone, code, options)
   }
 
   const url = process.env.SMS_WEBHOOK_URL
-  if (!url) throw new Error('SMS_NOT_CONFIGURED')
+  if (!url) return 'unconfigured'
 
   const response = await fetch(url, {
+    redirect: 'error',
+    cache: 'no-store',
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -120,5 +134,31 @@ export async function sendPhoneCode(
     signal: AbortSignal.timeout(10000),
   })
 
-  if (!response.ok) throw new Error(`SMS_PROVIDER_ERROR_${response.status}`)
+  return response.ok ? 'accepted' : 'unknown'
+}
+
+// The comparison and attempt update share one transaction. Legacy values retain their TTL.
+export async function consumePhoneCode(key: string, phone: string, code: string, legacyKey?: string) {
+  const result = await getRedis().eval(`
+    local key = KEYS[1]
+    local raw = redis.call('GET', key)
+    if not raw and KEYS[2] then
+      key = KEYS[2]
+      raw = redis.call('GET', key)
+    end
+    if not raw then return 'expired' end
+    local value = string.sub(raw,1,1) == '{' and cjson.decode(raw) or {hash=raw, attempts=0}
+    if value.attempts >= 5 then return 'expired' end
+    if value.hash ~= ARGV[1] then
+      value.attempts = value.attempts + 1
+      redis.call('SET', key, cjson.encode(value), 'KEEPTTL')
+      return 'wrong'
+    end
+    redis.call('DEL', key)
+    return {'ok', value.issuedHour or false}
+  `, legacyKey ? 2 : 1, ...[key, legacyKey].filter((v): v is string => !!v), hashPhoneCode(phone,code))
+  if (Array.isArray(result) && result[0] === 'ok') {
+    return { status: 'ok' as const, issuedHour: typeof result[1] === 'number' ? result[1] : undefined }
+  }
+  return { status: result === 'wrong' ? 'wrong' as const : 'expired' as const }
 }

@@ -3097,5 +3097,26 @@
     "photoScope": "All photo versions",
     "versionScope": "Single photo version",
     "operationFailed": "Could not complete the action. Try again."
+  },
+  "smsSecurity": {
+    "title": "Security check",
+    "drag": "Drag the slider to complete the puzzle. Use arrow keys to adjust.",
+    "type": "Enter the characters in the image",
+    "close": "Close",
+    "board": "Puzzle background",
+    "slide": "Slide right to complete",
+    "refresh": "Refresh",
+    "text": "Text challenge",
+    "puzzle": "Slider challenge",
+    "confirm": "Verify",
+    "loading": "Loading…",
+    "sending": "Verifying…",
+    "sent": "Verified. SMS sent.",
+    "limited": "Too many requests. Try again later.",
+    "expired": "Expired. Refresh the challenge.",
+    "incorrect": "Incorrect. Refresh to try again.",
+    "unknown": "Delivery uncertain. Check your messages shortly.",
+    "invalid": "Check your number or verify your identity again.",
+    "unavailable": "SMS is unavailable. Try another sign-in method."
   }
 }

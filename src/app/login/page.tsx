@@ -1,5 +1,7 @@
 'use client'
 
+import { useSms } from '@/components/auth/useSms'
+
 import { useState, Suspense, useEffect, useRef } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
@@ -97,6 +99,7 @@ function LoginForm() {
   const [codeSent, setCodeSent] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const sms = useSms()
   const [sendingCode, setSendingCode] = useState(false)
   const [cooldown, setCooldown] = useState(0)
   const [focusedField, setFocusedField] = useState<FocusedField>(null)
@@ -188,19 +191,7 @@ function LoginForm() {
 
     setSendingCode(true)
     try {
-      const response = await fetch('/api/auth/sms/send-code', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...getDeviceAuthHeaders(),
-        },
-        body: JSON.stringify({ phone }),
-      })
-      const data = await response.json().catch(() => ({}))
-      if (!response.ok) {
-        setError(data.error || t('smsSendFailed'))
-        return
-      }
+      if (!await sms.send({ purpose: 'login', phone }, 'login-code')) return
       setCodeSent(true)
       setCooldown(60)
     } catch {
@@ -584,6 +575,7 @@ function LoginForm() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {sms.dialog}
     </AuthSplitLayout>
   )
 }

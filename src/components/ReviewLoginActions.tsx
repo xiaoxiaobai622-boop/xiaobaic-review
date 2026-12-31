@@ -1,6 +1,8 @@
 'use client'
 
 import { BRAND } from '@/lib/marketing/brand'
+import { useSms } from '@/components/auth/useSms'
+
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown, LogIn, LogOut, Phone, Settings, ShieldCheck, UserCircle, X } from 'lucide-react'
@@ -83,6 +85,7 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
   const [view, setView] = useState<'wechat' | 'phone'>('wechat')
   const [code, setCode] = useState('')
   const [codeSent, setCodeSent] = useState(false)
+  const sms = useSms()
   const [sendingCode, setSendingCode] = useState(false)
   const [cooldown, setCooldown] = useState(0)
   const [agreed, setAgreed] = useState(false)
@@ -192,13 +195,13 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
   }, [openSignal, updateOpen])
 
   useEffect(() => {
-    if (!open) return
+    if (!open || sms.active) return
     const close = (event: KeyboardEvent) => {
       if (event.key === 'Escape') updateOpen(false)
     }
     window.addEventListener('keydown', close)
     return () => window.removeEventListener('keydown', close)
-  }, [open, updateOpen])
+  }, [open, updateOpen, sms.active])
 
   const currentReturnUrl = () => `${window.location.pathname}${window.location.search}${window.location.hash}`
 
@@ -245,16 +248,7 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
     }
     setSendingCode(true)
     try {
-      const response = await fetch('/api/auth/sms/send-code', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...getDeviceAuthHeaders(),
-        },
-        body: JSON.stringify({ phone }),
-      })
-      const data = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(data.error || ta('smsSendFailed'))
+      if (!await sms.send({ purpose: 'login', phone }, 'review-code')) return
       setCodeSent(true)
       setCooldown(60)
     } catch (sendError) {
@@ -394,6 +388,7 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
 
   return (
     <>
+      {sms.dialog}
       {!hideTrigger && (authenticated ? (
         <div ref={profileRef} className="relative flex items-center gap-1.5">
           <button

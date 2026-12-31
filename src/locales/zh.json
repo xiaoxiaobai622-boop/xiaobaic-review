@@ -3020,5 +3020,26 @@
     "photoScope": "照片全部版本",
     "versionScope": "单个照片版本",
     "operationFailed": "操作失败，请重试"
+  },
+  "smsSecurity": {
+    "title": "安全验证",
+    "drag": "请拖动滑块完成拼图，也可用方向键微调",
+    "type": "请输入图片中的字符",
+    "close": "关闭",
+    "board": "拼图背景",
+    "slide": "向右拖动完成拼图",
+    "refresh": "换一张",
+    "text": "图形验证码",
+    "puzzle": "滑块验证",
+    "confirm": "确认验证",
+    "loading": "正在加载题目…",
+    "sending": "正在验证，请稍候…",
+    "sent": "验证通过，短信已发送",
+    "limited": "操作过于频繁，请稍后再试",
+    "expired": "验证已过期，请换一张",
+    "incorrect": "验证失败，请换一张重试",
+    "unknown": "发送状态待确认，请稍后查看短信",
+    "invalid": "请检查手机号或重新验证身份",
+    "unavailable": "短信服务暂时不可用，请使用其他登录方式"
   }
 }

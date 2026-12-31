@@ -12,7 +12,7 @@ import { SupportWidget } from './SupportWidget'
 // 免得管理员自己变成一条访客会话）；小程序已确认不再打开 Web /support（2026-11-25 用户确认）。
 const SUPPORT_WIDGET_SURFACES = [/^\/(?:studio|help)(?:\/|$)/]
 
-function shouldMountSupportWidget(pathname: string) {
+export function shouldMountSupportWidget(pathname: string) {
   return SUPPORT_WIDGET_SURFACES.some((surface) => surface.test(pathname))
 }
 
