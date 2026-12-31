@@ -203,6 +203,9 @@ function inline(text: string, keyboard = false): string {
   })
   // 3. 最后 **文本** → <strong>文本</strong>；末尾把占位符换回 <code>。
   out = out.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+  // 只处理已转义的可见文本，保留链接属性及代码占位符。
+  out = out.replace(/(^|>)([^<]+)/g, (_, prefix: string, value: string) =>
+    prefix + value.replaceAll(BRAND.zh, `<span class="whitespace-nowrap">${BRAND.zh}</span>`))
   return out.replace(new RegExp(`${NUL}(\\d+)${NUL}`, 'g'), (_m: string, n: string) => stash[Number(n)] ?? '')
 }
 

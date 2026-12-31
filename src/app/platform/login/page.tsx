@@ -1,5 +1,6 @@
 'use client'
 
+import { BrandText } from '@/components/BrandText'
 import { BRAND } from '@/lib/marketing/brand'
 import { FormEvent, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -86,7 +87,7 @@ export default function PlatformLoginPage() {
     <div className="mx-auto max-w-sm pt-16">
       <div className="mb-6 text-center">
         <ShieldCheck className="mx-auto h-10 w-10 text-primary" />
-        <h1 className="mt-3 text-2xl font-semibold">{BRAND.platform}登录</h1>
+        <h1 className="mt-3 text-2xl font-semibold"><BrandText>{BRAND.platform}</BrandText>登录</h1>
         <p className="mt-1 text-sm text-muted-foreground">此入口与团队后台分离</p>
       </div>
       {twoFactorToken ? (

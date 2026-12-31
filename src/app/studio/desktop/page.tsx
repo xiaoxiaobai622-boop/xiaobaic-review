@@ -1,3 +1,4 @@
+import { BrandText } from '@/components/BrandText'
 import { BRAND } from '@/lib/marketing/brand'
 import { Apple, Globe, MonitorDown, ShieldCheck } from 'lucide-react'
 import Link from 'next/link'
@@ -38,7 +39,7 @@ export default async function DesktopClientPage() {
             <span className="flex h-[64px] w-[64px] items-center justify-center overflow-hidden rounded-[16px] border border-border bg-card px-3 shadow-elevation-sm">
               <BrandLogo size={38} className="max-w-full object-contain" ariaHidden />
             </span>
-            <h1 className="mt-4 text-[28px] font-semibold leading-tight tracking-tight text-foreground">{BRAND.zh}桌面客户端</h1>
+            <h1 className="mt-4 text-[28px] font-semibold leading-tight tracking-tight text-foreground"><BrandText />桌面客户端</h1>
             <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
               和浏览器里打开的是同一个站点，装到 Windows 或 macOS 上常驻：关窗口不退出，批注回复弹系统通知；Windows 版发新版可自己更新。
             </p>
@@ -126,7 +127,7 @@ export default async function DesktopClientPage() {
                 ].map(([title, body]) => (
                   <div key={title}>
                     <p className="text-sm font-medium text-foreground">{title}</p>
-                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{body}</p>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground"><BrandText>{body}</BrandText></p>
                   </div>
                 ))}
               </div>

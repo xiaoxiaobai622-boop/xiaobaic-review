@@ -45,7 +45,7 @@ export default async function MarketingLayout({ children }: Readonly<{ children:
       {!help && <BrandLd />}
       <header className="border-b border-[#dfe2e7] bg-white">
         <div className="mx-auto flex min-h-16 w-full max-w-3xl flex-wrap items-center justify-between gap-x-5 gap-y-3 px-5 py-4">
-          <SiteLink href="/" className="font-semibold text-[15px]">{label}</SiteLink>
+          <SiteLink href="/" className="whitespace-nowrap font-semibold text-[15px]">{label}</SiteLink>
           <nav className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-[#6f7580]">
             <SiteLink href="/features" className="hover:text-[#171a20]">功能</SiteLink>
             <SiteLink href="/compare" className="hover:text-[#171a20]">对比</SiteLink>
@@ -62,7 +62,7 @@ export default async function MarketingLayout({ children }: Readonly<{ children:
 
       <footer className="border-t border-[#dfe2e7] bg-white">
         <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-5 text-xs text-[#8b919b]">
-          <span>{help ? BRAND.legalName : BRAND.zh}</span>
+          <span className="whitespace-nowrap">{help ? BRAND.legalName : BRAND.zh}</span>
           <nav className="flex flex-wrap items-center gap-3">
             <SiteLink href="/privacy" className="hover:text-[#171a20]">隐私政策</SiteLink>
             <SiteLink href="/terms" className="hover:text-[#171a20]">服务条款</SiteLink>

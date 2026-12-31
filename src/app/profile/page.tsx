@@ -1,5 +1,6 @@
 'use client'
 
+import { BrandText } from '@/components/BrandText'
 import { appConfirm } from '@/components/AppDialogProvider'
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Camera, Check, KeyRound, Link2, LogOut, MessageSquare, RefreshCw, UserRound } from 'lucide-react'
@@ -731,7 +732,7 @@ function ProfileContent() {
                         ? tc('loading')
                         : feishuBinding.bound
                           ? t('feishuBoundAs', { name: feishuBinding.nickname || t('feishuUser') })
-                          : t('feishuBenefit')}
+                          : <BrandText>{t('feishuBenefit')}</BrandText>}
                     </p>
                   </div>
                 </div>

@@ -1,3 +1,4 @@
+import { BrandText } from '@/components/BrandText'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
@@ -146,7 +147,7 @@ export default async function WhatsNewArticlePage({ params }: Props) {
                         </li>
                         <li className="min-w-0">
                           <p className="entry-meta-author text-[14px] font-normal leading-[21px] text-foreground">
-                            {article.authorName}
+                            <BrandText>{article.authorName}</BrandText>
                           </p>
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[14px] leading-[21px] text-muted-foreground">
                             <span className="entry-meta-date whitespace-nowrap">{publishedDay} 发布</span>

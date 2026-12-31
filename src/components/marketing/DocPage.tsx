@@ -1,3 +1,4 @@
+import { BrandText } from '@/components/BrandText'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import Image from 'next/image'
@@ -98,7 +99,7 @@ export async function DocPage({
             fetchPriority="high"
             className="h-auto w-full rounded-lg border border-[#dfe2e7]"
           />
-          <figcaption className="mt-2 text-sm leading-6 text-[#6f7580]">{doc.illustration.caption}</figcaption>
+          <figcaption className="mt-2 text-sm leading-6 text-[#6f7580]"><BrandText>{doc.illustration.caption}</BrandText></figcaption>
         </figure>
       )}
 
@@ -111,8 +112,8 @@ export async function DocPage({
         <dl className="mt-4 space-y-4">
           {doc.faq.map((f) => (
             <div key={f.q}>
-              <dt className="text-[15px] font-medium text-[#171a20]">{f.q}</dt>
-              <dd className="mt-1 text-[15px] leading-7 text-[#3f4550]">{f.a}</dd>
+              <dt className="text-[15px] font-medium text-[#171a20]"><BrandText>{f.q}</BrandText></dt>
+              <dd className="mt-1 text-[15px] leading-7 text-[#3f4550]"><BrandText>{f.a}</BrandText></dd>
             </div>
           ))}
         </dl>
@@ -129,7 +130,7 @@ export async function DocPage({
             {related.map((r) => (
               <li key={`${r.group}/${r.slug}`}>
                 <Link href={`/${r.group}/${r.slug}`} className="text-[15px] text-[#245fe7] hover:underline">
-                  {r.title}
+                  <BrandText>{r.title}</BrandText>
                 </Link>
               </li>
             ))}
@@ -194,7 +195,7 @@ export async function DocPage({
       <p className="mt-8 border-t border-[#dfe2e7] pt-4 text-xs text-[#8b919b]">
         {/* 这句只交代文稿本身的核稿日。竞品那几处的核实日期在正文里逐条带着（依据 URL + 核实于），
             两个日期不是一回事，别让这一行替它们背书。 */}
-        文稿最后核对于 {doc.updatedOn}　·　{BRAND.zh}（{BRAND.en}）
+        文稿最后核对于 {doc.updatedOn}　·　<BrandText />（{BRAND.en}）
       </p>
     </article>
   )

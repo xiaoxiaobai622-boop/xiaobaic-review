@@ -1,5 +1,6 @@
 'use client'
 
+import { BrandText } from '@/components/BrandText'
 import { useState, useEffect, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -194,7 +195,7 @@ function DeviceAuthForm() {
               {t('authorizeTitle')}
             </h1>
             <p className="text-sm text-muted-foreground mt-2">
-              {t('authorizeDescription')}
+              <BrandText>{t('authorizeDescription')}</BrandText>
             </p>
           </div>
 

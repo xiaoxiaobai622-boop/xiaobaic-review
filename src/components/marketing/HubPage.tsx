@@ -1,3 +1,4 @@
+import { BrandText } from '@/components/BrandText'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { loadDocs } from '@/lib/marketing/content'
@@ -61,9 +62,9 @@ export async function HubPage({ group }: { group: HubGroup }) {
               href={`/${d.group}/${d.slug}`}
               className="text-[15px] font-semibold text-[#245fe7] hover:underline"
             >
-              {d.title}
+              <BrandText>{d.title}</BrandText>
             </Link>
-            <p className="mt-1 text-sm leading-6 text-[#6f7580]">{d.description}</p>
+            <p className="mt-1 text-sm leading-6 text-[#6f7580]"><BrandText>{d.description}</BrandText></p>
           </li>
         ))}
       </ul>

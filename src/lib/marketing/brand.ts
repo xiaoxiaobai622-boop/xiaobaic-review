@@ -61,7 +61,7 @@ export const BRAND = {
 
 /** 仅用于平台品牌设置的展示，兼容已有配置，保留自定义公司名。 */
 export function displayBrand(configured: string | null | undefined, locale: string = 'zh') {
-  if (configured?.trim() && configured.trim() !== '逐帧审阅') return configured
+  if (configured?.trim() && !['逐帧审阅', '逐帧審閱', '逐幀審閱'].includes(configured.trim())) return configured
   return locale === 'zh' ? BRAND.zh : BRAND.en
 }
 

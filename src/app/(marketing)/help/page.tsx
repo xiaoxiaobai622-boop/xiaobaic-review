@@ -1,3 +1,4 @@
+import { BrandText } from '@/components/BrandText'
 import Link from 'next/link'
 import { ArrowRight, BookOpen, ChevronRight, CircleHelp, Clapperboard, PlayCircle, Users } from 'lucide-react'
 import { JsonLd } from '@/components/marketing/JsonLd'
@@ -61,7 +62,7 @@ export default async function HelpIndex({ searchParams }: Props) {
       })}
     </div>
     {faq.length > 0 && <section className={styles.portalFaq}><h2>{copy.faq}</h2>
-      {faq.map(item => <Link key={item.q} href={helpPath('troubleshooting-and-faq', locale, 'faq')}>{item.q}</Link>)}
+      {faq.map(item => <Link key={item.q} href={helpPath('troubleshooting-and-faq', locale, 'faq')}><BrandText>{item.q}</BrandText></Link>)}
     </section>}
     <HelpSupport locale={locale} />
   </div>

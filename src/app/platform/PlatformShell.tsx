@@ -1,5 +1,6 @@
 'use client'
 
+import { BrandText } from '@/components/BrandText'
 import { BRAND } from '@/lib/marketing/brand'
 import { PlatformAuthProvider, usePlatformAuth } from '@/components/PlatformAuthProvider'
 import { InitialPending } from '@/components/InitialPending'
@@ -48,7 +49,7 @@ function PlatformConsole({ children, pathname }: { children: React.ReactNode; pa
       <div className="flex w-full min-w-0 flex-1 flex-col lg:flex lg:min-h-0 lg:flex-row lg:pr-[2px] lg:pb-[2px]">
         <aside className="shrink-0 border-b border-border bg-card lg:mr-[2px] lg:min-h-0 lg:w-56 lg:overflow-y-auto lg:rounded-[8px] lg:border-b-0 lg:bg-popover">
           <div className="px-4 py-4 lg:px-5 lg:py-6">
-            <p className="text-base font-semibold">{BRAND.platform}</p>
+            <p className="text-base font-semibold"><BrandText>{BRAND.platform}</BrandText></p>
           </div>
           <nav aria-label="平台控制台菜单" inert={!user} className="grid min-w-0 grid-cols-2 gap-1 px-3 pb-3 lg:block lg:space-y-1 lg:px-3 lg:pb-0">
             {sections.map(({ label, href, icon: Icon }) => {

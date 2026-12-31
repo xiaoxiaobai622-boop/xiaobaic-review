@@ -43,6 +43,14 @@ check(cover.searchParams.get('v') === hash.slice(0, 8), '分享图版本与文�
 check(displayBrand(null) === BRAND.zh && displayBrand(null, 'en') === BRAND.en &&
   displayBrand(BRAND.legalName) === BRAND.legalName, '邮件品牌与自定义公司名', BRAND.zh)
 
+for (const legacy of ['逐帧审阅', '逐帧審閱', '逐幀審閱']) {
+  check(displayBrand(legacy) === BRAND.zh && displayBrand(legacy, 'en') === BRAND.en,
+    '旧平台名称按语言展示', legacy)
+  const customName = `${legacy}工作室`
+  check(displayBrand(customName) === customName && displayBrand(`支持${legacy}`) === `支持${legacy}`,
+    '只匹配完整平台名', customName)
+}
+
 const logoGet = read('src/app/api/branding/logo/route.ts')
 const logoPng = read('src/app/api/branding/logo-png/route.ts')
 const logoUpload = read('src/app/api/settings/logo/route.ts')

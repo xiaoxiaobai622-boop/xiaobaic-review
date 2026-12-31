@@ -1,5 +1,6 @@
 'use client'
 
+import { BrandText } from '@/components/BrandText'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
@@ -91,7 +92,7 @@ export default function ResetPasswordPage() {
         <div className="w-full max-w-md">
           <div className="text-center mb-8">
             <BrandLogo height={64} className="mx-auto mb-4" />
-            <h1 className="text-3xl font-bold text-foreground">{tc('viTransfer')}</h1>
+            <h1 className="text-3xl font-bold text-foreground"><BrandText>{tc('viTransfer')}</BrandText></h1>
             <p className="text-sm text-muted-foreground mt-2">{tc('videoReviewTagline')}</p>
           </div>
 

@@ -1,3 +1,4 @@
+import { BrandText } from '@/components/BrandText'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { BRAND } from '@/lib/marketing/brand'
@@ -54,7 +55,7 @@ export default async function BetaAnnouncementPage() {
           </h1>
 
           <p className="mt-5 max-w-2xl text-base leading-8 text-[#3f4550] sm:text-[17px]">
-            {INTRO} 感谢每一位参与和支持{BRAND.zh}的用户，欢迎你和我们已有团队的权益。
+            {INTRO} 感谢每一位参与和支持<BrandText />的用户。
           </p>
 
           <div className="mt-5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-[#6f7580]">
@@ -102,8 +103,8 @@ export default async function BetaAnnouncementPage() {
           <p className="text-sm text-[#6f7580]">更新于 <time dateTime={UPDATED_ON}>{UPDATED_ON}</time>。</p>
 
           <p className="border-t border-[#eef0f3] pt-6">
-            感谢每一位参与和支持{BRAND.zh}的用户。<br />
-            <strong className="font-semibold text-[#171a20]">{BRAND.zh}，与每一帧共同进步。</strong>
+            感谢每一位参与和支持<BrandText />的用户。<br />
+            <strong className="font-semibold text-[#171a20]"><BrandText />，与每一帧共同进步。</strong>
           </p>
         </div>
 

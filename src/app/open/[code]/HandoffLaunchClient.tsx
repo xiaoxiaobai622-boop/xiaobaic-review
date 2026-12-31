@@ -1,5 +1,6 @@
 'use client'
 
+import { BrandText } from '@/components/BrandText'
 import { useEffect, useRef, useState } from 'react'
 import Script from 'next/script'
 import { useTranslations } from 'next-intl'
@@ -88,7 +89,7 @@ export default function HandoffLaunchClient({
   const openLabel = t('openInMini')
   const title = protectedShare ? t('protectedTitle') : (projectTitle || BRAND.zh)
   const owner = ownerName || BRAND.zh
-  const initial = Array.from(owner)[0] || '逐'
+  const initial = Array.from(owner)[0] || BRAND.zh[0]
   const dateLabel = shareDate ? shareDate.replace(/-/g, '/') : ''
   const meta = `${dateLabel}${t('sharedOn')} ${t('linkValid')}`.trim()
   const fallbackUrl = `/${encodeURIComponent(code)}?web=1`
@@ -267,7 +268,7 @@ export default function HandoffLaunchClient({
         }}
       />
       <main className={styles.page}>
-        <h1 className={styles.title}>{title}</h1>
+        <h1 className={styles.title}><BrandText>{title}</BrandText></h1>
 
         <div className={styles.owner}>
           <div className={styles.avatar}>
@@ -283,7 +284,7 @@ export default function HandoffLaunchClient({
             )}
           </div>
           <div className={styles.ownerCopy}>
-            <div className={styles.ownerName}>{owner}</div>
+            <div className={styles.ownerName}><BrandText>{owner}</BrandText></div>
             <div className={styles.ownerMeta}>{meta}</div>
           </div>
         </div>
@@ -306,7 +307,7 @@ export default function HandoffLaunchClient({
           ) : (
             <img className={styles.previewLogo} src="/brand/logo-192.png" alt="" />
           )}
-          <div className={styles.previewFoot}>{BRAND.zh}</div>
+          <div className={styles.previewFoot}><BrandText /></div>
         </div>
 
         <div className={styles.launchWrap}>
@@ -332,7 +333,7 @@ export default function HandoffLaunchClient({
             {[`wx=${wxState}`, tagState, error, openTagsError].filter(Boolean).join(' · ')}
           </p>
         )}
-        <p className={styles.hint}>{t('appHint')}</p>
+        <p className={styles.hint}><BrandText>{t('appHint')}</BrandText></p>
       </main>
     </div>
   )

@@ -1,5 +1,6 @@
 'use client'
 
+import { BrandText } from '@/components/BrandText'
 import { BRAND } from '@/lib/marketing/brand'
 import type { ReactNode } from 'react'
 import { useTranslations } from 'next-intl'
@@ -42,7 +43,7 @@ export function AuthSplitLayout({ characters, headerEnd, children }: AuthSplitLa
 
         <div className="relative z-10 flex items-center gap-3 px-8 pt-8">
           <BrandLogo height={28} ariaHidden />
-          <span className="text-[15px] font-semibold tracking-tight">{BRAND_NAME}</span>
+          <span className="text-[15px] font-semibold tracking-tight whitespace-nowrap">{BRAND_NAME}</span>
         </div>
 
         <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-8">
@@ -77,7 +78,7 @@ export function AuthSplitLayout({ characters, headerEnd, children }: AuthSplitLa
         <header className="flex h-16 shrink-0 items-center justify-between px-5 sm:px-10 lg:px-14">
           <div className="flex items-center gap-2.5 lg:hidden">
             <BrandLogo height={24} ariaHidden />
-            <span className="text-sm font-semibold tracking-tight text-foreground">{BRAND_NAME}</span>
+            <span className="text-sm font-semibold tracking-tight text-foreground whitespace-nowrap">{BRAND_NAME}</span>
           </div>
           <span className="hidden lg:block" />
           {headerEnd}
@@ -88,7 +89,7 @@ export function AuthSplitLayout({ characters, headerEnd, children }: AuthSplitLa
         </div>
 
         <footer className="flex h-12 shrink-0 items-center justify-center px-5 text-[11px] tabular-nums text-muted-foreground sm:px-10 lg:justify-end lg:px-14">
-          © {new Date().getFullYear()} {BRAND_NAME}
+          © {new Date().getFullYear()} <BrandText />
         </footer>
       </section>
     </div>

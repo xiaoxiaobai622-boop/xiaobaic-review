@@ -475,7 +475,7 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
               <div className="relative z-10 flex items-center gap-3 px-7 pt-7">
                 <BrandLogo height={36} />
                 <div>
-                  <p className="text-sm font-semibold text-[#17191f] dark:text-white">{BRAND.zh}</p>
+                  <p className="text-sm font-semibold whitespace-nowrap text-[#17191f] dark:text-white">{BRAND.zh}</p>
                 </div>
               </div>
               <div className="flex min-h-0 flex-1 items-end justify-center overflow-hidden pb-2 pt-4">

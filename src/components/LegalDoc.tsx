@@ -1,3 +1,4 @@
+import { BrandText } from '@/components/BrandText'
 import Link from 'next/link'
 import BeianPolice from '@/components/BeianPolice'
 import { BRAND } from '@/lib/marketing/brand'
@@ -26,7 +27,7 @@ export function LegalDoc({
     <div className="min-h-dvh bg-[#f4f5f7] text-[#171a20]">
       <header className="border-b border-[#dfe2e7] bg-white">
         <div className="mx-auto flex h-16 w-full max-w-3xl items-center justify-between px-5">
-          <Link href="/" className="font-semibold text-[15px]">{BRAND.zh}</Link>
+          <Link href="/" className="whitespace-nowrap font-semibold text-[15px]">{BRAND.zh}</Link>
           <Link href="/" className="text-sm text-[#6f7580] hover:text-[#171a20]">返回首页</Link>
         </div>
       </header>
@@ -35,7 +36,7 @@ export function LegalDoc({
         <p className="text-xs font-semibold text-[#245fe7]">Legal</p>
         <h1 className="mt-3 text-3xl font-bold sm:text-4xl">{title}</h1>
         <p className="mt-3 text-sm text-[#6f7580]">更新日期：{updatedAt}</p>
-        <p className="mt-6 text-[15px] leading-7 text-[#3f4550]">{intro}</p>
+        <p className="mt-6 text-[15px] leading-7 text-[#3f4550]"><BrandText>{intro}</BrandText></p>
 
         <div className="mt-10 space-y-9">
           {sections.map((section) => (
@@ -43,7 +44,7 @@ export function LegalDoc({
               <h2 className="text-lg font-semibold">{section.heading}</h2>
               <div className="mt-3 space-y-3">
                 {section.paragraphs.map((paragraph) => (
-                  <p key={paragraph} className="text-[15px] leading-7 text-[#3f4550]">{paragraph}</p>
+                  <p key={paragraph} className="text-[15px] leading-7 text-[#3f4550]"><BrandText>{paragraph}</BrandText></p>
                 ))}
               </div>
             </section>
@@ -67,8 +68,8 @@ export function LegalDoc({
       </div>
 
       <footer className="border-t border-[#dfe2e7] bg-white">
-        <div className="mx-auto flex w-full max-w-3xl items-center justify-between px-5 py-5 text-xs text-[#8b919b]">
-          <span>{BRAND.zh}</span>
+        <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-5 py-5 text-xs text-[#8b919b]">
+          <span className="shrink-0 whitespace-nowrap">{BRAND.zh}</span>
           <div className="flex items-center gap-4">
             <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener noreferrer">
               {BRAND.icpNumber}
