@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
+import { docsAvatarSources, docsAvatarUrl } from '@/lib/docs-avatar'
 import { prisma } from '@/lib/db'
 import { requireApiUser } from '@/lib/auth'
 import { canAccessProject } from '@/lib/project-access'
@@ -74,10 +75,13 @@ export async function GET(request: NextRequest) {
   }
 
   let avatar = ''
-  if (auth.avatarUrl) {
-    try {
-      avatar = new URL(auth.avatarUrl, process.env.NEXT_PUBLIC_APP_URL || request.nextUrl.origin).toString()
-    } catch {}
+  if (purpose === 'editor') {
+    const origin = new URL(process.env.NEXT_PUBLIC_APP_URL || request.nextUrl.origin).origin
+    const sources = await docsAvatarSources(auth.id, auth.avatarUrl).catch(() => [auth.avatarUrl || ''])
+    for (const source of sources) {
+      avatar = docsAvatarUrl(source, auth.id, origin)?.href || ''
+      if (avatar) break
+    }
   }
 
   const now = Math.floor(Date.now() / 1000)
