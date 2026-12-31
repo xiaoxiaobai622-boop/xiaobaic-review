@@ -1,6 +1,7 @@
 'use client'
 
-import { BRAND } from '@/lib/marketing/brand'
+import BrandWordmark from '@/components/BrandWordmark'
+import LogoMark from '@/components/LogoMark'
 import { readPreference, writePreference } from '@/lib/optional-preferences'
 import { useEffect, useState } from 'react'
 import { cn } from '@/lib/utils'
@@ -11,13 +12,14 @@ type BrandLogoProps = {
   className?: string
   ariaHidden?: boolean
   alt?: string
+  wordmarkClassName?: string
 }
 
 /**
- * Displays a configured company logo, otherwise the product product mark.
+ * Displays a configured company logo, otherwise the product mark.
  * Fetches brandingLogoPath from /api/settings/theme (cached in localStorage).
  */
-function BrandLogo({ size = 64, height, className, ariaHidden = false, alt }: BrandLogoProps) {
+function BrandLogo({ size = 64, height, className, ariaHidden = false, alt, wordmarkClassName }: BrandLogoProps) {
   const [logoUrl, setLogoUrl] = useState<string | null>(null)
   const resolvedHeight = height || size
 
@@ -66,17 +68,11 @@ function BrandLogo({ size = 64, height, className, ariaHidden = false, alt }: Br
     )
   }
 
-  return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src="/brand/logo.png"
-      alt={alt ?? BRAND.zh}
-      width={resolvedHeight}
-      height={resolvedHeight}
-      className={cn('shrink-0 object-contain', className)}
-      aria-hidden={ariaHidden}
-    />
-  )
+  if (wordmarkClassName) {
+    return <BrandWordmark className={cn('h-auto shrink-0', wordmarkClassName)} />
+  }
+
+  return <LogoMark size={resolvedHeight} className={className} ariaHidden={ariaHidden} alt={alt} />
 }
 
 export default BrandLogo

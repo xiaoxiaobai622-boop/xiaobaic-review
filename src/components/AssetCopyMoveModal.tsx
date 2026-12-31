@@ -262,7 +262,7 @@ export function AssetCopyMoveModal({
               <Button
                 onClick={handleCopyAssets}
                 disabled={copying || selectedAssets.size === 0 || !targetVideoId || videos.length === 0}
-                className="w-full"
+                data-dialog-action="" className="w-full"
               >
                 {copying ? (
                   <>

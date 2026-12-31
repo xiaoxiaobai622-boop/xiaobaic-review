@@ -59,9 +59,9 @@ export function ReprocessModal({
           </div>
         </div>
 
-        <DialogFooter className="flex-col gap-2">
+        <DialogFooter className="max-sm:flex-col max-sm:items-stretch">
           <DialogClose asChild>
-            <Button variant="outline" disabled={saving || reprocessing}>
+            <Button variant="ghost" disabled={saving || reprocessing}>
               {tc('cancel')}
             </Button>
           </DialogClose>

@@ -87,7 +87,7 @@ export async function POST(
     const scopeDenied = await enforceShareVideoScope(request, project.id, videoId, accessCheck.isAdmin)
     if (scopeDenied) return scopeDenied
 
-    const planDenied = await requireProjectCapability(project.id, 'asset_download')
+    const planDenied = await requireProjectCapability(project.id, 'asset_download', accessCheck)
     if (planDenied) return planDenied
 
     // Every requested asset must belong to this video and be fully uploaded.

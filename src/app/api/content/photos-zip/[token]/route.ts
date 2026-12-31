@@ -67,7 +67,7 @@ export async function GET(
     const project = await prisma.project.findUnique({ where: { id: projectId }, select: { title: true, allowPhotoDownload: true } })
     if (!project?.allowPhotoDownload) return NextResponse.json({ error: 'Access denied' }, { status: 403 })
 
-    const planDenied = await requireProjectCapability(projectId, 'asset_download')
+    const planDenied = await requireProjectCapability(projectId, 'asset_download', access)
     if (planDenied) return planDenied
     const photos = await prisma.photo.findMany({
       where: { AND: [where, { id: { in: photoIds } }, ...(albumId ? [{ albumId }] : [])] },

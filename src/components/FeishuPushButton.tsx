@@ -450,9 +450,9 @@ export function FeishuPushButton({ projectId, videoId, className = '', size = 'd
       <Dialog open={open} onOpenChange={handleClose}>
         <DialogContent
           onCloseAutoFocus={event => { event.preventDefault(); triggerRef.current?.focus({ preventScroll: true }) }}
-          className="flex w-[calc(100%-1rem)] max-w-[760px] max-h-[calc(100vh-1rem)] flex-col gap-0 overflow-hidden p-0 sm:max-h-[90vh]">
+          className="flex w-[calc(100%-1rem)] max-w-[760px] max-h-[calc(100vh-1rem)] flex-col gap-0 overflow-hidden !p-0 sm:max-h-[90vh]">
           <DialogHeader className="shrink-0 border-b px-5 py-5 pr-12 sm:px-6">
-            <DialogTitle className="text-xl">
+            <DialogTitle>
               {videoId ? '推送本集批注到飞书' : '发送批注通知到飞书'}
             </DialogTitle>
             <DialogDescription>
@@ -521,19 +521,22 @@ export function FeishuPushButton({ projectId, videoId, className = '', size = 'd
                   <h3 id={recipientTitleId} className="mb-3 text-xs font-medium text-muted-foreground">
                     接收人
                   </h3>
-                  <FeishuAvatar
-                    name={preview.recipient.feishuNickname || preview.recipient.name}
-                    feishuAvatar={preview.recipient.feishuAvatar}
-                    avatarUrl={preview.recipient.avatarUrl}
-                    userId={preview.recipient.userId}
-                    size="lg"
-                    title={
-                      preview.recipient.feishuNickname ||
-                      preview.recipient.name ||
-                      (preview.recipient.isBound ? '飞书接收人' : '未绑定飞书')
-                    }
-                    className="h-11 w-11"
-                  />
+                  <div className="flex min-w-0 items-center gap-3">
+                    <FeishuAvatar
+                      name={preview.recipient.feishuNickname || preview.recipient.name}
+                      feishuAvatar={preview.recipient.feishuAvatar}
+                      avatarUrl={preview.recipient.avatarUrl}
+                      userId={preview.recipient.userId}
+                      size="lg"
+                      title={
+                        preview.recipient.feishuNickname ||
+                        preview.recipient.name ||
+                        (preview.recipient.isBound ? '飞书接收人' : '未绑定飞书')
+                      }
+                      className="h-11 w-11 shrink-0"
+                    />
+                    <span className="min-w-0 break-words text-sm font-medium">{preview.recipient.feishuNickname || preview.recipient.name || (preview.recipient.isBound ? '飞书接收人' : '未绑定飞书')}</span>
+                  </div>
                 </section>
 
                 {/* Push Scope Section - Video */}
@@ -798,8 +801,8 @@ export function FeishuPushButton({ projectId, videoId, className = '', size = 'd
 
           {/* Fixed Action Bar */}
           {showConfirmDialog && preview && (
-            <DialogFooter className="flex shrink-0 flex-col gap-3 border-t bg-background px-5 py-4 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-end sm:px-6">
-              <Button variant="outline" onClick={() => setShowConfirmDialog(false)} disabled={loading}>
+            <DialogFooter className="shrink-0 border-t border-border/70 px-5 py-4 sm:px-6">
+              <Button variant="ghost" onClick={() => setShowConfirmDialog(false)} disabled={loading}>
                 取消
               </Button>
               <Button onClick={handleConfirmPush} disabled={loading}>
@@ -810,19 +813,19 @@ export function FeishuPushButton({ projectId, videoId, className = '', size = 'd
           )}
 
           {success && !showConfirmDialog && (
-            <DialogFooter className="flex shrink-0 flex-col gap-3 border-t bg-background px-5 py-4 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-end sm:px-6">
+            <DialogFooter className="shrink-0 border-t border-border/70 px-5 py-4 sm:px-6">
               <Button onClick={handleClose}>关闭</Button>
             </DialogFooter>
           )}
 
           {error && !preview && !showConfirmDialog && !loading && (
-            <DialogFooter className="flex shrink-0 flex-col gap-3 border-t bg-background px-5 py-4 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-end sm:px-6">
+            <DialogFooter className="shrink-0 border-t border-border/70 px-5 py-4 sm:px-6">
               <Button onClick={handleClose}>关闭</Button>
             </DialogFooter>
           )}
 
           {preview && !success && !showConfirmDialog && (
-            <DialogFooter className="flex shrink-0 flex-col gap-3 border-t bg-background px-5 py-4 sm:flex-row sm:flex-nowrap sm:items-center sm:justify-end sm:px-6">
+            <DialogFooter className="shrink-0 border-t border-border/70 px-5 py-4 sm:px-6">
               <div className="flex min-w-0 flex-1 items-center text-xs text-muted-foreground">
                 {preview.scope === 'project' && <span>{selectedProjectCount} 集待推送</span>}
                 {preview.scope === 'project' && selectedProjectHasUnboundRecipient && (
@@ -832,7 +835,7 @@ export function FeishuPushButton({ projectId, videoId, className = '', size = 'd
                   <span className="ml-2 text-warning">接收人未绑定飞书</span>
                 )}
               </div>
-              <Button variant="outline" onClick={handleClose} disabled={loading}>
+              <Button variant="ghost" onClick={handleClose} disabled={loading}>
                 取消
               </Button>
               <Button onClick={handleConfirmPush} disabled={!canPush}>

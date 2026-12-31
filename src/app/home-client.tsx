@@ -1,5 +1,6 @@
 'use client'
 
+import BrandWordmark from '@/components/BrandWordmark'
 import { BrandText } from '@/components/BrandText'
 import Link from 'next/link'
 import Image from 'next/image'
@@ -385,8 +386,7 @@ export default function HomeClient() {
         <header className={`${styles.header} ${stuck ? styles.headerStuck : ''}`}>
           <div className={styles.headerInner}>
             <Link className={styles.brand} href="/" aria-label={`${BRAND.zh}首页`}>
-              <span className={styles.brandMark}><Image src="/brand/logo.png" alt="" width={26} height={26} loading="eager" /></span>
-              <span className="whitespace-nowrap">{BRAND.zh}</span>
+              <BrandWordmark className={styles.brandMark} />
             </Link>
             <nav className={styles.headerNav} aria-label="页面导航">
               <div className={styles.navItem} data-open={openNav === 'features'}>
@@ -752,10 +752,7 @@ export default function HomeClient() {
         <div className={styles.footerInner}>
           <div className={styles.footerGrid}>
             <div className={styles.footerBrandCol}>
-              <span className={styles.footerBrand}>
-                <Image src="/brand/logo.png" alt="" width={22} height={22} />
-                <BrandText />
-              </span>
+              <BrandWordmark className={styles.footerBrand} />
               <p className={styles.footerDesc}>
                 面向影视团队的在线审片、版本管理、素材收录与安全交付平台。
               </p>

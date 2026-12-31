@@ -371,6 +371,7 @@ export async function verifyProjectAccess(
   shareTokenSessionId?: string
   shareId?: string
   policyFingerprint?: string
+  viaShare?: boolean
   shareFailure?: ShareTokenFailure
   errorResponse?: NextResponse
 }> {
@@ -396,6 +397,7 @@ export async function verifyProjectAccess(
       isAdmin: true,
       isAuthenticated: true,
       permissions: ['view', 'comment', 'download', 'approve', 'attach'],
+      viaShare: Boolean(shareToken),
       studioUserId: currentUser.id,
       shareTokenSessionId: currentUser.sessionId
         ? `admin:${currentUser.sessionId}`

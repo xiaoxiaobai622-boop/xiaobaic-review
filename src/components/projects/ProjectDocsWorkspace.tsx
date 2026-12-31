@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download, FileText, Loader2, Plus, Trash2, Upload } from 'lucide-react'
+import { appConfirm } from '@/components/AppDialogProvider'
 import { Button } from '@/components/ui/button'
 import { apiFetch } from '@/lib/api-client'
 
@@ -146,7 +147,12 @@ export function ProjectDocsWorkspace({ projectId, resetKey }: { projectId: strin
   }
 
   async function deleteDoc(doc: ProjectDoc) {
-    if (!window.confirm(`确定删除「${doc.name}」？`)) return
+    if (!await appConfirm({
+      title: '删除文档？',
+      message: `「${doc.name}」将从项目中删除，项目成员将无法再打开这份文档。`,
+      confirmLabel: '删除文档',
+      tone: 'destructive',
+    })) return
     try {
       const token = await fetchDocsToken(projectId, 'api')
       const response = await fetch(`${DOCS_API}/api/docs/${doc.id}`, {
@@ -269,12 +275,12 @@ export function ProjectDocsWorkspace({ projectId, resetKey }: { projectId: strin
                   </div>
                 </div>
               </button>
-              <div className="absolute right-2 top-2 z-10 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+              <div className="absolute right-2 top-2 z-10 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(any-pointer:coarse)]:static [@media(any-pointer:coarse)]:mt-1 [@media(any-pointer:coarse)]:justify-end [@media(any-pointer:coarse)]:opacity-100">
                 <button
                   type="button"
                   aria-label={`下载 ${doc.name}`}
                   onClick={() => void downloadDoc(doc)}
-                  className="grid h-7 w-7 place-items-center rounded bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
+                  className="grid h-7 w-7 place-items-center [@media(any-pointer:coarse)]:min-h-[54px] [@media(any-pointer:coarse)]:min-w-[54px] rounded bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
                 >
                   <Download className="h-3.5 w-3.5" />
                 </button>
@@ -282,7 +288,7 @@ export function ProjectDocsWorkspace({ projectId, resetKey }: { projectId: strin
                   type="button"
                   aria-label={`删除 ${doc.name}`}
                   onClick={() => void deleteDoc(doc)}
-                  className="grid h-7 w-7 place-items-center rounded bg-background/90 text-muted-foreground shadow-sm hover:text-destructive"
+                  className="grid h-7 w-7 place-items-center [@media(any-pointer:coarse)]:min-h-[54px] [@media(any-pointer:coarse)]:min-w-[54px] rounded bg-background/90 text-muted-foreground shadow-sm hover:text-destructive"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>

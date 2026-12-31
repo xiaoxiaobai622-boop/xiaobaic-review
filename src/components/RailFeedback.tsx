@@ -121,7 +121,7 @@ export default function RailFeedback({ className }: { className?: string }) {
       </button>
 
       <Dialog open={open} onOpenChange={(next) => { if (!next) close() }}>
-        <DialogContent aria-label="提交反馈" className="w-[calc(100%-2rem)] max-w-[560px] !rounded-lg"
+        <DialogContent aria-label="提交反馈" className="w-[calc(100%-2rem)] max-w-[560px]"
           onOpenAutoFocus={(event) => {
             // Radix 默认会把焦点停在第一枚可聚焦元素上，也就是「功能建议」那颗胶囊；对标是把光标放进正文，
             // 打开就能打字。焦点归还给触发按钮由 onCloseAutoFocus 管（壳子里已接好）。
@@ -131,10 +131,10 @@ export default function RailFeedback({ className }: { className?: string }) {
         >
           <DialogHeader>
             <DialogTitle>提交反馈</DialogTitle>
-            <DialogDescription>请提出您的意见。</DialogDescription>
+            <DialogDescription>告诉我们遇到了什么问题，或希望改进的地方。</DialogDescription>
           </DialogHeader>
 
-          <div data-feedback-categories className="flex flex-wrap gap-1.5">
+          <div data-feedback-categories className="grid grid-cols-3 gap-1.5 min-[550px]:grid-cols-6">
             {FEEDBACK_CATEGORIES.map((row) => (
               <button
                 key={row.key}
@@ -142,7 +142,7 @@ export default function RailFeedback({ className }: { className?: string }) {
                 onClick={() => setCategory((current) => (current === row.key ? null : row.key))}
                 aria-pressed={category === row.key}
                 className={cn(
-                  'rounded-full border px-2.5 py-1 text-xs transition-colors',
+                  'min-h-[38px] rounded-full border px-1 py-1 text-[13px] transition-colors [@media(any-pointer:coarse)]:min-h-[54px]',
                   category === row.key
                     ? 'border-primary bg-primary-visible text-foreground'
                     : 'border-border text-muted-foreground hover:text-foreground',
@@ -178,11 +178,11 @@ export default function RailFeedback({ className }: { className?: string }) {
             </p>
           </div>
 
-          <div className="flex items-center justify-end gap-2">
+          <div data-dialog-actions="" className="flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
               onClick={close}
-              className="rounded-md px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              className="min-h-[38px] px-4 text-[14px] rounded-lg max-sm:min-h-[54px] [@media(any-pointer:coarse)]:min-h-[54px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
               取消
             </button>
@@ -190,7 +190,7 @@ export default function RailFeedback({ className }: { className?: string }) {
               type="button"
               onClick={submit}
               disabled={submitting || !content.trim()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-4 text-[14px] rounded-lg max-sm:min-h-[54px] [@media(any-pointer:coarse)]:min-h-[54px] bg-primary font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Send className="h-4 w-4" aria-hidden />
               {submitting ? '提交中…' : '提交'}

@@ -102,7 +102,7 @@ export async function createPhotoComment(request: NextRequest, input: unknown, s
       ? (parent?.visibility === 'INTERNAL' ? 'INTERNAL' : data.visibility ?? 'PUBLIC')
       : 'PUBLIC'
     if (effectiveVisibility === 'INTERNAL') {
-      const planDenied = await requireProjectCapability(project.id, 'internal_comments')
+      const planDenied = await requireProjectCapability(project.id, 'internal_comments', access)
       if (planDenied) return planDenied
     }
     const matching = { id: { in: ids }, photoId: photo.id, commentId: null, uploadedBy: user.id, uploadedBySessionId: who, uploadCompletedAt: { not: null } }

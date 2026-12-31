@@ -3,8 +3,9 @@
 import { type TeamGiftInfo, giftedPlanLabel } from '@/lib/beta-gift'
 import { useBetaGiftBoundary } from '@/hooks/useBetaGiftBoundary'
 import { useEffect, useState } from 'react'
-import { Activity, Check, FolderKanban, HardDrive, Users } from 'lucide-react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import Link from 'next/link'
+import { ArrowUpRight, ChevronRight, FolderKanban } from 'lucide-react'
+import styles from './TeamAdmin.module.css'
 import { apiFetch } from '@/lib/api-client'
 import { InitialsAvatar } from '@/components/InitialsAvatar'
 import { useSmoothLoading } from '@/hooks/useSmoothLoading'
@@ -19,7 +20,11 @@ type OverviewData = {
   }
   quota: { maxMembers: number; maxProjects: number; maxVideos: number; maxStorageGB: number }
   usage: {
-    members: number; projects: number; videos: number; usedBytes: string; recycleBinBytes: string
+    members: number
+    projects: number
+    videos: number
+    usedBytes: string
+    recycleBinBytes: string
     bySource: { videos: string; assets: string; uploads: string; photos: string }
   }
   projects: Array<{
@@ -42,7 +47,9 @@ function formatBytes(value: string | number) {
 }
 
 function formatDate(value: string) {
-  return new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value))
+  return new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(
+    new Date(value),
+  )
 }
 
 function formatSubscription(data: Pick<OverviewData, 'team' | 'entitlements'>) {
@@ -55,35 +62,20 @@ function formatSubscription(data: Pick<OverviewData, 'team' | 'entitlements'>) {
   return '免费版'
 }
 
-function DonutChart({ percent }: { percent: number }) {
-  const radius = 45
-  const circumference = 2 * Math.PI * radius
-  const dash = (Math.min(100, Math.max(0, percent)) / 100) * circumference
-
-  return (
-    <div className="relative h-36 w-36 shrink-0" aria-label={`已使用 ${percent.toFixed(0)}%`} role="img">
-      <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90">
-        <circle cx="60" cy="60" r={radius} fill="none" stroke="hsl(var(--muted))" strokeWidth="14" />
-        <circle
-          cx="60"
-          cy="60"
-          r={radius}
-          fill="none"
-          stroke="hsl(var(--primary))"
-          strokeWidth="14"
-          strokeLinecap="butt"
-          strokeDasharray={`${dash} ${circumference - dash}`}
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <strong className="text-xl font-semibold tabular-nums">{percent.toFixed(0)}%</strong>
-        <span className="text-xs text-muted-foreground">已使用</span>
-      </div>
-    </div>
-  )
+const statusLabels: Record<string, string> = {
+  IN_REVIEW: '审阅中',
+  APPROVED: '已通过',
+  SHARE_ONLY: '仅分享',
+  ARCHIVED: '已归档',
 }
 
-export default function TeamOverview({ teamId, showHeading = true }: { teamId: string; showHeading?: boolean }) {
+export default function TeamOverview({
+  teamId,
+  createAction,
+}: {
+  teamId: string
+  createAction: React.ReactNode
+}) {
   const [data, setData] = useState<OverviewData | null>(null)
   const giftRevision = useBetaGiftBoundary(data?.entitlements)
   const [loading, setLoading] = useState(true)
@@ -116,80 +108,150 @@ export default function TeamOverview({ teamId, showHeading = true }: { teamId: s
   const liveBytes = data ? Number(data.usage.usedBytes) : 0
   const recycleBinBytes = data ? Number(data.usage.recycleBinBytes) : 0
   // The upload gate charges for recycle-bin contents too — those files are still in
-  // the bucket for 7 days — so the ring has to include them or it contradicts a 413.
+  // the bucket for 7 days — so the usage bar has to include them or it contradicts a 413.
   const usedBytes = liveBytes + recycleBinBytes
   const capacityBytes = data ? data.quota.maxStorageGB * 1024 ** 3 : 0
   const usedPercent = capacityBytes > 0 ? Math.min(100, (usedBytes / capacityBytes) * 100) : 0
-  const stats = data
-    ? [
-        { label: '团队席位', value: `${data.usage.members} / ${data.quota.maxMembers <= 0 ? '不限' : data.quota.maxMembers}`, icon: Users },
-        { label: '团队容量', value: `${formatBytes(usedBytes)} / ${data.quota.maxStorageGB} GB`, icon: HardDrive },
-        { label: '团队项目', value: `${data.usage.projects} 个`, icon: FolderKanban },
-        { label: '视频数量', value: `${data.usage.videos} 个`, icon: Activity },
-      ]
-    : []
+  if (!data) {
+    if (error) return (
+      <div className={styles.row}>
+        <p role="alert" className="text-sm text-destructive">{error}</p>
+        {createAction}
+      </div>
+    )
+    return showSkeleton ? (
+      <div className="skeleton-group space-y-6" aria-label="正在加载团队概览">
+        <div className="skeleton h-16 rounded-lg" />
+        <div className="skeleton h-64 rounded-lg" />
+      </div>
+    ) : null
+  }
 
-  const legend = data ? [
-    ['使用中', formatBytes(liveBytes), 'bg-primary'],
-    ['回收站（7 天内可恢复）', formatBytes(recycleBinBytes), 'bg-muted-foreground'],
-  ] : []
+  const { team, usage, quota, projects } = data
+  const seats = quota.maxMembers
+  const seatPercent = seats > 0 ? Math.min(100, (usage.members / seats) * 100) : 0
+  const livePercent = usedBytes > 0 ? (liveBytes / usedBytes) * usedPercent : 0
 
   return (
-    <section aria-labelledby="team-overview-heading" className="space-y-4">
-      {showHeading && <div className="flex items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">团队管理</p>
-          <h2 id="team-overview-heading" className="mt-1 text-xl font-semibold tracking-normal">团队概览</h2>
-        </div>
-        {data && <span className="text-xs text-muted-foreground">创建于 {formatDate(data.team.createdAt)}</span>}
-      </div>}
-
-      {showSkeleton && !data && (
-        <div className="skeleton-group grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="正在加载团队概览">
-          {[1, 2, 3, 4].map((item) => <div key={item} className="skeleton h-24 rounded-lg" />)}
-        </div>
-      )}
-      {error && <div className="rounded-lg border border-destructive/30 bg-destructive-visible p-3 text-sm text-destructive">{error}</div>}
-
-      {data && (
-        <>
-          <Card>
-            <CardHeader className="pb-3"><CardTitle className="text-base">团队信息</CardTitle></CardHeader>
-            <CardContent className="grid gap-4 sm:grid-cols-[minmax(220px,1.15fr)_repeat(5,minmax(120px,1fr))] sm:items-center">
-              <div className="flex min-w-0 items-center gap-3">
-                <InitialsAvatar name={data.team.name} src={data.team.avatarUrl} size="lg" isInternal className="h-14 w-14 shrink-0 rounded-lg text-xl" />
-                <div className="min-w-0"><p className="truncate text-base font-semibold">{data.team.name}</p><p className="mt-1 text-xs text-muted-foreground">当前团队</p></div>
-              </div>
-              {stats.map(({ label, value, icon: Icon }) => (
-                <div key={label} className="border-l border-border pl-4">
-                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground"><Icon className="h-3.5 w-3.5" />{label}</div>
-                  <p className="mt-1 text-lg font-medium tabular-nums">{value}</p>
-                </div>
-              ))}
-              <div className="border-l border-border pl-4">
-                <div className="flex items-center gap-1.5 text-xs text-muted-foreground"><Check className="h-3.5 w-3.5" />当前版本</div>
-                <p className={`mt-1 text-lg font-medium ${data.team.status !== 'ACTIVE' ? 'text-destructive' : 'text-primary'}`}>{formatSubscription(data)}</p>
-              </div>
-            </CardContent>
-          </Card>
-
-          <div className="grid gap-4 lg:grid-cols-[minmax(260px,0.8fr)_minmax(0,1.2fr)]">
-            <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-base">容量使用情况</CardTitle></CardHeader>
-              <CardContent>
-                <div className="flex items-center gap-5"><DonutChart percent={usedPercent} /><div><p className="text-2xl font-semibold tabular-nums">{formatBytes(usedBytes)}</p><p className="mt-1 text-sm text-muted-foreground">剩余 {formatBytes(Math.max(0, capacityBytes - usedBytes))}</p></div></div>
-                <div className="mt-5 space-y-2.5 text-sm">{legend.map(([label, value, color]) => <div key={label} className="flex items-center justify-between gap-3"><span className="flex items-center gap-2 text-muted-foreground"><span className={`h-2.5 w-2.5 rounded-sm ${color}`} />{label}</span><span className="tabular-nums">{value}</span></div>)}</div>
-                <p className="mt-3 text-xs text-muted-foreground">按已上传的素材文件计算，转码切片与封面不占额度，所以对象存储的实际占用会更高。</p>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2"><CardTitle className="text-base">活跃项目</CardTitle><span className="text-xs text-muted-foreground">最近更新</span></CardHeader>
-              <CardContent>{data.projects.length === 0 ? <div className="flex min-h-48 items-center justify-center text-sm text-muted-foreground">暂无活跃项目</div> : <div className="divide-y divide-border">{data.projects.map((project) => <div key={project.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3 first:pt-1 last:pb-1"><div className="min-w-0"><p className="truncate text-sm font-medium">{project.title}</p><p className="mt-1 text-xs text-muted-foreground">{project._count.videos} 个视频 · {project._count.members} 位成员</p></div><time className="text-xs tabular-nums text-muted-foreground" dateTime={project.updatedAt}>{formatDate(project.updatedAt)}</time></div>)}</div>}</CardContent>
-            </Card>
+    <section aria-labelledby="team-overview-heading" className={styles.overview}>
+      <header className={styles.identity}>
+        <InitialsAvatar
+          name={team.name}
+          src={team.avatarUrl}
+          size="lg"
+          isInternal
+          className="size-14 shrink-0 rounded-xl text-xl"
+        />
+        <div className="min-w-0 flex-1">
+          <h1 id="team-overview-heading" className="truncate text-2xl font-semibold" title={team.name}>
+            {team.name}
+          </h1>
+          <div className="mt-1 flex flex-wrap items-center gap-x-4 text-sm text-muted-foreground">
+            <Link href="/studio/team?tab=plan" className={styles.subLink}>
+              {formatSubscription(data)}
+              <ChevronRight size={14} />
+            </Link>
+            <span>创建于 {formatDate(team.createdAt)}</span>
           </div>
-        </>
-      )}
+        </div>
+        {createAction}
+      </header>
+      <div className={styles.overviewGrid}>
+        <section className="min-w-0">
+          <div className={styles.row}>
+            <h2>最近更新</h2>
+            <Link className={styles.subLink} href="/studio/team/projects">
+              全部项目
+              <ChevronRight size={15} />
+            </Link>
+          </div>
+          <p className={styles.caption}>
+            团队共有 {usage.projects} 个项目，{usage.videos} 个视频
+          </p>
+          {!projects.length ? (
+            <div className="flex min-h-44 flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
+              <FolderKanban size={25} strokeWidth={1.5} />
+              暂无活跃项目
+            </div>
+          ) : (
+            <ul className={styles.projectRows}>
+              {projects.map((project) => (
+                <li key={project.id}>
+                  <div className="min-w-0">
+                    <p className="truncate font-medium" title={project.title}>
+                      {project.title}
+                    </p>
+                    <p className={styles.meta}>
+                      {project._count.videos} 个视频 · {project._count.members} 位成员
+                    </p>
+                  </div>
+                  <span className={styles.status} data-project-status={project.status}>
+                    {statusLabels[project.status] ?? project.status}
+                  </span>
+                  <time dateTime={project.updatedAt}>{formatDate(project.updatedAt)}</time>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <aside className={styles.resources} aria-label="团队用量">
+          <div className={styles.row}>
+            <h2>团队席位</h2>
+            <Link href="/studio/team/members" className={styles.subLink}>
+              查看成员
+              <ArrowUpRight size={15} />
+            </Link>
+          </div>
+          <p className={styles.amount}>
+            {usage.members} 人 <span>/ {seats > 0 ? seats + ' 席' : '不限席位'}</span>
+          </p>
+          {seats > 0 && (
+            <>
+              <div aria-hidden="true" className={styles.meter}>
+                <span style={{ width: seatPercent + '%' }} />
+              </div>
+              <p className={styles.caption}>
+                {usage.members > seats
+                  ? '已超出 ' + (usage.members - seats) + ' 席'
+                  : '剩余 ' + (seats - usage.members) + ' 席'}
+              </p>
+            </>
+          )}
+          <div className={styles.row}>
+            <h2>存储空间</h2>
+            <Link href="/studio/team/storage" className={styles.subLink}>
+              容量明细
+              <ArrowUpRight size={15} />
+            </Link>
+          </div>
+          <p className={styles.amount}>
+            {formatBytes(usedBytes)} <span>/ {capacityBytes > 0 ? quota.maxStorageGB + ' GB' : '不限容量'}</span>
+          </p>
+          {capacityBytes > 0 && (
+            <div className={styles.meter} aria-label={'已使用 ' + usedPercent.toFixed(1) + '%'} role="img">
+              <span style={{ width: livePercent + '%' }} />
+              <span style={{ width: usedPercent - livePercent + '%' }} />
+            </div>
+          )}
+          <dl className={styles.legend}>
+            <div>
+              <dt>使用中</dt>
+              <dd>{formatBytes(liveBytes)}</dd>
+            </div>
+            <div>
+              <dt>回收站</dt>
+              <dd>{formatBytes(recycleBinBytes)}</dd>
+            </div>
+            {capacityBytes > 0 && (
+              <div>
+                <dt>{usedBytes > capacityBytes ? '超出额度' : '剩余可用'}</dt>
+                <dd>{formatBytes(Math.abs(capacityBytes - usedBytes))}</dd>
+              </div>
+            )}
+          </dl>
+          <p className={styles.caption}>回收站中的文件仍占空间，转码切片和封面不计入用量。</p>
+        </aside>
+      </div>
     </section>
   )
 }

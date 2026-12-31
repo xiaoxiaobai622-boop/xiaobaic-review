@@ -1,5 +1,8 @@
 'use client'
 
+import { useDownloadRestriction } from '@/components/projects/DownloadPlanDialog'
+import { PLAN_ENTITLEMENT_ERROR_CODE } from '@/lib/plan-errors'
+
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslations } from 'next-intl'
 import { Download, Eye, FileText, Film, Image as ImageIcon, Loader2, Music } from 'lucide-react'
@@ -40,6 +43,7 @@ export default function CommentAttachments({
   videoId,
   shareToken,
 }: CommentAttachmentsProps) {
+  const restrictDownload = useDownloadRestriction()
   const t = useTranslations('comments')
   const tc = useTranslations('common')
   const [busy, setBusy] = useState<{ id: string; kind: 'preview' | 'download' } | null>(null)
@@ -67,12 +71,20 @@ export default function CommentAttachments({
 
     if (!response.ok) {
       const err = await response.json().catch(() => ({}))
+      if (mode === 'download' && shareToken && response.status === 403) {
+        throw new Error('此链接未开放该附件的下载，请联系分享方。')
+      }
+      if (mode === 'download' && restrictDownload && err.code === PLAN_ENTITLEMENT_ERROR_CODE) {
+        const asset = assets?.find(item => item.id === assetId)
+        restrictDownload({ kind: 'file', name: asset?.originalFileName || asset?.fileName || '', bytes: Number(asset?.fileSize) })
+        return null
+      }
       throw new Error(err.error || (mode === 'view' ? '预览失败' : '下载失败'))
     }
 
     const { url } = await response.json()
     return url as string
-  }, [videoId, shareToken])
+  }, [videoId, shareToken, assets, restrictDownload])
 
   // Load inline view URLs for image attachments so the comment can show real
   // thumbnails. The original is only fetched when the preview is opened.
@@ -87,7 +99,7 @@ export default function CommentAttachments({
     void Promise.all(images.map(async (asset) => {
       try {
         const url = await requestAssetUrl(asset.id, 'view')
-        if (!active) return
+        if (!active || !url) return
         setImageUrls((current) => current[asset.id] === url ? current : { ...current, [asset.id]: url })
       } catch {
         // Leave the placeholder; opening it retries through handlePreview.
@@ -111,6 +123,7 @@ export default function CommentAttachments({
     setError(null)
     try {
       const url = await requestAssetUrl(asset.id, 'view')
+      if (!url) return
       if (image) {
         setPreview({ asset, url })
       } else if (targetWindow) {
@@ -142,7 +155,7 @@ export default function CommentAttachments({
     setError(null)
     try {
       const url = await requestAssetUrl(assetId, 'download')
-      window.location.href = url
+      if (url) window.location.href = url
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : t('downloadFailed'))
     } finally {
@@ -240,7 +253,7 @@ export default function CommentAttachments({
       <Dialog open={retainedPreview.open} onOpenChange={(open) => { if (!open) setPreview(null) }}>
         <DialogContent
           overlayProps={{ className: 'bg-black/85' }}
-          className="max-w-[94vw] border-0 bg-transparent p-0 text-white shadow-none sm:max-w-[94vw]"
+          className="max-w-[94vw] border-0 bg-transparent p-0 text-white shadow-none sm:p-0 sm:max-w-[94vw] [&>button]:bg-black/60 [&>button]:text-white"
         >
           <DialogTitle className="sr-only">
             {retainedPreview.value ? retainedPreview.value.asset.originalFileName || retainedPreview.value.asset.fileName : ''}

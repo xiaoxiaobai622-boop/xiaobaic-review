@@ -124,23 +124,29 @@
 .searchResult > svg { flex: none; color: #4142b0; }
 .searchResult mark { background: #e7e7ff; color: #242474; border-radius: 2px; }
 .emptySearch { color: #515a6c; font-size: 14px; padding: 10px; }
-.mobileDrawer {
-  background: #fff;
-  color: #181c25;
-  --ink: #181c25;
-  --subtle: #515a6c;
-  --accent: #4142b0;
-  --accent-soft: #e9eafe;
+.mobileDrawer[data-state] {
+  background: hsl(var(--popover));
+  color: hsl(var(--popover-foreground));
+  --ink: hsl(var(--popover-foreground));
+  --subtle: hsl(var(--muted-foreground));
+  --accent: hsl(var(--foreground));
+  --accent-soft: hsl(var(--primary) / .12);
   --surface-y: 22px;
+  scale: none;
   inset: auto 0 0;
   width: 100%;
   max-width: none;
   max-height: 85dvh;
-  border-radius: 14px 14px 0 0;
+  border-radius: 1rem 1rem 0 0;
   transform-origin: center bottom;
   padding-bottom: max(16px, env(safe-area-inset-bottom));
 }
-.mobileDrawer[data-state] { scale: none; }
+.mobileDrawer .chapterHeading, .mobileDrawer .chapterLinks a {
+  display: flex;
+  align-items: center;
+  min-height: 54px;
+  font-size: 14px;
+}
 .portal :focus-visible, .readingPage :focus-visible, .searchResult:focus-visible { outline: 2px solid #4142b0; outline-offset: 2px; }
 .searchInput input:focus-visible { outline: none; }
 .searchResult:focus-visible { outline-offset: -2px; }

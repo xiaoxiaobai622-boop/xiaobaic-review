@@ -588,7 +588,7 @@ export default function SecurityEventsClient() {
               {t('deleteEventsDescription')}
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-2 py-4">
+          <div data-dialog-actions="" className="grid gap-2 py-2">
             <Button
               onClick={() => { handleDeleteOld(7); setShowCleanupModal(false) }}
               variant="outline"
@@ -684,7 +684,7 @@ export default function SecurityEventsClient() {
                 {t('clearAllRateLimits')}
               </Button>
             )}
-            <Button variant="outline" onClick={() => setShowRateLimitsModal(false)}>
+            <Button variant="ghost" onClick={() => setShowRateLimitsModal(false)}>
               {tc('close')}
             </Button>
           </DialogFooter>

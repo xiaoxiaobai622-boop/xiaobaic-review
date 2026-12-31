@@ -17,6 +17,9 @@ export const SHARE_ERROR_CODES = {
   LOGIN_REQUIRED: 'SHARE_LOGIN_REQUIRED',
 } as const
 
+// Keep access refusal distinct from an expired session or an unavailable file.
+export class ShareDownloadDenied extends Error {}
+
 export type ShareErrorCode = (typeof SHARE_ERROR_CODES)[keyof typeof SHARE_ERROR_CODES]
 
 /**

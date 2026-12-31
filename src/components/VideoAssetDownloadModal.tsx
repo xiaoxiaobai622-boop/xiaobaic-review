@@ -92,6 +92,14 @@ export function VideoAssetDownloadModal({
     }
   }
 
+  async function rejectDownload(response: Response, fallback: string): Promise<never> {
+    if (shareToken) {
+      throw new Error(response.status === 403 ? '此链接未开放下载，如需原文件请联系分享方。' : fallback)
+    }
+    const data = await response.json().catch(() => ({}))
+    throw new Error(data.error || fallback)
+  }
+
   const downloadSingleAsset = async (assetId: string) => {
     try {
       setError(null)
@@ -102,10 +110,7 @@ export function VideoAssetDownloadModal({
         headers: buildAuthHeaders(shareToken, isAdmin),
       })
 
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({ error: t('failedToGenerateDownload') }))
-        throw new Error(data.error || t('failedToGenerateDownload'))
-      }
+      if (!response.ok) await rejectDownload(response, t('failedToGenerateDownload'))
 
       const { url: downloadUrl } = await response.json()
       triggerDownload(downloadUrl)
@@ -124,10 +129,7 @@ export function VideoAssetDownloadModal({
         headers: buildAuthHeaders(shareToken, isAdmin),
       })
 
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({ error: t('failedToGenerateDownload') }))
-        throw new Error(data.error || t('failedToGenerateDownload'))
-      }
+      if (!response.ok) await rejectDownload(response, t('failedToGenerateDownload'))
 
       const { url: downloadUrl } = await response.json()
       triggerDownload(downloadUrl)
@@ -155,10 +157,7 @@ export function VideoAssetDownloadModal({
         }),
       })
 
-      if (!response.ok) {
-        const data = await response.json()
-        throw new Error(data.error || t('downloadFailed'))
-      }
+      if (!response.ok) await rejectDownload(response, t('downloadFailed'))
 
       const { url: downloadUrl } = await response.json()
 
@@ -195,10 +194,7 @@ export function VideoAssetDownloadModal({
         }),
       })
 
-      if (!response.ok) {
-        const data = await response.json()
-        throw new Error(data.error || t('downloadFailed'))
-      }
+      if (!response.ok) await rejectDownload(response, t('downloadFailed'))
 
       const { url: downloadUrl } = await response.json()
       triggerDownload(downloadUrl)
@@ -351,7 +347,7 @@ export function VideoAssetDownloadModal({
                 <Button
                   onClick={downloadSelectedAsZip}
                   disabled={downloading}
-                  className="w-full"
+                  data-dialog-action="" className="w-full"
                 >
                   {downloading ? (
                     <>

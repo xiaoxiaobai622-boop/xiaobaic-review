@@ -118,7 +118,7 @@ export default function ProjectSettingsDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[640px]">
-        <DialogHeader className="border-b pb-4">
+        <DialogHeader>
           <DialogTitle>{t('projectSettings')}</DialogTitle>
         </DialogHeader>
 
@@ -159,7 +159,7 @@ export default function ProjectSettingsDialog({
                 aria-label={t('changeCover')}
                 title={t('changeCover')}
                 className={cn(
-                  'absolute z-10 grid h-12 w-12 place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                  'absolute z-10 grid size-[var(--dialog-input-height)] place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
                   cover === ONBOARDING_PROJECT_COVER ? 'left-3 top-3' : 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2',
                 )}
               >
@@ -219,9 +219,9 @@ export default function ProjectSettingsDialog({
 
         {error && <p className="text-[12.5px] text-destructive">{error}</p>}
 
-        <DialogFooter className="border-t pt-4">
+        <DialogFooter>
           <DialogClose asChild>
-            <Button variant="outline" disabled={saving}>{tc('cancel')}</Button>
+            <Button variant="ghost" disabled={saving}>{tc('cancel')}</Button>
           </DialogClose>
           <Button onClick={handleSave} disabled={saving || !title.trim()}>
             {saving ? tc('saving') : tc('save')}

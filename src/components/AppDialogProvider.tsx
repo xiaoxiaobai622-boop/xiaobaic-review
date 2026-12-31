@@ -1,7 +1,7 @@
 "use client"
 
 import { FormEvent, useEffect, useRef, useState } from "react"
-import { AlertCircle, CheckCircle2, CircleHelp, Info, MessageSquareText, X } from "lucide-react"
+import { AlertCircle, CheckCircle2, Info, X } from "lucide-react"
 import { useTranslations } from "next-intl"
 
 import { Button } from "@/components/ui/button"
@@ -9,6 +9,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  dialogAction,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -200,7 +201,7 @@ function Notice({ notice }: { notice: NoticeItem }) {
         type="button"
         onClick={() => dismissNotice(notice.id)}
         aria-label={t("close")}
-        className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="relative shrink-0 rounded p-1 [@media(any-pointer:coarse)]:after:absolute [@media(any-pointer:coarse)]:after:-inset-4 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <X className="h-3.5 w-3.5" />
       </button>
@@ -216,6 +217,7 @@ export function AppDialogProvider({ children }: { children: React.ReactNode }) {
   const inputRef = useRef<HTMLInputElement>(null)
   // Radix 的模态窗关掉时把焦点交还给 Dialog.Trigger，而这一枚窗是队列控的、没有 Trigger 那枚子节点：
   // 它照样 preventDefault 自己那步还原，于是一整串确认走完焦点掉回 <body>。开窗那一刻记下调用者，关窗自己接住。
+  const titleRef = useRef<HTMLHeadingElement>(null)
   const openerRef = useRef<HTMLElement | null>(null)
   const retainedRequest = useRetainedValue(request, 150)
   const activeRequest = retainedRequest.value
@@ -273,17 +275,6 @@ export function AppDialogProvider({ children }: { children: React.ReactNode }) {
 
   const tone = activeRequest ? inferTone(activeRequest) : "info"
 
-  let Icon = Info
-  if (activeRequest?.kind === "prompt") {
-    Icon = MessageSquareText
-  } else if (tone === "success") {
-    Icon = CheckCircle2
-  } else if (tone === "error" || tone === "destructive") {
-    Icon = AlertCircle
-  } else if (activeRequest?.kind === "confirm") {
-    Icon = CircleHelp
-  }
-
   let title = activeRequest?.title
   if (!title) {
     if (activeRequest?.kind === "prompt") {
@@ -303,48 +294,36 @@ export function AppDialogProvider({ children }: { children: React.ReactNode }) {
       <Dialog open={retainedRequest.open} onOpenChange={(open) => !open && cancel()}>
         <DialogContent
           hideClose
-          className="w-[calc(100%-2rem)] max-w-[440px] gap-0 overflow-hidden rounded-2xl border-border/80 bg-card !p-0 shadow-[0_18px_45px_-18px_hsl(var(--foreground)/0.35)] sm:!p-0"
+          className="max-w-[438px] gap-0 sm:p-7"
           onOpenAutoFocus={(event) => {
             openerRef.current = document.activeElement as HTMLElement | null
+            event.preventDefault()
             if (activeRequest?.kind === "prompt") {
-              event.preventDefault()
-              window.setTimeout(() => inputRef.current?.focus(), 0)
+              inputRef.current?.focus()
+            } else {
+              titleRef.current?.focus({ preventScroll: true })
             }
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault()
-            openerRef.current?.focus()
+            if (openerRef.current?.isConnected) openerRef.current.focus({ preventScroll: true })
           }}
         >
-          <form noValidate onSubmit={activeRequest?.kind === "prompt" ? submitPrompt : (event) => event.preventDefault()}>
-            <div className="flex items-start gap-3 px-5 pb-4 pt-5 sm:px-6 sm:pt-6">
-              <div
-                className={cn(
-                  "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
-                  tone === "success" && "bg-success-visible text-success",
-                  tone === "error" && "bg-destructive-visible text-destructive",
-                  tone === "destructive" && "bg-destructive-visible text-destructive",
-                  tone === "info" && "bg-primary-visible text-primary"
-                )}
-                aria-hidden="true"
-              >
-                <Icon className="h-[18px] w-[18px]" />
-              </div>
-              <DialogHeader className="min-w-0 flex-1 space-y-1.5 pr-1 text-left">
-                <DialogTitle className="text-lg font-semibold leading-6">{title}</DialogTitle>
-                <DialogDescription className="whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">
-                  {activeRequest?.message}
-                </DialogDescription>
-              </DialogHeader>
-            </div>
+          <form className="min-w-0" noValidate onSubmit={activeRequest?.kind === "prompt" ? submitPrompt : (event) => event.preventDefault()}>
+            <DialogHeader className="space-y-2 text-left">
+              <DialogTitle ref={titleRef} tabIndex={-1} className="text-[19px] font-semibold leading-7 tracking-normal outline-none [overflow-wrap:anywhere]">
+                {title}
+              </DialogTitle>
+              <DialogDescription className="whitespace-pre-wrap text-[14px] leading-6 [overflow-wrap:anywhere]">
+                {activeRequest?.message}
+              </DialogDescription>
+            </DialogHeader>
 
             {activeRequest?.kind === "prompt" && (
-              <div className="px-5 pb-5 sm:px-6">
-                {activeRequest.inputLabel && (
-                  <Label htmlFor="app-dialog-input" className="mb-2 block text-sm font-medium">
-                    {activeRequest.inputLabel}
-                  </Label>
-                )}
+              <div className="mt-5">
+                <Label htmlFor="app-dialog-input" className={activeRequest.inputLabel ? "mb-2 block text-sm font-medium" : "sr-only"}>
+                  {activeRequest.inputLabel || title}
+                </Label>
                 <Input
                   ref={inputRef}
                   id="app-dialog-input"
@@ -358,7 +337,7 @@ export function AppDialogProvider({ children }: { children: React.ReactNode }) {
                   maxLength={activeRequest.maxLength}
                   aria-invalid={Boolean(inputError)}
                   aria-describedby={inputError ? "app-dialog-input-error" : undefined}
-                  className={cn("h-11 rounded-full bg-muted/45 px-4 text-base sm:text-sm", inputError && "border-destructive focus-visible:ring-destructive")}
+                  className={cn("min-h-[42px] bg-transparent text-[16px] sm:text-[14px] [@media(any-pointer:coarse)]:min-h-[54px]", inputError && "border-destructive focus-visible:ring-destructive")}
                 />
                 {inputError && (
                   <p id="app-dialog-input-error" className="mt-2 text-sm text-destructive" role="alert">
@@ -368,20 +347,20 @@ export function AppDialogProvider({ children }: { children: React.ReactNode }) {
               </div>
             )}
 
-            <DialogFooter className="!flex !flex-col !items-stretch !justify-start gap-2 border-t border-border/70 bg-muted/35 px-5 py-3 sm:!flex-col sm:!items-stretch sm:!justify-start sm:px-6">
-              <Button
-                type={activeRequest?.kind === "prompt" ? "submit" : "button"}
-                variant={tone === "destructive" || tone === "error" ? "destructive" : "default"}
-                onClick={activeRequest?.kind === "prompt" ? undefined : () => finish(activeRequest?.kind === "confirm" ? true : undefined)}
-                className="order-1 h-10 w-full rounded-full"
-              >
-                {activeRequest?.confirmLabel || (activeRequest?.kind === "alert" ? t("close") : t("confirm"))}
-              </Button>
+            <DialogFooter className="mt-6 flex-row flex-wrap items-center justify-end">
               {activeRequest?.kind !== "alert" && (
-                <Button type="button" variant="outline" onClick={cancel} className="order-2 h-10 w-full rounded-full bg-card">
+                <Button type="button" variant="ghost" onClick={cancel} className={cn(dialogAction, "text-muted-foreground")}>
                   {activeRequest?.cancelLabel || t("cancel")}
                 </Button>
               )}
+              <Button
+                type={activeRequest?.kind === "prompt" ? "submit" : "button"}
+                variant={tone === "destructive" ? "destructive" : "default"}
+                onClick={activeRequest?.kind === "prompt" ? undefined : () => finish(activeRequest?.kind === "confirm" ? true : undefined)}
+                className={cn(dialogAction, "h-auto max-w-full whitespace-normal [overflow-wrap:anywhere]", tone === "destructive" && "bg-[#c72f42] text-white")}
+              >
+                {activeRequest?.confirmLabel || (activeRequest?.kind === "alert" ? t("close") : t("confirm"))}
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>

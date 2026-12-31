@@ -1,3 +1,4 @@
+import BrandWordmark from '@/components/BrandWordmark'
 import { BrandText } from '@/components/BrandText'
 import Link from 'next/link'
 import BeianPolice from '@/components/BeianPolice'
@@ -27,7 +28,9 @@ export function LegalDoc({
     <div className="min-h-dvh bg-[#f4f5f7] text-[#171a20]">
       <header className="border-b border-[#dfe2e7] bg-white">
         <div className="mx-auto flex h-16 w-full max-w-3xl items-center justify-between px-5">
-          <Link href="/" className="whitespace-nowrap font-semibold text-[15px]">{BRAND.zh}</Link>
+          <Link href="/">
+            <BrandWordmark className="h-auto w-[120px] text-black" />
+          </Link>
           <Link href="/" className="text-sm text-[#6f7580] hover:text-[#171a20]">返回首页</Link>
         </div>
       </header>

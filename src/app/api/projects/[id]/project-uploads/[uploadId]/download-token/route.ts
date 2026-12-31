@@ -29,7 +29,7 @@ export async function POST(
   const access = await requireProjectAction(request, projectId, 'share')
   if (access instanceof Response) return access
 
-  const planDenied = await requireProjectCapability(projectId, 'asset_download')
+  const planDenied = await requireProjectCapability(projectId, 'asset_download', 'studio')
   if (planDenied) return planDenied
 
   const rateLimitResult = await rateLimit(request, {

@@ -114,6 +114,7 @@ interface VideoPlayerProps {
   shareToken?: string | null
   onDownloadToken?: (videoId: string) => Promise<string | null>
   onStreamAuthExpired?: import('@/lib/hls-lease').RenewStream
+  downloadRestricted?: boolean
   hideDownloadButton?: boolean // Hide download button completely (for admin share view)
   comments?: CommentWithReplies[] // Comments for timeline markers
   /**
@@ -308,6 +309,7 @@ export default function VideoPlayer({
   shareToken = null,
   onDownloadToken,
   onStreamAuthExpired,
+  downloadRestricted = false,
   hideDownloadButton = false, // Default to false (show download button)
   comments = [], // Default to empty array
   onCommentFocus, // Callback when timeline marker is clicked
@@ -2513,6 +2515,7 @@ export default function VideoPlayer({
         clientCanApprove={clientCanApprove}
         isGuest={isGuest}
         hideDownloadButton={hideDownloadButton}
+        downloadRestricted={downloadRestricted}
         allowAssetDownload={allowAssetDownload}
         shareToken={shareToken}
         onDownloadToken={onDownloadToken}

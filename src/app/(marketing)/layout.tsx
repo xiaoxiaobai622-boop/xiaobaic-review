@@ -1,3 +1,4 @@
+import BrandWordmark from '@/components/BrandWordmark'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { headers } from 'next/headers'
@@ -36,7 +37,6 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function MarketingLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const path = (await headers()).get('x-vidx-route-path') ?? ''
   const help = isHelpPath(path)
-  const label = help ? '使用手册' : BRAND.zh
   // Crossing the help boundary reloads route-specific metadata and messages.
   const SiteLink = help ? 'a' : Link
   const HelpLink = help ? Link : 'a'
@@ -45,7 +45,10 @@ export default async function MarketingLayout({ children }: Readonly<{ children:
       {!help && <BrandLd />}
       <header className="border-b border-[#dfe2e7] bg-white">
         <div className="mx-auto flex min-h-16 w-full max-w-3xl flex-wrap items-center justify-between gap-x-5 gap-y-3 px-5 py-4">
-          <SiteLink href="/" className="whitespace-nowrap font-semibold text-[15px]">{label}</SiteLink>
+          <SiteLink href="/" className="flex items-center gap-2 whitespace-nowrap text-[15px] font-semibold">
+            <BrandWordmark className="h-auto w-[120px] text-black" />
+            {help && <span>使用手册</span>}
+          </SiteLink>
           <nav className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-[#6f7580]">
             <SiteLink href="/features" className="hover:text-[#171a20]">功能</SiteLink>
             <SiteLink href="/compare" className="hover:text-[#171a20]">对比</SiteLink>

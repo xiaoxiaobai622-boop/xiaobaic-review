@@ -5,16 +5,19 @@ import { type TeamGiftInfo, giftedPlanLabel } from '@/lib/beta-gift'
 import { useBetaGiftBoundary } from '@/hooks/useBetaGiftBoundary'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { ArrowRight, Building2, CheckCircle2, Pencil, Plus, UserRound } from 'lucide-react'
+import { ArrowRight, Building2, ChevronDown, Pencil, Plus, UserRound } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
 import { appPrompt } from '@/components/AppDialogProvider'
+import { usePresence } from '@/hooks/usePresence'
+import styles from '@/components/TeamAdmin.module.css'
+import TeamAvatarField from '@/components/TeamAvatarField'
 import TeamOverview from '@/components/TeamOverview'
 import TeamPlanPanel from '@/components/TeamPlanPanel'
 import TeamDangerZone from '@/components/TeamDangerZone'
 import { TeamPushSetup } from '@/components/TeamPushSetup'
 import { useAuth } from '@/components/AuthProvider'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { StudioPageSkeleton } from '@/components/StudioPageSkeleton'
 import { apiFetch, apiPatch, apiPost } from '@/lib/api-client'
 import { getActiveTeamId, setActiveTeamId } from '@/lib/team-store'
@@ -26,7 +29,14 @@ import { useSmoothLoading } from '@/hooks/useSmoothLoading'
 type TeamRole = 'OWNER' | 'ADMIN' | 'MEMBER'
 type TeamCenterItem = {
   role: TeamRole
-  team: { id: string; name: string; slug: string; avatarUrl: string | null; status: string; _count?: { members: number; projects: number } }
+  team: {
+    id: string
+    name: string
+    slug: string
+    avatarUrl: string | null
+    status: string
+    _count?: { members: number; projects: number }
+  }
 }
 type TeamData = TeamCenterItem['team'] & {
   createdAt: string
@@ -67,8 +77,8 @@ function describeTeamQuota(team: TeamData) {
   const quota = team.quota
   if (!quota) return '额度由团队设置给出，稍后重新加载可查看具体数值。'
   const unlimited = (value: number) => !(value > 0)
-  const seats = `${quota.maxMembers} 名成员`
-  const storage = `${quota.maxStorageGB} GB 存储`
+  const seats = unlimited(quota.maxMembers) ? '席位不限' : quota.maxMembers + ' 个席位'
+  const storage = unlimited(quota.maxStorageGB) ? '存储不限' : quota.maxStorageGB + ' GB 存储'
   const projects = unlimited(quota.maxProjects) ? '项目数量不限' : `最多 ${quota.maxProjects} 个项目`
   const videos = unlimited(quota.maxVideos) ? '视频数量不限' : `最多 ${quota.maxVideos} 条视频`
   return `${seats}、${storage}，${projects}、${videos}。`
@@ -84,12 +94,14 @@ function describeSubscriptionPlan(team: Pick<TeamData, 'status' | 'entitlements'
   return '当前为免费版'
 }
 
-function TeamInfoPanel({ team, role, onSaved }: { team: TeamData; role: TeamRole | null; onSaved?: () => void }) {
+function TeamInfoPanel({ team, role, onSaved, onAvatarChange }: { team: TeamData; role: TeamRole | null; onSaved?: () => void; onAvatarChange: (url: string | null) => void }) {
   const [name, setName] = useState(team.name)
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [copiedId, setCopiedId] = useState(false)
   const nameFeedback = useActionFeedback()
+  const [open, setOpen] = useState(false)
+  const danger = usePresence(open, 170)
   useEffect(() => setName(team.name), [team.name])
 
   const save = async () => {
@@ -103,72 +115,150 @@ function TeamInfoPanel({ team, role, onSaved }: { team: TeamData; role: TeamRole
       onSaved?.()
     } catch (reason) {
       nameFeedback.show('error', reason instanceof Error ? reason.message : '保存失败，请稍后重试')
-    } finally { setSaving(false) }
+    } finally {
+      setSaving(false)
+    }
   }
 
   const copyTeamId = async () => {
-    await navigator.clipboard.writeText(team.id)
+    try {
+      await navigator.clipboard.writeText(team.id)
+    } catch {
+      nameFeedback.show('error', '无法复制，请手动选择团队 ID。')
+      return
+    }
     setCopiedId(true)
     window.setTimeout(() => setCopiedId(false), 1600)
   }
 
-  return <div className="space-y-5">
-    <Card><CardHeader><CardTitle className="text-base">基本资料</CardTitle></CardHeader><CardContent>
-      <div className="max-w-2xl divide-y divide-border/70">
-        <div className="pb-3">
-          <div className="flex items-center gap-4">
-            <span className="w-20 shrink-0 text-sm text-muted-foreground">团队名称</span>
-            {editing ? (
-              <div className="flex min-w-0 flex-1 items-center gap-2">
-                <input autoFocus value={name} onChange={(event) => setName(event.target.value)} maxLength={80} className="h-9 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-primary" />
-                <Button size="sm" onClick={save} disabled={saving || !name.trim()}>保存</Button>
-                <Button size="sm" variant="outline" onClick={() => { setName(team.name); setEditing(false) }}>取消</Button>
-              </div>
-            ) : (
-              <>
-                <p className="min-w-0 flex-1 truncate text-sm font-medium">{team.name}</p>
-                {role === 'OWNER' && (
-                  <Button type="button" variant="ghost" size="sm" className="h-7 shrink-0 gap-1 px-2 text-xs text-muted-foreground" onClick={() => setEditing(true)} aria-label="修改团队名称">
-                    <Pencil className="h-3.5 w-3.5" />修改
-                  </Button>
-                )}
-              </>
-            )}
-          </div>
-          {nameFeedback.feedback && <div className="ml-24 mt-2"><ActionFeedback feedback={nameFeedback.feedback} onDismiss={nameFeedback.clear} /></div>}
+  return (
+    <>
+      <section aria-label="基本资料">
+        <TeamAvatarField team={team} editable={role === 'OWNER' && team.status === 'ACTIVE'} onChange={onAvatarChange} />
+        <div className={styles.fieldRow}>
+          <span>团队名称</span>
+          {editing ? (
+            <form
+              className="flex min-w-0 flex-wrap gap-2"
+              onSubmit={(event) => {
+                event.preventDefault()
+                void save()
+              }}
+            >
+              <input
+                autoFocus
+                aria-label="团队名称"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                maxLength={80}
+                className="h-10 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-primary max-sm:min-w-full"
+              />
+              <Button type="submit" disabled={saving || !name.trim()}>
+                保存
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setName(team.name)
+                  setEditing(false)
+                }}
+              >
+                取消
+              </Button>
+            </form>
+          ) : (
+            <div className={styles.row}>
+              <span className="break-all font-medium">{team.name}</span>
+              {role === 'OWNER' && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="shrink-0"
+                  onClick={() => setEditing(true)}
+                  aria-label="修改团队名称"
+                >
+                  <Pencil className="size-4" />
+                  修改
+                </Button>
+              )}
+            </div>
+          )}
         </div>
-        <div className="flex items-center gap-4 pt-3">
-          <span className="w-20 shrink-0 text-sm text-muted-foreground">团队 ID</span>
-          <code className="min-w-0 flex-1 truncate font-mono text-sm">{team.id}</code>
-          <Button type="button" variant="outline" size="sm" className="h-7 shrink-0 px-2 text-xs" onClick={() => void copyTeamId()}>{copiedId ? '已复制' : '复制'}</Button>
-        </div>
-        <p className="ml-24 text-xs text-muted-foreground">用于接口与运营后台定位。发客户的地址请用「分享审阅链接」里的短码——这串号打不开分享页。</p>
-      </div>
-    </CardContent></Card>
-    <Card><CardHeader><CardTitle className="text-base">团队规模</CardTitle></CardHeader><CardContent className="grid grid-cols-2 gap-4 sm:grid-cols-4"><div><p className="text-xs text-muted-foreground">成员</p><p className="mt-1 text-xl font-semibold">{team._count?.members ?? 0}</p></div><div><p className="text-xs text-muted-foreground">项目</p><p className="mt-1 text-xl font-semibold">{team._count?.projects ?? 0}</p></div><div><p className="text-xs text-muted-foreground">创建时间</p><p className="mt-1 text-sm">{new Date(team.createdAt).toLocaleDateString('zh-CN')}</p></div><div><p className="text-xs text-muted-foreground">团队有效期</p><p className={`mt-1 text-sm font-medium ${team.status !== 'ACTIVE' ? 'text-destructive' : 'text-primary'}`}>{formatTeamExpiry(team)}</p></div></CardContent></Card>
-    <Card lang="zh-CN">
-      <CardHeader className="flex flex-row items-center justify-between space-y-0">
-        <CardTitle className="text-base">当前套餐</CardTitle>
-        <Button asChild variant="outline" size="sm" className="max-sm:min-h-[50px] [@media(any-pointer:coarse)]:min-h-[50px]">
-          <Link href="/studio/team?tab=plan">套餐与权益</Link>
-        </Button>
-      </CardHeader>
-      <CardContent>
-        <div className="flex items-start gap-3 rounded-md border border-primary/20 bg-primary-visible p-3">
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+        <div className={styles.fieldRow}>
+          <span>团队 ID</span>
           <div>
-            <p className="text-sm font-medium">{describeSubscriptionPlan(team)}</p>
-            <p className="mt-1 text-xs text-muted-foreground">{describeTeamQuota(team)}</p>
+            <div className={styles.row}>
+              <span className="select-all break-all tabular-nums">{team.id}</span>
+              <Button type="button" variant="ghost" onClick={() => void copyTeamId()}>
+                {copiedId ? '已复制' : '复制'}
+              </Button>
+            </div>
+            <p className={styles.caption}>用于查询团队。给客户审阅时，请发送项目分享链接。</p>
           </div>
         </div>
-      </CardContent>
-    </Card>
-  </div>
+        <ActionFeedback feedback={nameFeedback.feedback} onDismiss={nameFeedback.clear} />
+        <div className={styles.fieldRow}>
+          <span>团队规模</span>
+          <p>
+            {team._count?.members ?? 0} 名成员 · {team._count?.projects ?? 0} 个项目
+          </p>
+        </div>
+        <div className={styles.fieldRow}>
+          <span>创建时间</span>
+          <p>
+            {new Date(team.createdAt).toLocaleDateString('zh-CN')} · 团队{formatTeamExpiry(team)}
+          </p>
+        </div>
+        <div className={styles.fieldRow}>
+          <span>当前套餐</span>
+          <div>
+            <div className={styles.row}>
+              <span className="font-medium">{describeSubscriptionPlan(team)}</span>
+              <Link className={styles.subLink} href="/studio/team?tab=plan">
+                套餐与权益
+                <ArrowRight size={15} />
+              </Link>
+            </div>
+            <p className={styles.caption}>{describeTeamQuota(team)}</p>
+          </div>
+        </div>
+      </section>
+      {team.status === 'ACTIVE' && (role === 'OWNER' || role === 'ADMIN') && (
+        <div className={styles.push}>
+          <TeamPushSetup />
+        </div>
+      )}
+      {team.status === 'ACTIVE' && role && (
+        <section className="border-t border-border">
+          <button
+            className={styles.disclosure}
+            type="button"
+            aria-expanded={open}
+            aria-controls="team-danger"
+            onClick={() => setOpen(!open)}
+          >
+            {role === 'OWNER' ? '退出与解散团队' : '退出团队'}
+            <ChevronDown aria-hidden="true" size={17} />
+          </button>
+          <div
+            id="team-danger"
+            className={styles.reveal}
+            data-state={danger.state}
+            aria-hidden={!open}
+            inert={!open}
+          >
+            <div>{danger.mounted && <TeamDangerZone team={team} role={role} />}</div>
+          </div>
+        </section>
+      )}
+    </>
+  )
 }
 
 function PersonalInfoPanel({ team, onSaved }: { team: TeamData; onSaved?: () => void }) {
   const { user } = useAuth()
-  const member = team.members.find((item) => item.user.id === user?.id)
+  const member = team.members?.find((item) => item.user.id === user?.id)
   const [teamNickname, setTeamNickname] = useState(member?.teamNickname || '')
   const [teamProfession, setTeamProfession] = useState(member?.teamProfession || '')
   const [department, setDepartment] = useState(member?.department || '')
@@ -198,25 +288,86 @@ function PersonalInfoPanel({ team, onSaved }: { team: TeamData; onSaved?: () => 
       onSaved?.()
     } catch (reason) {
       personalFeedback.show('error', reason instanceof Error ? reason.message : '保存失败，请稍后重试')
-    } finally { setSaving(false) }
+    } finally {
+      setSaving(false)
+    }
   }
 
-  return <div className="space-y-5">
-    <Card><CardHeader><CardTitle className="text-base">账号资料</CardTitle></CardHeader><CardContent>
-      <div className="flex items-center gap-4"><InitialsAvatar name={user?.name || user?.email || '我'} src={user?.avatarUrl} size="lg" isInternal /><div className="min-w-0"><p className="font-medium">{user?.name || '未设置姓名'}</p><p className="mt-1 truncate text-sm text-muted-foreground">{maskPhoneDisplay(user?.phone) || user?.email}</p></div></div>
-      <Button asChild className="mt-5" variant="outline"><Link href="/profile"><UserRound className="h-4 w-4" />编辑账号姓名与头像<ArrowRight className="h-4 w-4" /></Link></Button>
-    </CardContent></Card>
-    <Card><CardHeader><CardTitle className="text-base">团队个人资料</CardTitle><p className="text-sm text-muted-foreground">这些信息只属于当前团队，用于批注作者识别，不会覆盖账号全局姓名。</p></CardHeader><CardContent className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="space-y-1.5"><span className="text-sm font-medium">团队昵称</span><input value={teamNickname} onChange={(event) => setTeamNickname(event.target.value)} maxLength={80} placeholder={user?.name || '例如：小白'} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-primary" /></label>
-        <label className="space-y-1.5"><span className="text-sm font-medium">团队职业</span><input value={teamProfession} onChange={(event) => setTeamProfession(event.target.value)} maxLength={80} placeholder="例如：剪辑师、制片人" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-primary" /></label>
-        <label className="space-y-1.5"><span className="text-sm font-medium">部门</span><input value={department} onChange={(event) => setDepartment(event.target.value)} maxLength={80} placeholder="例如：后期部" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-primary" /></label>
+  return (
+    <>
+      <div className={styles.account}>
+        <InitialsAvatar name={user?.name || user?.email || '我'} src={user?.avatarUrl} size="lg" isInternal />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium">{user?.name || '未设置姓名'}</p>
+          <p className="mt-1 truncate text-sm text-muted-foreground">
+            {maskPhoneDisplay(user?.phone) || user?.email}
+          </p>
+        </div>
+        <Button asChild variant="outline">
+          <Link href="/profile">
+            <UserRound className="size-4" />
+            编辑账号资料
+            <ArrowRight className="size-4" />
+          </Link>
+        </Button>
       </div>
-      <label className="block space-y-1.5"><span className="text-sm font-medium">个人简介</span><textarea value={bio} onChange={(event) => setBio(event.target.value)} maxLength={240} rows={4} placeholder="介绍你的职责或擅长领域，方便团队协作" className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary" /><span className="block text-right text-xs text-muted-foreground">{bio.length}/240</span></label>
-      <ActionFeedback feedback={personalFeedback.feedback} onDismiss={personalFeedback.clear} />
-      <Button onClick={() => void save()} disabled={!member || saving}>{saving ? '保存中...' : '保存团队资料'}</Button>
-    </CardContent></Card>
-  </div>
+      <form
+        className="space-y-5 border-t border-border pt-6"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void save()
+        }}
+      >
+        <div>
+          <h2 className="text-lg font-semibold">团队内的个人资料</h2>
+          <p className={styles.caption}>仅用于「{team.name}」的批注和成员识别，账号姓名不变。</p>
+        </div>
+        <div className={styles.fields}>
+          <label>
+            团队昵称
+            <input
+              value={teamNickname}
+              onChange={(event) => setTeamNickname(event.target.value)}
+              maxLength={80}
+              placeholder={user?.name || '输入昵称'}
+            />
+          </label>
+          <label>
+            团队职业
+            <input
+              value={teamProfession}
+              onChange={(event) => setTeamProfession(event.target.value)}
+              maxLength={80}
+              placeholder="例如剪辑师"
+            />
+          </label>
+          <label>
+            部门
+            <input
+              value={department}
+              onChange={(event) => setDepartment(event.target.value)}
+              maxLength={80}
+              placeholder="例如后期部"
+            />
+          </label>
+          <label className="col-span-full">
+            个人简介
+            <textarea
+              value={bio}
+              onChange={(event) => setBio(event.target.value)}
+              maxLength={240}
+              rows={4}
+              placeholder="介绍你的职责或擅长领域"
+            />
+          </label>
+        </div>
+        <ActionFeedback feedback={personalFeedback.feedback} onDismiss={personalFeedback.clear} />
+        <Button type="submit" disabled={!member || saving}>
+          {saving ? '保存中...' : '保存团队资料'}
+        </Button>
+      </form>
+    </>
+  )
 }
 
 export default function TeamPage() {
@@ -242,7 +393,9 @@ export default function TeamPage() {
         if (cancelled) return
         const nextTeams = data.teams || []
         setTeams(nextTeams)
-        const nextId = nextTeams.some((item: TeamCenterItem) => item.team.id === activeTeamId) ? activeTeamId : data.activeTeamId || nextTeams[0]?.team.id || null
+        const nextId = nextTeams.some((item: TeamCenterItem) => item.team.id === activeTeamId)
+          ? activeTeamId
+          : data.activeTeamId || nextTeams[0]?.team.id || null
         setActiveTeamIdState(nextId)
         if (nextId) {
           setActiveTeamId(nextId)
@@ -254,41 +407,119 @@ export default function TeamPage() {
         }
       } catch (reason) {
         if (!cancelled) setError(reason instanceof Error ? reason.message : '无法加载团队')
-      } finally { if (!cancelled) setLoading(false) }
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
     })()
     return () => { cancelled = true }
   }, [activeTeamId, giftRevision])
 
   const reloadTeam = useCallback(() => {
     if (!activeTeamId) return
-    apiFetch(`/api/teams/${activeTeamId}`, { cache: 'no-store' }).then(async (response) => {
-      if (!response.ok) throw new Error('无法加载团队信息')
-      const data = await response.json()
-      setTeam(data.team)
-    }).catch((reason) => setError(reason instanceof Error ? reason.message : '无法加载团队信息'))
+    apiFetch(`/api/teams/${activeTeamId}`, { cache: 'no-store' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('无法加载团队信息')
+        const data = await response.json()
+        setTeam(data.team)
+      })
+      .catch((reason) => setError(reason instanceof Error ? reason.message : '无法加载团队信息'))
   }, [activeTeamId])
 
-  const activeRole = useMemo(() => teams.find((item) => item.team.id === activeTeamId)?.role || user?.teamRole || null, [activeTeamId, teams, user?.teamRole])
+  const activeRole = useMemo(
+    () => teams.find((item) => item.team.id === activeTeamId)?.role || user?.teamRole || null,
+    [activeTeamId, teams, user?.teamRole],
+  )
 
   const createTeam = async () => {
-    const name = await appPrompt({ title: '新建团队', message: '创建后可以邀请成员共同管理项目。', inputLabel: '团队名称', placeholder: '例如：小小白团队', required: true, maxLength: 80, confirmLabel: '创建' })
+    const name = await appPrompt({
+      title: '新建团队',
+      message: '创建后可以邀请成员共同管理项目。',
+      inputLabel: '团队名称',
+      placeholder: '例如：小小白团队',
+      required: true,
+      maxLength: 80,
+      confirmLabel: '创建',
+    })
     if (!name?.trim()) return
     try {
       const data = await apiPost<{ team: { id: string } }>('/api/teams', { name: name.trim() })
       setActiveTeamId(data.team.id)
       setActiveTeamIdState(data.team.id)
       window.location.reload()
-    } catch (reason) { setError(reason instanceof Error ? reason.message : '创建团队失败') }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '创建团队失败')
+    }
   }
 
-  if (showSkeleton) return <StudioPageSkeleton label="正在加载团队管理..." variant={tab === 'overview' ? 'overview' : 'form'} />
+  if (showSkeleton)
+    return <StudioPageSkeleton label="正在加载团队管理..." variant={tab === 'overview' ? 'overview' : 'form'} />
 
-  return <div className="space-y-6">
-    <div className="flex items-center justify-between gap-3">{tab === 'overview' ? <div><h1 className="text-2xl font-semibold tracking-normal">团队概览</h1></div> : <span aria-hidden="true" />}<Button variant="outline" className="[@media(any-pointer:coarse)]:min-h-[50px]" onClick={createTeam}><Plus className="h-4 w-4" />新建团队</Button></div>
-    {error && <div role="alert" className="rounded-md border border-destructive/30 bg-destructive-visible p-3 text-sm text-destructive">{error}</div>}
-    {team && team.status !== 'ACTIVE' && <div role="status" className="rounded-md border border-warning/30 bg-warning-visible p-3 text-sm text-foreground">该团队当前已停用，项目和团队接口暂不可用。请联系平台运营启用团队。</div>}
-    {!team ? <Card><CardContent className="py-16 text-center"><Building2 className="mx-auto h-10 w-10 text-muted-foreground" /><p className="mt-3 text-sm text-muted-foreground">还没有团队，先创建一个团队开始管理。</p><Button className="mt-4" onClick={createTeam}><Plus className="h-4 w-4" />创建团队</Button></CardContent></Card> : tab === 'plan' ? <TeamPlanPanel key={team.id} teamId={team.id} teamName={team.name} teamStatus={team.status} entitlements={team.entitlements} /> : tab === 'team' ? <TeamInfoPanel team={team} role={activeRole} onSaved={reloadTeam} /> : tab === 'personal' ? <PersonalInfoPanel team={team} onSaved={reloadTeam} /> : team.status !== 'ACTIVE' ? <Card><CardContent className="py-16 text-center"><Building2 className="mx-auto h-10 w-10 text-muted-foreground" /><p className="mt-3 text-sm font-medium">团队已停用</p><p className="mt-1 text-sm text-muted-foreground">团队数据仍然保留，启用后即可继续使用项目和视频。</p><Button className="mt-4" variant="outline" onClick={() => { window.history.replaceState(null, '', '/studio/team?tab=team'); window.dispatchEvent(new PopStateEvent('popstate')) }}>查看团队信息</Button></CardContent></Card> : <TeamOverview teamId={team.id} showHeading={false} />}
-    {team && team.status === 'ACTIVE' && (activeRole === 'OWNER' || activeRole === 'ADMIN') && <TeamPushSetup />}
-    {team && activeRole && team.status === 'ACTIVE' && <TeamDangerZone team={team} role={activeRole} />}
-  </div>
+  const createAction = (
+    <Button variant="outline" className="[@media(any-pointer:coarse)]:min-h-[50px]" onClick={createTeam}>
+      <Plus aria-hidden="true" className="h-4 w-4" />
+      新建团队
+    </Button>
+  )
+
+  return (
+    <div className="space-y-6">
+      {error && (
+        <div
+          role="alert"
+          className="rounded-md border border-destructive/30 bg-destructive-visible p-3 text-sm text-destructive"
+        >
+          {error}
+        </div>
+      )}
+      {team && team.status !== 'ACTIVE' && (
+        <div
+          role="status"
+          className="rounded-md border border-warning/30 bg-warning-visible p-3 text-sm text-foreground"
+        >
+          该团队当前已停用，项目和团队接口暂不可用。请联系平台运营启用团队。
+        </div>
+      )}
+      {!team ? (
+        <Card>
+          <CardContent className="py-16 text-center">
+            <Building2 className="mx-auto h-10 w-10 text-muted-foreground" />
+            <p className="mt-3 text-sm text-muted-foreground">还没有团队，先创建一个团队开始管理。</p>
+            <Button className="mt-4" onClick={createTeam}>
+              <Plus className="h-4 w-4" />
+              创建团队
+            </Button>
+          </CardContent>
+        </Card>
+      ) : tab === 'plan' ? (
+        <TeamPlanPanel
+          key={team.id}
+          teamId={team.id}
+          teamName={team.name}
+          entitlements={team.entitlements}
+        />
+      ) : tab === 'team' || tab === 'personal' ? (
+        <div className={styles.settings}>
+          <header className={styles.row}>
+            <h1 className="text-2xl font-semibold">{tab === 'team' ? '团队设置' : '个人资料'}</h1>
+            {createAction}
+          </header>
+          {tab === 'team' ? (
+            <TeamInfoPanel
+              key={team.id}
+              team={team}
+              role={activeRole}
+              onSaved={reloadTeam}
+              onAvatarChange={avatarUrl => setTeam(current => current?.id === team.id ? { ...current, avatarUrl } : current)}
+            />
+          ) : (
+            <PersonalInfoPanel key={team.id} team={team} onSaved={reloadTeam} />
+          )}
+        </div>
+      ) : team.status !== 'ACTIVE' ? (
+        <div className="flex justify-end">{createAction}</div>
+      ) : (
+        <TeamOverview key={team.id} teamId={team.id} createAction={createAction} />
+      )}
+    </div>
+  )
 }

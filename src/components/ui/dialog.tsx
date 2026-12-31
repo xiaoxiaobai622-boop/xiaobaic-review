@@ -6,6 +6,7 @@ import { X } from "lucide-react"
 import { useTranslations } from "next-intl"
 
 import { cn } from "@/lib/utils"
+import styles from "./dialog.module.css"
 import motion from "./surface-motion.module.css"
 
 const Dialog = DialogPrimitive.Root
@@ -23,7 +24,7 @@ const DialogOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-50 bg-background/80 dark:bg-black/80",
+      "fixed inset-0 z-50 bg-black/35 dark:bg-black/65",
       motion.surface,
       motion.overlay,
       className
@@ -49,17 +50,19 @@ const DialogContent = React.forwardRef<
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
-          "fixed left-[50%] top-[50%] z-50 grid w-[calc(100%-2rem)] max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-4 sm:p-6 shadow-lg rounded-lg max-h-[calc(100dvh-2rem)] overflow-y-auto",
+          "fixed left-[50%] top-[50%] z-50 grid grid-cols-[minmax(0,1fr)] w-[calc(100%-2rem)] max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border border-border/70 bg-popover text-popover-foreground p-5 sm:p-7 shadow-xl rounded-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto",
           motion.surface,
           motion.dialog,
+          styles.panel,
+          !hideClose && "[&>[data-dialog-header]:first-child]:pr-10",
           className
         )}
         {...props}
       >
         {children}
         {!hideClose && (
-          <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 hover:bg-accent hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none">
-            <X className="h-4 w-4" />
+          <DialogPrimitive.Close className="absolute right-2 top-2 grid size-9 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none [@media(any-pointer:coarse)]:right-0 [@media(any-pointer:coarse)]:top-0 [@media(any-pointer:coarse)]:size-[54px]">
+            <X className="size-[18px]" />
             <span className="sr-only">{tc("close")}</span>
           </DialogPrimitive.Close>
         )}
@@ -69,13 +72,17 @@ const DialogContent = React.forwardRef<
 })
 DialogContent.displayName = DialogPrimitive.Content.displayName
 
+// Compact forms and confirmation dialogs share the same action sizes.
+const dialogAction = "min-h-[38px] min-w-[72px] rounded-lg px-4 text-[14px] shadow-none max-sm:min-h-[54px] [@media(any-pointer:coarse)]:min-h-[54px]"
+
 const DialogHeader = ({
   className,
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
+    data-dialog-header=""
     className={cn(
-      "flex flex-col space-y-1.5 text-center sm:text-left",
+      "flex min-w-0 flex-col space-y-2 text-left",
       className
     )}
     {...props}
@@ -90,7 +97,8 @@ const DialogTitle = React.forwardRef<
   <DialogPrimitive.Title
     ref={ref}
     className={cn(
-      "text-lg font-semibold leading-none tracking-tight",
+      "text-[19px] font-semibold leading-7 tracking-normal [overflow-wrap:anywhere]",
+      styles.title,
       className
     )}
     {...props}
@@ -104,7 +112,7 @@ const DialogDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Description
     ref={ref}
-    className={cn("text-sm text-muted-foreground", className)}
+    className={cn("text-[14px] leading-6 text-muted-foreground [overflow-wrap:anywhere]", className)}
     {...props}
   />
 ))
@@ -116,7 +124,8 @@ const DialogFooter = ({
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      "flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end sm:gap-2",
+      "flex flex-row flex-wrap items-center justify-end gap-2",
+      styles.actions,
       className
     )}
     {...props}
@@ -126,6 +135,7 @@ DialogFooter.displayName = "DialogFooter"
 
 export {
   Dialog,
+  dialogAction,
   DialogPortal,
   DialogOverlay,
   DialogClose,

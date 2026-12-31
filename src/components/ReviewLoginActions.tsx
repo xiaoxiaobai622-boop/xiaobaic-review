@@ -1,12 +1,12 @@
 'use client'
 
-import { BRAND } from '@/lib/marketing/brand'
 import { useSms } from '@/components/auth/useSms'
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ChevronDown, LogIn, LogOut, Phone, Settings, ShieldCheck, UserCircle, X } from 'lucide-react'
 import { useTranslations } from 'next-intl'
+import dialogStyles from '@/components/ui/dialog.module.css'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -451,7 +451,7 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
           className={cn(
             motion.surface,
             motion.overlay,
-            'fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]',
+            'fixed inset-0 z-[100] flex items-center justify-center bg-black/35 dark:bg-black/65 p-4',
           )}
           role="dialog"
           aria-modal="true"
@@ -463,15 +463,13 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
             className={cn(
               motion.surface,
               motion.modalCard,
-              'relative grid w-full max-w-[1120px] overflow-hidden rounded-xl border border-border bg-card shadow-2xl lg:grid-cols-2',
+              dialogStyles.panel,
+              'relative grid w-full max-w-[1120px] max-h-[calc(100dvh-2rem)] overflow-x-hidden overflow-y-auto rounded-2xl border border-border/70 bg-popover text-popover-foreground shadow-xl lg:grid-cols-2',
             )}
           >
             <section className="relative hidden min-h-[560px] overflow-hidden border-r border-black/10 bg-[#ececea] dark:border-white/10 dark:bg-[#222329] lg:flex lg:flex-col">
               <div className="relative z-10 flex items-center gap-3 px-7 pt-7">
-                <BrandLogo height={36} />
-                <div>
-                  <p className="text-sm font-semibold whitespace-nowrap text-[#17191f] dark:text-white">{BRAND.zh}</p>
-                </div>
+                <BrandLogo height={36} wordmarkClassName="w-[154px] text-black dark:text-white" />
               </div>
               <div className="flex min-h-0 flex-1 items-end justify-center overflow-hidden pb-2 pt-4">
                 <AnimatedCharacters isTyping={focusedField === 'phone'} showPassword={passwordVisible} passwordLength={password.length} />
@@ -479,7 +477,7 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
             </section>
 
             <section className="relative flex min-w-0 items-center justify-center px-6 py-8 sm:px-10">
-              <Button type="button" variant="ghost" size="icon" className="absolute right-4 top-4 h-8 w-8 text-muted-foreground" onClick={() => updateOpen(false)} aria-label={ta('closeLoginDialog')}>
+              <Button type="button" variant="ghost" size="icon" className="absolute right-2 top-2 size-9 rounded-full [@media(any-pointer:coarse)]:right-0 [@media(any-pointer:coarse)]:top-0 text-muted-foreground [@media(any-pointer:coarse)]:min-h-[54px] [@media(any-pointer:coarse)]:min-w-[54px]" onClick={() => updateOpen(false)} aria-label={ta('closeLoginDialog')}>
                 <X className="h-4 w-4" />
               </Button>
 
@@ -487,19 +485,19 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
               <>
             <form onSubmit={handleLoginSubmit} className="w-full max-w-[360px] space-y-4">
               <div className="mb-7">
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex flex-wrap items-start justify-between gap-2 pr-9">
                   <div>
-                    <h2 id="review-login-title" className="text-2xl font-semibold tracking-tight text-foreground">{ta('phoneLogin')}</h2>
+                    <h2 id="review-login-title" className="text-[19px] font-semibold leading-7 text-foreground">{ta('phoneLogin')}</h2>
                     <p className="mt-2 text-sm leading-6 text-muted-foreground">{ta('signInDescription')}</p>
                   </div>
-                  <Button type="button" variant="ghost" className="h-8 px-2 text-muted-foreground" onClick={() => setView('wechat')}>
+                  <Button type="button" variant="ghost" data-dialog-tool="" className="px-2 text-primary" onClick={() => setView('wechat')}>
                     {ta('wechatQrShortcut')}
                   </Button>
                 </div>
               </div>
-              <div className="grid grid-cols-2 rounded-md bg-muted p-1" role="tablist" aria-label={ta('loginMethod')}>
-                <button type="button" onClick={() => switchMode('password')} className={`h-9 rounded text-sm font-medium transition-colors ${mode === 'password' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'}`}>{ta('passwordLogin')}</button>
-                <button type="button" onClick={() => switchMode('sms')} className={`h-9 rounded text-sm font-medium transition-colors ${mode === 'sms' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'}`}>
+              <div data-dialog-options="" className="grid grid-cols-2 rounded-md bg-muted p-1" role="tablist" aria-label={ta('loginMethod')}>
+                <button type="button" onClick={() => switchMode('password')} className={`rounded text-sm font-medium transition-colors ${mode === 'password' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'}`}>{ta('passwordLogin')}</button>
+                <button type="button" onClick={() => switchMode('sms')} className={`rounded text-sm font-medium transition-colors ${mode === 'sms' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'}`}>
                   <Phone className="mr-1.5 inline h-3.5 w-3.5" />{ta('smsLogin')}
                 </button>
               </div>
@@ -521,7 +519,7 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
                   <Label htmlFor="review-code">{ta('verificationCode')}</Label>
                   <div className="flex gap-2">
                     <Input id="review-code" name="review-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder={ta('verificationCodePlaceholder')} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} required />
-                    <Button type="button" variant="outline" className="h-11 w-32 shrink-0" disabled={sendingCode || cooldown > 0 || phone.length !== 11} onClick={handleSendCode}>
+                    <Button type="button" variant="outline" data-dialog-field="" className="shrink-0 px-3" disabled={sendingCode || cooldown > 0 || phone.length !== 11} onClick={handleSendCode}>
                       {sendingCode ? ta('sendingCode') : cooldown > 0 ? `${cooldown}s` : codeSent ? ta('resendCode') : ta('sendCode')}
                     </Button>
                   </div>
@@ -532,14 +530,14 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
                 terms: (chunks) => <Link href="/terms" target="_blank" rel="noopener noreferrer" className="mx-0.5 font-medium text-primary underline-offset-2 hover:underline">{chunks}</Link>,
                 privacy: (chunks) => <Link href="/privacy" target="_blank" rel="noopener noreferrer" className="mx-0.5 font-medium text-primary underline-offset-2 hover:underline">{chunks}</Link>,
               }))}
-              <Button type="submit" className="h-11 w-full" disabled={loading || !phone || (mode === 'password' ? !password : code.length !== 6 || !codeSent)}>
+              <Button type="submit" data-dialog-action="" className="w-full" disabled={loading || !phone || (mode === 'password' ? !password : code.length !== 6 || !codeSent)}>
                 {loading ? ta('signingIn') : ta('signIn')}
               </Button>
             </form>
               </>
             ) : (
               <div className="w-full max-w-[360px] text-center">
-                <h2 id="review-login-title" className="text-2xl font-semibold tracking-tight text-foreground">{ta('wechatQrLogin')}</h2>
+                <h2 id="review-login-title" className="text-[19px] font-semibold leading-7 text-foreground">{ta('wechatQrLogin')}</h2>
                 <p className="mt-2 text-sm leading-6 text-muted-foreground">{ta('wechatScanHint')}</p>
                 <WechatMiniQrLogin inline returnUrl={currentReturnUrl()} className="mt-5" />
                 <div className="mx-auto mt-4 max-w-[340px]">
@@ -566,7 +564,7 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
               className={cn(
                 motion.surface,
                 motion.overlay,
-                'fixed inset-0 z-[120] flex items-center justify-center bg-black/40 p-4',
+                'fixed inset-0 z-[120] flex items-center justify-center bg-black/35 dark:bg-black/65 p-4',
               )}
               onMouseDown={(event) => { if (event.target === event.currentTarget) cancelConsent() }}
             >
@@ -575,7 +573,7 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
                 className={cn(
                   motion.surface,
                   motion.modalCard,
-                  'w-full max-w-[400px] rounded-xl border border-border bg-popover p-6 text-popover-foreground shadow-2xl',
+                  'w-full max-w-[400px] max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 sm:p-7 rounded-2xl border border-border/70 bg-popover text-popover-foreground shadow-xl',
                 )}
               >
                 <p className="text-[15px] leading-7">
@@ -584,9 +582,9 @@ export default function ReviewLoginActions({ onIdentityChange, compact = false, 
                     privacy: (chunks) => <Link href="/privacy" target="_blank" rel="noopener noreferrer" className="mx-0.5 font-medium text-primary underline underline-offset-[3px]">{chunks}</Link>,
                   })}
                 </p>
-                <div className="mt-6 flex justify-end gap-2.5">
-                  <Button type="button" variant="outline" className="h-10 min-w-[88px] rounded-lg" onClick={cancelConsent}>{tc('cancel')}</Button>
-                  <Button type="button" className="h-10 min-w-[120px] rounded-lg" onClick={confirmConsent}>{ta('termsAgree')}</Button>
+                <div className="mt-6 flex flex-wrap justify-end gap-2">
+                  <Button type="button" variant="ghost" className="min-h-[38px] px-4 text-[14px] rounded-lg max-sm:min-h-[54px] [@media(any-pointer:coarse)]:min-h-[54px]" onClick={cancelConsent}>{tc('cancel')}</Button>
+                  <Button type="button" className="min-h-[38px] px-4 text-[14px] rounded-lg max-sm:min-h-[54px] [@media(any-pointer:coarse)]:min-h-[54px] h-auto whitespace-normal" onClick={confirmConsent}>{ta('termsAgree')}</Button>
                 </div>
               </div>
             </div>

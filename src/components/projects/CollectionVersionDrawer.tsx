@@ -135,7 +135,6 @@ function CollectionVersionDialog({
         inert={!open || undefined}
         aria-hidden={!open || undefined}
         className={`${styles.drawer} left-auto right-0 top-0 flex h-dvh max-h-dvh w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border-y-0 border-r-0 p-0 sm:max-w-[34rem] sm:p-0`}
-        overlayProps={{ className: 'bg-background/30 dark:bg-black/40' }}
         onOpenAutoFocus={event => {
           if (!search.current) return
           event.preventDefault()
@@ -148,7 +147,7 @@ function CollectionVersionDialog({
       >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-border px-4 py-4 sm:px-6">
           <DialogHeader className="min-w-0 text-left">
-            <DialogTitle className="text-lg leading-snug [overflow-wrap:anywhere]">
+            <DialogTitle className="leading-snug [overflow-wrap:anywhere]">
               {t('collectionVersion.forTarget', { name: shownTarget?.name ?? '' })}
             </DialogTitle>
             <DialogDescription className="[overflow-wrap:anywhere]">
@@ -156,7 +155,7 @@ function CollectionVersionDialog({
             </DialogDescription>
           </DialogHeader>
           <DialogClose asChild>
-            <Button type="button" variant="ghost" size="icon" aria-label={tc('close')} disabled={submitting}><X /></Button>
+            <Button type="button" variant="ghost" size="icon" className="rounded-full [@media(any-pointer:coarse)]:min-h-[54px] [@media(any-pointer:coarse)]:min-w-[54px]" aria-label={tc('close')} disabled={submitting}><X /></Button>
           </DialogClose>
         </div>
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4 sm:px-6">
@@ -182,13 +181,13 @@ function CollectionVersionDialog({
           )}
           {notice && <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">{notice}</p>}
         </div>
-        <div className={`flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 pt-4 sm:px-6 ${
+        <div data-dialog-actions="" className={`flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 pt-4 sm:px-6 ${
           process.env.NODE_ENV === 'development'
             ? 'pb-[calc(4.5rem+env(safe-area-inset-bottom))]'
             : 'pb-[calc(1rem+env(safe-area-inset-bottom))]'
         }`}>
-          <p className="mr-auto text-sm text-muted-foreground">{t('collectionVersion.keepHistory')}</p>
-          <Button type="button" variant="outline" size="sm" disabled={submitting} onClick={onClose}>{tc('cancel')}</Button>
+          <p className="mr-auto basis-full text-sm text-muted-foreground sm:basis-auto">{t('collectionVersion.keepHistory')}</p>
+          <Button type="button" variant="ghost" disabled={submitting} onClick={onClose}>{tc('cancel')}</Button>
           <Button type="button" size="sm" disabled={!confirmedTarget || !selectedUpload || submitting} onClick={() => void handleSubmit()}>
             {submitting && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
             {nextVersion ? t('collectionVersion.addVersionNumber', { version: `v${nextVersion}` }) : t('collectionVersion.confirm')}

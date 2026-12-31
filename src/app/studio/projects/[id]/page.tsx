@@ -9,6 +9,7 @@ import Link from 'next/link'
 import { openEnterpriseSupport } from '@/lib/enterprise-support'
 import { PLAN_ENTITLEMENT_ERROR_CODE } from '@/lib/plan-errors'
 import AdminVideoManager from '@/components/AdminVideoManager'
+import { downloadAudience, DownloadPlanDialog, DownloadRestrictionProvider, type DownloadSelection } from '@/components/projects/DownloadPlanDialog'
 import OverlayMenu from '@/components/OverlayMenu'
 import { SharedHover } from '@/components/ui/SharedHover'
 import motion from '@/components/ui/surface-motion.module.css'
@@ -391,6 +392,7 @@ function ProjectWorkspace({ id }: { id: string }) {
   }, [])
 
   const [project, setProject] = useState<any>(null)
+  const [downloadLimit, setDownloadLimit] = useState<DownloadSelection | null>(null)
   useStudioTitle(canAccessProtectedContent ? project?.title : undefined)
   const [loading, setLoading] = useState(true)
   const showSkeleton = !canAccessProtectedContent || (loading && !project)
@@ -1487,14 +1489,7 @@ function ProjectWorkspace({ id }: { id: string }) {
       const data = await response.json().catch(() => ({}))
       if (!response.ok || !data.url) {
         if (data?.code === PLAN_ENTITLEMENT_ERROR_CODE) {
-          const confirmed = await appConfirm({
-            title: '下载功能为企业版专属权益',
-            message: '当前团队为免费版，不支持视频与审阅素材下载。是否联系客服开通企业版？',
-            confirmLabel: '联系客服开通',
-          })
-          if (confirmed) {
-            openEnterpriseSupport({ teamId: project?.teamId, teamName: project?.team?.name, feature: 'asset_download' })
-          }
+          setDownloadLimit({ kind: 'folder', name: projectFolders.find(folder => folder.id === folderId)?.name })
           return
         }
         appAlert(data.error || '生成下载链接失败')
@@ -1515,14 +1510,7 @@ function ProjectWorkspace({ id }: { id: string }) {
     const data = await response.json().catch(() => ({}))
     if (!response.ok || !data.url) {
       if (data?.code === PLAN_ENTITLEMENT_ERROR_CODE) {
-        const confirmed = await appConfirm({
-          title: '文件夹打包下载为企业版专属权益',
-          message: '当前团队为免费版，不支持文件夹打包下载。是否联系客服开通企业版？',
-          confirmLabel: '联系客服开通',
-        })
-        if (confirmed) {
-          openEnterpriseSupport({ teamId: project?.teamId, teamName: project?.team?.name, feature: 'asset_download' })
-        }
+        setDownloadLimit({ kind: 'zip', name: projectFolders.find(folder => folder.id === folderId)?.name })
         return
       }
       appAlert(data.error || '生成打包下载链接失败')
@@ -1937,8 +1925,15 @@ function ProjectWorkspace({ id }: { id: string }) {
     </div>
   )
 
-  return (
+  const workspace = (
     <div className="flex-1 min-h-0 bg-background lg:h-[calc(100dvh-var(--admin-header-height))] lg:overflow-hidden">
+      <DownloadPlanDialog
+        selection={downloadLimit}
+        audience={downloadAudience(user?.teams?.find(item => item.team.id === project.teamId)?.role)}
+        teamId={project.teamId}
+        teamName={project.team?.name}
+        onClose={() => setDownloadLimit(null)}
+      />
       <div className="w-full px-3 py-3 sm:px-4 lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:pl-0 lg:pr-[2px] lg:pt-0 lg:pb-[2px]">
         {/* 对标 next.frame.io 的三层：画布 #ECEDF4 / 栏面 #FFFFFF / 卡面 #F2F3F6。
             实测它这三层的明度差是 19 阶和 13 阶，而我们的 --card 压在 --background 上只有 6 阶，
@@ -2513,9 +2508,6 @@ function ProjectWorkspace({ id }: { id: string }) {
       >
         <DialogContent className="sm:max-w-md" hideClose={Boolean(rollingBackVideoId)}>
           <DialogHeader>
-            <div className="mb-1 flex h-10 w-10 items-center justify-center rounded-md bg-destructive/10 text-destructive">
-              <TriangleAlert className="h-5 w-5" />
-            </div>
             <DialogTitle>{t('rollbackVersionTitle', { version: retainedRollbackTarget.value?.versionLabel || '' })}</DialogTitle>
             <DialogDescription className="leading-6">
               {t('rollbackVersionDescription', {
@@ -2540,7 +2532,7 @@ function ProjectWorkspace({ id }: { id: string }) {
           <DialogFooter>
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               disabled={Boolean(rollingBackVideoId)}
               onClick={() => {
                 setRollbackTarget(null)
@@ -2586,4 +2578,5 @@ function ProjectWorkspace({ id }: { id: string }) {
       <div ref={selectionBarHostRef} id="video-selection-toolbar" className="pointer-events-none fixed bottom-0 left-0 right-0 z-50 empty:hidden" />
     </div>
   )
+  return <DownloadRestrictionProvider value={setDownloadLimit}>{workspace}</DownloadRestrictionProvider>
 }

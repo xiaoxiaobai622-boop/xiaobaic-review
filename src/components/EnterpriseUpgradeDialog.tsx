@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { Building2, CheckCircle2, Headphones, Lock, Sparkles, X } from 'lucide-react'
+import { Building2, CheckCircle2, Headphones, X } from 'lucide-react'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { openEnterpriseSupport } from '@/lib/enterprise-support'
@@ -56,26 +56,26 @@ export function EnterpriseUpgradeDialog({
   isExternalVisitor = false,
 }: EnterpriseUpgradeDialogProps) {
   const copy = FEATURE_COPY[feature] ?? FEATURE_COPY.enterprise_upgrade
+  const quality = feature === 'hd_1080_playback' || feature === 'source_quality_playback'
+  const visitorTitle = quality ? '此链接未开放该清晰度' : feature === 'asset_download' ? '此链接仅供在线审阅' : '此链接未开放该功能'
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent lang="zh-CN" hideClose className="max-w-md rounded-2xl border-border bg-popover p-6 shadow-elevation-lg">
-        <DialogHeader className="space-y-3 text-left">
-          <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-300">
-            {isExternalVisitor ? <Lock className="h-5 w-5" /> : <Sparkles className="h-5 w-5" />}
-          </div>
-          <DialogTitle className="text-lg font-semibold tracking-normal">
-            {copy.title}
+      <DialogContent lang="zh-CN" hideClose className="max-w-[438px]">
+        <DialogHeader className="pr-9">
+          <DialogTitle className="font-semibold tracking-normal">
+            {isExternalVisitor ? visitorTitle : copy.title}
           </DialogTitle>
-          <DialogDescription className="text-sm leading-6 text-muted-foreground">
+          <DialogDescription>
             {isExternalVisitor
-              ? '该能力需内容所属团队开通企业版后方可使用。如需高清/原画审阅或下载，请联系分享方团队管理员。'
+              ? quality ? '请使用可用的清晰度继续审阅。如需更清晰的版本，请联系分享方。'
+                : feature === 'asset_download' ? '如需原文件，请联系分享方开放下载或单独发送文件。' : '如需使用，请联系分享方。'
               : copy.description}
           </DialogDescription>
         </DialogHeader>
 
         {!isExternalVisitor && (
-          <div className="rounded-xl border border-border/80 bg-muted/40 p-4">
+          <div className="border-t border-border/70 pt-4">
             <div className="mb-2.5 flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
               <span>企业版包含能力</span>
               {teamName && (
@@ -87,7 +87,7 @@ export function EnterpriseUpgradeDialog({
             </div>
             <ul className="space-y-2">
               {copy.highlights.map((item) => (
-                <li key={item} className="flex items-center gap-2 text-xs text-foreground">
+                <li key={item} className="flex items-center gap-2 text-sm text-foreground">
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-primary" />
                   <span>{item}</span>
                 </li>
@@ -96,14 +96,14 @@ export function EnterpriseUpgradeDialog({
           </div>
         )}
 
-        <DialogFooter className="mt-2 flex-col gap-2 sm:flex-row sm:justify-end">
+        <DialogFooter className="mt-2 max-[370px]:flex-col max-[370px]:items-stretch">
           {isExternalVisitor ? (
             <Button type="button" className={actionTarget} onClick={() => onOpenChange(false)}>
               我知道了
             </Button>
           ) : (
             <>
-              <Button asChild variant="outline" className={actionTarget} onClick={() => onOpenChange(false)}>
+              <Button asChild variant="ghost" className={actionTarget} onClick={() => onOpenChange(false)}>
                 <Link href="/studio/team?tab=plan">查看套餐与权益</Link>
               </Button>
               <Button
@@ -127,7 +127,7 @@ export function EnterpriseUpgradeDialog({
         <DialogClose
           type="button"
           aria-label="关闭"
-          className="absolute right-4 top-4 inline-flex items-center justify-center rounded-sm opacity-70 ring-offset-background transition-opacity hover:bg-accent hover:text-foreground hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 max-sm:right-1 max-sm:top-1 max-sm:size-[50px] [@media(any-pointer:coarse)]:right-1 [@media(any-pointer:coarse)]:top-1 [@media(any-pointer:coarse)]:size-[50px]"
+          className="absolute right-2 top-2 size-9 inline-flex items-center justify-center rounded-full opacity-70 ring-offset-background transition-opacity hover:bg-accent hover:text-foreground hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 max-sm:right-1 max-sm:top-1 max-sm:size-[54px] [@media(any-pointer:coarse)]:right-1 [@media(any-pointer:coarse)]:top-1 [@media(any-pointer:coarse)]:size-[54px]"
         >
           <X aria-hidden="true" className="h-4 w-4" />
         </DialogClose>

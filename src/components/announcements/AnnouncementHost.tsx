@@ -277,7 +277,7 @@ function AnnouncementModal({
       <DialogContent
         hideClose
         overlayProps={{ className: 'z-[60]' }}
-        className="z-[70] max-w-xl p-0 motion-reduce:transition-none"
+        className="z-[70] max-w-xl gap-0 !p-0 motion-reduce:transition-none"
         onEscapeKeyDown={(event) => { if (item.ackRequired) event.preventDefault() }}
         onPointerDownOutside={(event) => { if (item.ackRequired) event.preventDefault() }}
         onOpenAutoFocus={(event) => {
@@ -287,7 +287,7 @@ function AnnouncementModal({
       >
         {item.imageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={item.imageUrl} alt="" className="max-h-56 w-full rounded-t-lg object-cover" />
+          <img src={item.imageUrl} alt="" className="max-h-56 w-full rounded-t-2xl object-cover" />
         ) : null}
         <div className="p-5 sm:p-6">
           <DialogHeader className="gap-2">
@@ -295,7 +295,7 @@ function AnnouncementModal({
               <TypeBadge type={item.type} />
               <span className="text-[11px] text-muted-foreground">{MODE_LABELS[item.primaryMode as keyof typeof MODE_LABELS] || '公告'}</span>
             </div>
-            <DialogTitle className="text-left text-lg font-semibold text-foreground">{item.title}</DialogTitle>
+            <DialogTitle>{item.title}</DialogTitle>
             <DialogDescription className="sr-only">平台公告正文</DialogDescription>
           </DialogHeader>
 
@@ -313,7 +313,7 @@ function AnnouncementModal({
                 我已知晓
               </Button>
             ) : (
-              <Button ref={primaryRef} type="button" variant="outline" onClick={onClose} className="h-8 px-3 text-xs">
+              <Button ref={primaryRef} type="button" variant="ghost" onClick={onClose} className="h-8 px-3 text-xs">
                 关闭
               </Button>
             )}

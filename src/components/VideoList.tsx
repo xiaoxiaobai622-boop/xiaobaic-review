@@ -1,5 +1,8 @@
 'use client'
 
+import { useDownloadRestriction } from '@/components/projects/DownloadPlanDialog'
+import { PLAN_ENTITLEMENT_ERROR_CODE } from '@/lib/plan-errors'
+
 import { appAlert, appConfirm } from '@/components/AppDialogProvider'
 
 import { useState, useEffect } from 'react'
@@ -27,6 +30,7 @@ function expandNewestOnly(videos: Video[]) {
 }
 
 export default function VideoList({ videos: initialVideos, isAdmin = true, canDelete = true, onRefresh }: VideoListProps) {
+  const restrictDownload = useDownloadRestriction()
   const t = useTranslations('videos')
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [approvingId, setApprovingId] = useState<string | null>(null)
@@ -128,28 +132,27 @@ export default function VideoList({ videos: initialVideos, isAdmin = true, canDe
 
     setDownloadingId(videoId)
 
-    apiFetch(`/api/videos/${videoId}/download-token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{}'
-    })
-      .then(async (response) => {
-        if (!response.ok) {
-          const errorData = await response.json().catch(() => ({ error: t('downloadFailed') }))
-          throw new Error(errorData.error || t('failedToGenerateDownload'))
+    try {
+      const response = await apiFetch(`/api/videos/${videoId}/download-token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || !data.url) {
+        if (restrictDownload && data.code === PLAN_ENTITLEMENT_ERROR_CODE) {
+          const video = videos.find(item => item.id === videoId)
+          return restrictDownload({ kind: 'video', name: video?.originalFileName || video?.name || '', bytes: Number(video?.originalFileSize) })
         }
-        return response.json()
-      })
-      .then(({ url }) => {
-        triggerDownload(url)
-      })
-      .catch((error) => {
-        logError('Download error:', error)
-        appAlert(error instanceof Error ? error.message : t('failedToGenerateDownload'))
-      })
-      .finally(() => {
-        setDownloadingId(null)
-      })
+        throw new Error(data.error || t('failedToGenerateDownload'))
+      }
+      triggerDownload(data.url)
+    } catch (error) {
+      logError('Download error:', error)
+      appAlert(error instanceof Error ? error.message : t('failedToGenerateDownload'))
+    } finally {
+      setDownloadingId(null)
+    }
   }
 
   const toggleVersion = (videoId: string) => {

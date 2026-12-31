@@ -11,7 +11,7 @@ import { apiDelete, apiFetch, apiPost } from '@/lib/api-client'
 type Item = { id: string; itemName: string; expiresAt: string; canRestore: boolean }
 const endpoint = '/api/projects/recycle-bin'
 
-export default function ProjectRecycleBin({ teamId, onRestored }: { teamId: string; onRestored: () => void }) {
+export default function ProjectRecycleBin({ teamId, onRestored, compact = false }: { teamId: string; onRestored: () => void; compact?: boolean }) {
   const t = useTranslations('projects.projectRecycle')
   const locale = useLocale()
   const [open, setOpen] = useState(false)
@@ -66,9 +66,16 @@ export default function ProjectRecycleBin({ teamId, onRestored }: { teamId: stri
     setOpen(value)
   }}>
     <DialogTrigger asChild>
-      <Button variant="outline" className="h-10 gap-2 px-2.5 sm:px-3" aria-label={t('title')} title={t('title')}>
+      <Button
+        variant="ghost"
+        className={compact
+          ? 'h-10 w-full px-0 text-muted-foreground [@media(any-pointer:coarse)]:min-h-[48px]'
+          : 'h-10 justify-start gap-2 px-3 text-muted-foreground [@media(any-pointer:coarse)]:min-h-[48px]'}
+        aria-label={t('title')}
+        title={t('title')}
+      >
         <Trash2 className="h-4 w-4" aria-hidden="true" />
-        <span className="hidden sm:inline">{t('title')}</span>
+        {!compact && <span>{t('title')}</span>}
       </Button>
     </DialogTrigger>
     <DialogContent className="sm:max-w-lg">

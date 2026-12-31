@@ -9,7 +9,7 @@ import { useTranslations, useLocale } from 'next-intl'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose } from '@/components/ui/dialog'
-import { Video, MessageSquare, Pin, PinOff, Check, Archive, ArchiveRestore, Trash2, MoreHorizontal, AlertTriangle, Layers, CheckCircle2, FolderKanban, FolderInput, Plus, Calendar, Clock, Lock, Play, Settings2, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Video, MessageSquare, Pin, PinOff, Check, Archive, ArchiveRestore, Trash2, MoreHorizontal, AlertTriangle, Layers, CheckCircle2, FolderInput, Plus, Calendar, Clock, Lock, Play, Settings2, ChevronLeft, ChevronRight } from 'lucide-react'
 import { apiDelete, apiPatch } from '@/lib/api-client'
 import { logError } from '@/lib/logging'
 import { clientKeyFor, clientLabelFor, NO_CLIENT_KEY, type ProjectListItem } from '@/lib/projects-filter'
@@ -20,25 +20,15 @@ import ReviewPopup from '@/components/ReviewPopup'
 import { SharedHover } from '@/components/ui/SharedHover'
 import motion from '@/components/ui/surface-motion.module.css'
 import { usePresence, useRetainedValue } from '@/hooks/usePresence'
-import { useSlidingIndicator } from '@/hooks/useSlidingIndicator'
+import type { ProjectGrouping } from './ProjectsViewMenu'
 import ProjectSettingsDialog from './ProjectSettingsDialog'
 import selectionBarStyles from './VideoSelectionBar.module.css'
+import bar from './ProjectsBar.module.css'
 import { SelectionIconFolder, SelectionIconX } from './FrameioSelectionIcons'
 
-const GROUP_STORAGE_KEY = 'admin_projects_group'
 const PINNED_STORAGE_KEY = 'admin_projects_pinned'
 
-type GroupBy = 'status' | 'client'
-
-const GROUP_BY_OPTIONS: GroupBy[] = ['status', 'client']
-
 const STATUS_ORDER = ['IN_REVIEW', 'APPROVED', 'SHARE_ONLY', 'ARCHIVED'] as const
-
-function loadGroupBy(): GroupBy {
-  if (typeof window === 'undefined') return 'status'
-  const stored = localStorage.getItem(GROUP_STORAGE_KEY)
-  return GROUP_BY_OPTIONS.includes(stored as GroupBy) ? (stored as GroupBy) : 'status'
-}
 
 function loadPinned(): Set<string> {
   if (typeof window === 'undefined') return new Set()
@@ -168,28 +158,27 @@ export function ProjectsStats({ projects }: { projects: ProjectListItem[] }) {
   const urgent = inReview.filter((p) => p.dueDate && dueDaysFrom(p.dueDate) <= 7)
   const overdue = inReview.filter((p) => p.dueDate && dueDaysFrom(p.dueDate) < 0).length
 
-  const stats = [
-    { icon: Layers, className: 'bg-primary-visible text-primary', num: inReview.length, label: t('statusInReview'), sub: overdue > 0 ? t('overdueCount', { count: overdue }) : '' },
-    { icon: CheckCircle2, className: 'bg-success-visible text-success', num: approved.length, label: t('statusApproved'), sub: '' },
-    { icon: AlertTriangle, className: 'bg-warning-visible text-warning', num: urgent.length, label: t('statDueSoon'), sub: overdue > 0 ? t('overdueCount', { count: overdue }) : '' },
-    { icon: FolderKanban, className: 'bg-muted text-muted-foreground', num: projects.length, label: t('statAll'), sub: t('containsArchived', { count: archived.length }) },
-  ]
-
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
-      {stats.map((s) => (
-        <Card key={s.label} className="p-4 flex items-center gap-3">
-          <span className={`w-9 h-9 rounded-[10px] inline-flex items-center justify-center flex-shrink-0 ${s.className}`}>
-            <s.icon className="w-[18px] h-[18px]" />
-          </span>
-          <div className="min-w-0">
-            <div className="text-xl font-bold leading-tight tabular-nums">{s.num}</div>
-            <div className="text-[12px] text-muted-foreground truncate">{s.label}</div>
-            {s.sub && <div className="text-[11px] text-destructive font-medium">{s.sub}</div>}
-          </div>
-        </Card>
-      ))}
-    </div>
+    <dl className={bar.stats}>
+      <div className={bar.total}>
+        <dt>{t('statAll')}</dt>
+        <dd>{projects.length}</dd>
+        {archived.length > 0 && <dd className={bar.note}>{t('containsArchived', { count: archived.length })}</dd>}
+      </div>
+      <div>
+        <dt><Layers aria-hidden="true" className="text-primary" />{t('statusInReview')}</dt>
+        <dd>{inReview.length}</dd>
+      </div>
+      <div>
+        <dt><CheckCircle2 aria-hidden="true" className="text-success" />{t('statusApproved')}</dt>
+        <dd>{approved.length}</dd>
+      </div>
+      <div>
+        <dt><Clock aria-hidden="true" className={urgent.length ? 'text-warning' : undefined} />{t('statDueSoon')}</dt>
+        <dd>{urgent.length}</dd>
+        {overdue > 0 && <dd className={bar.overdue}>{t('overdueCount', { count: overdue })}</dd>}
+      </div>
+    </dl>
   )
 }
 
@@ -650,6 +639,9 @@ function ProjectCard({
 }
 
 interface ProjectsDashboardProps {
+  groupBy: ProjectGrouping
+  batchMode: boolean
+  onExitBatch: () => void
   projects: ProjectListItem[]
   isAdmin: boolean
   folders: FolderNode[]
@@ -665,14 +657,12 @@ interface ProjectsDashboardProps {
 }
 
 export default function ProjectsDashboard({
+  groupBy, batchMode, onExitBatch,
   projects, isAdmin, folders, showFolderChip, emptyMessage, folderBreadcrumb, onMoveProjects, onMutated, onCreateProject, unreadProjectIds, cardSize,
 }: ProjectsDashboardProps) {
   const t = useTranslations('projects')
   const tc = useTranslations('common')
-  const [groupBy, setGroupBy] = useState<GroupBy>(loadGroupBy)
-  const { containerRef: groupContainerRef, rect: groupRect } = useSlidingIndicator(groupBy === 'status' ? 0 : 1)
   const [pinned, setPinned] = useState<Set<string>>(loadPinned)
-  const [batchMode, setBatchMode] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [menuOpen, setMenuOpen] = useState<string | null>(null)
   const [cardContextMenu, setCardContextMenu] = useState<{ id: string; point: ContextMenuPoint } | null>(null)
@@ -724,10 +714,6 @@ export default function ProjectsDashboard({
   }, [batchBarPresence.mounted])
 
   useEffect(() => {
-    localStorage.setItem(GROUP_STORAGE_KEY, groupBy)
-  }, [groupBy])
-
-  useEffect(() => {
     localStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify([...pinned]))
   }, [pinned])
 
@@ -736,13 +722,14 @@ export default function ProjectsDashboard({
   // acting on cards nobody can see.
   useEffect(() => {
     if (!selected.size) return
-    const visible = new Set(projects.map((p) => p.id))
+    const visible = new Set(batchMode ? projects.map((p) => p.id) : [])
     const kept = [...selected].filter((id) => visible.has(id))
     if (kept.length !== selected.size) setSelected(new Set(kept))
-  }, [projects, selected])
+  }, [projects, selected, batchMode])
 
   // Close card menu on any outside click (menu trigger + popover manage their own state)
   useEffect(() => {
+    if (!batchMode && batchFolderMenu) setBatchFolderMenu(false)
     if (!menuOpen && !batchFolderMenu) return
     const handler = (e: MouseEvent) => {
       const el = e.target as HTMLElement | null
@@ -752,7 +739,7 @@ export default function ProjectsDashboard({
     }
     document.addEventListener('click', handler)
     return () => document.removeEventListener('click', handler)
-  }, [menuOpen, batchFolderMenu])
+  }, [menuOpen, batchFolderMenu, batchMode])
 
   useEffect(() => {
     if (!cardContextMenu) return
@@ -862,7 +849,7 @@ export default function ProjectsDashboard({
       await onMoveProjects(projectIds, folderId)
       if (isBatch) {
         setSelected(new Set())
-        setBatchMode(false)
+        onExitBatch()
       }
     } catch (err) {
       logError('Failed to file project into folder:', err)
@@ -932,7 +919,7 @@ export default function ProjectsDashboard({
       const ids = [...selected]
       await Promise.all(ids.map((id) => apiPatch(`/api/projects/${id}`, { status })))
       setSelected(new Set())
-      setBatchMode(false)
+      onExitBatch()
       onMutated()
     } catch (err) {
       logError('Failed to batch update projects:', err)
@@ -955,13 +942,8 @@ export default function ProjectsDashboard({
 
   const exitBatch = () => {
     setBatchFolderMenu(false)
-    setBatchMode(false)
+    onExitBatch()
     setSelected(new Set())
-  }
-
-  const groupByLabels: Record<GroupBy, string> = {
-    status: t('groupByStatus'),
-    client: t('groupByClient'),
   }
 
   const cardProps = (p: ProjectListItem) => ({
@@ -1047,73 +1029,8 @@ export default function ProjectsDashboard({
         setEmptyGridMenuOpen(true)
       } : undefined}
     >
-      {/* Controls: group-by + batch toggle */}
-      <div className="flex flex-wrap items-center gap-2 mb-3">
-        <div className="flex min-w-0 items-center gap-2">
-          {groups[0] ? (
-            <>
-              <span className="truncate text-[14.5px] font-bold">{groups[0].label}</span>
-              <span className="shrink-0 rounded-full bg-secondary px-2 text-[12px] text-muted-foreground">{groups[0].list.length} {t('projectsCount')}</span>
-            </>
-          ) : folderBreadcrumb}
-        </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <div
-            ref={groupContainerRef}
-            className="relative inline-flex items-center rounded-lg border bg-card p-0.5 text-xs"
-          >
-            {groupRect && (
-              <span
-                aria-hidden="true"
-                className="absolute left-0 bottom-0.5 top-0.5 rounded-md bg-accent transition-[transform,width] duration-[var(--motion-base)] ease-[var(--ease-standard)]"
-                style={{ transform: `translateX(${groupRect.left}px)`, width: groupRect.width }}
-              />
-            )}
-            {GROUP_BY_OPTIONS.map((option) => (
-              <button
-                key={option}
-                type="button"
-                data-segment
-                onClick={() => setGroupBy(option)}
-                className={`relative z-10 h-[30px] inline-flex items-center px-3 rounded-md font-medium transition-colors ${
-                  groupBy === option
-                    ? (groupRect ? 'text-foreground font-semibold' : 'bg-accent text-foreground font-semibold')
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {groupByLabels[option]}
-              </button>
-            ))}
-          </div>
-          {isAdmin && (
-            batchMode ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={exitBatch}
-                className="text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground dark:hover:bg-foreground/[0.12]"
-              >
-                {tc('cancel')}
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setBatchMode(true)}
-                className="shadow-none bg-transparent hover:bg-foreground/[0.06] hover:text-foreground hover:border-[#c9cbde] dark:hover:bg-foreground/[0.12] dark:hover:border-[#9195ae8c]"
-              >
-                <Check className="w-3.5 h-3.5 mr-1" />
-                {t('batchManage')}
-              </Button>
-            )
-          )}
-          {actionError && <span className="text-[12.5px] text-destructive">{actionError}</span>}
-        </div>
-      </div>
-
-      {folderBreadcrumb && groups.length > 0 && (
-        <div className="mb-3">{folderBreadcrumb}</div>
-      )}
+      {actionError && <p role="alert" className="mb-2 text-[12.5px] text-destructive">{actionError}</p>}
+      {folderBreadcrumb}
 
       {/* Attention: overdue / due soon */}
       {urgent.length > 0 && !batchMode && (
@@ -1176,12 +1093,10 @@ export default function ProjectsDashboard({
       {/* Grouped sections */}
       {groups.map((g, index) => (
         <div key={g.key} className="mb-5">
-          {index !== 0 && (
-            <div className="flex items-center gap-2 mb-2">
-              <span className="text-[14.5px] font-bold">{g.label}</span>
-              <span className="text-[12px] text-muted-foreground bg-secondary rounded-full px-2">{g.list.length} {t('projectsCount')}</span>
-            </div>
-          )}
+          <h2 className={bar.heading}>
+            <span className="truncate">{g.label}</span>
+            <span className={bar.count}>{g.list.length} {t('projectsCount')}</span>
+          </h2>
           <div className={gridClass} data-project-grid={cardSize}>
             {g.list.map((p) => (
               <ProjectCard key={p.id} {...cardProps(p)} />
@@ -1396,7 +1311,7 @@ export default function ProjectsDashboard({
           </DialogHeader>
           <DialogFooter>
             <DialogClose asChild>
-              <Button variant="outline" disabled={busy}>{tc('cancel')}</Button>
+              <Button variant="ghost" disabled={busy}>{tc('cancel')}</Button>
             </DialogClose>
             <Button variant="destructive" onClick={handleDelete} disabled={busy}>
               {recyclingSample ? t('projectRecycle.move') : tc('delete')}

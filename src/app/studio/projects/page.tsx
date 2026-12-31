@@ -14,10 +14,13 @@ import { Building2, FolderKanban, FolderTree, Plus, AlertCircle, ChevronRight, L
 import { useAuth } from '@/components/AuthProvider'
 import ProjectsList from '@/components/ProjectsList'
 import ProjectsToolbar from '@/components/projects/ProjectsToolbar'
+import type { ProjectGrouping } from '@/components/projects/ProjectsViewMenu'
 import ProjectsFilterChips from '@/components/projects/ProjectsFilterChips'
 import ProjectsSavedViews, { type SavedView } from '@/components/projects/ProjectsSavedViews'
-import ProjectsSearchBar from '@/components/projects/ProjectsSearchBar'
+import bar from '@/components/projects/ProjectsBar.module.css'
 import ProjectsDashboard, { ProjectsStats } from '@/components/projects/ProjectsDashboard'
+import BrandWordmark from '@/components/BrandWordmark'
+import CurrentPlanLink from '@/components/projects/CurrentPlanLink'
 import ProjectRecycleBin from '@/components/projects/ProjectRecycleBin'
 import ProjectsFolderTree from '@/components/projects/ProjectsFolderTree'
 import OverlayMenu from '@/components/OverlayMenu'
@@ -57,6 +60,7 @@ import {
 
 const FILTERS_STORAGE_KEY = 'admin_projects_filters'
 const VIEW_MODE_STORAGE_KEY = 'admin_projects_view'
+const GROUP_STORAGE_KEY = 'admin_projects_group'
 const CARD_SIZE_STORAGE_KEY = 'admin_projects_cover_size'
 const FOLDER_RAIL_STORAGE_KEY = 'admin_projects_folder_rail_collapsed'
 
@@ -127,6 +131,10 @@ export default function AdminPage() {
   const [folderSidebarMenuPoint, setFolderSidebarMenuPoint] = useState<{ x: number; y: number } | null>(null)
   const [folderSidebarMenuOpen, setFolderSidebarMenuOpen] = useState(false)
   const [viewMode, setViewMode] = useState<ViewMode>(loadInitialViewMode)
+  const [groupBy, setGroupBy] = useState<ProjectGrouping>(() =>
+    typeof window !== 'undefined' && localStorage.getItem(GROUP_STORAGE_KEY) === 'client' ? 'client' : 'status'
+  )
+  const [batchMode, setBatchMode] = useState(false)
   const [cardSize, setCardSize] = useState<'large' | 'compact'>(loadInitialCardSize)
 
   // New Project Modal state
@@ -205,6 +213,10 @@ export default function AdminPage() {
   useEffect(() => {
     localStorage.setItem(CARD_SIZE_STORAGE_KEY, cardSize)
   }, [cardSize])
+
+  useEffect(() => {
+    localStorage.setItem(GROUP_STORAGE_KEY, groupBy)
+  }, [groupBy])
 
   useEffect(() => {
     localStorage.setItem(FOLDER_RAIL_STORAGE_KEY, folderRailCollapsed ? '1' : '0')
@@ -513,6 +525,7 @@ export default function AdminPage() {
                 onClick={() => setShowMoreOptions((value) => !value)}
                 aria-expanded={showMoreOptions}
                 aria-controls="new-project-more"
+                data-dialog-tool=""
                 className="flex items-center gap-1.5 rounded-sm text-sm font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <ChevronRight className={`h-4 w-4 transition-transform ${showMoreOptions ? 'rotate-90' : ''}`} />
@@ -589,7 +602,7 @@ export default function AdminPage() {
           </div>
           <DialogFooter>
             <DialogClose asChild>
-              <Button variant="outline" disabled={creating}>{tc('cancel')}</Button>
+              <Button variant="ghost" disabled={creating}>{tc('cancel')}</Button>
             </DialogClose>
             <Button onClick={handleCreateProject} disabled={creating}>
               <Plus className="w-4 h-4 mr-2" />
@@ -635,6 +648,15 @@ export default function AdminPage() {
     return () => { cancelled = true; window.clearInterval(timer) }
   }, [activeTeam?.team.id])
 
+  const projectHeading = (
+    <h1 className="flex shrink-0 items-center lg:h-[34px]">
+      <BrandWordmark
+        className="max-w-none h-auto w-[clamp(84px,calc(100vw_-_291px),144px)] text-black max-[374px]:w-[120px] max-[459px]:-ml-[6px] max-[459px]:-mr-1 sm:w-[176px] dark:text-white"
+      />
+      <span className="sr-only">{t('dashboard')}</span>
+    </h1>
+  )
+
   if (showSkeleton) {
     const skeletonGridClass = cardSize === 'compact'
       ? 'grid gap-x-[16px] gap-y-[20px] [grid-template-columns:repeat(auto-fill,minmax(236px,1fr))]'
@@ -646,7 +668,7 @@ export default function AdminPage() {
           <div className="w-full px-3 py-3 sm:px-4 lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:pl-0 lg:pr-[2px] lg:pt-0 lg:pb-[2px]" aria-busy="true">
             <p className="sr-only" role="status">{t('loadingProjects')}</p>
             <div className={`flex items-center justify-between gap-4 border-b border-border pb-3 mb-3 ${STUDIO_HEADER_SHELL_CLASS}`}>
-              <div className="skeleton h-7 w-32 rounded-md" />
+              {projectHeading}
               <div className="flex items-center gap-2">
                 <div className="skeleton h-7 w-20 rounded-full" />
                 <div className="skeleton h-8 w-20 rounded-[8px]" />
@@ -669,27 +691,13 @@ export default function AdminPage() {
                   <div className="skeleton ml-auto h-8 w-56 rounded-[8px]" />
                 </div>
 
-                <div className="skeleton-group mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-                  {[0, 1, 2, 3].map((key) => (
-                    <div key={key} className="flex items-center gap-3 rounded-lg border border-border/50 bg-card p-4 shadow-elevation-md">
-                      <div className="skeleton h-9 w-9 flex-shrink-0 rounded-[10px]" />
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="skeleton h-6 w-10 rounded" />
-                        <div className="skeleton h-3.5 w-16 rounded" />
-                      </div>
-                    </div>
-                  ))}
+                <div className="mb-3 flex items-center justify-between gap-3 border-b pb-3">
+                  <div className="skeleton h-5 w-full max-w-sm rounded-md" />
                 </div>
 
                 {viewMode === 'grid' ? (
                   <>
-                    <div className="mb-3 flex items-center justify-between gap-2">
-                      <div className="skeleton h-5 w-24 rounded-md" />
-                      <div className="flex items-center gap-2">
-                        <div className="skeleton h-8 w-36 rounded-[8px]" />
-                        <div className="skeleton h-8 w-20 rounded-[8px]" />
-                      </div>
-                    </div>
+                    <div className="skeleton mb-2 h-5 w-24 rounded-md" />
                     <div className={skeletonGridClass} data-project-grid={cardSize}>
                       {[0, 1, 2, 3, 4, 5].map((key) => (
                         <div key={key} className="flex flex-col gap-[8px]">
@@ -724,12 +732,7 @@ export default function AdminPage() {
       <div className="flex-1 min-h-0 bg-background">
         <div className="w-full px-3 py-3 sm:px-4 lg:pl-0 lg:pr-5">
           <div className="flex justify-between items-center gap-4 mb-4 sm:mb-6">
-            <div>
-              <h1 className="text-2xl sm:text-3xl font-bold flex min-h-[44px] items-center gap-2">
-                <FolderKanban className="w-7 h-7 sm:w-8 sm:h-8" />
-                {t('dashboard')}
-              </h1>
-            </div>
+            {projectHeading}
           </div>
           <Card>
             <div className="py-12 text-center">
@@ -751,10 +754,7 @@ export default function AdminPage() {
       <div className="flex-1 min-h-0 bg-background">
         <div className="w-full px-3 py-3 sm:px-4 lg:pl-0 lg:pr-5">
           <div className="mb-4 sm:mb-6">
-            <h1 className="text-2xl sm:text-3xl font-bold flex items-center gap-2">
-              <FolderKanban className="w-7 h-7 sm:w-8 sm:h-8" />
-              {t('dashboard')}
-            </h1>
+            {projectHeading}
           </div>
           <Card>
             <div className="py-12 text-center" role="alert">
@@ -782,22 +782,27 @@ export default function AdminPage() {
     )
   }
 
+  const headerActions = (
+    <div className="flex items-center gap-1 min-[460px]:gap-2">
+      {canInviteMembers && activeTeam && (
+        <CurrentPlanLink key={activeTeam.team.id} teamId={activeTeam.team.id} />
+      )}
+      <TeamAvatarStack teamId={activeTeam?.team.id ?? null} />
+      {canInviteMembers && <TeamInviteButton teamId={activeTeam?.team.id ?? null} teamName={activeTeam?.team.name} />}
+    </div>
+  )
+
+  const renderRecycleBin = (compact = false) => canInviteMembers && activeTeam && (
+    <ProjectRecycleBin key={activeTeam.team.id} teamId={activeTeam.team.id} compact={compact} onRestored={() => void loadProjects()} />
+  )
+
   if (totalProjects === 0 && user?.role === 'ADMIN') {
     return (
       <div className="flex-1 min-h-0 bg-background">
         <div className="w-full px-3 py-3 sm:px-4 lg:pl-0 lg:pr-5">
-          <div className="flex justify-between items-center gap-4 mb-4 sm:mb-6">
-            <div>
-              <h1 className="text-2xl sm:text-3xl font-bold flex min-h-[44px] items-center gap-2">
-                <FolderKanban className="w-7 h-7 sm:w-8 sm:h-8" />
-                {t('dashboard')}
-              </h1>
-            </div>
-            <div className="flex items-center gap-2">
-              {canInviteMembers && activeTeam && <ProjectRecycleBin key={activeTeam.team.id} teamId={activeTeam.team.id} onRestored={() => void loadProjects()} />}
-              <TeamAvatarStack teamId={activeTeam?.team.id ?? null} />
-              {canInviteMembers && <TeamInviteButton teamId={activeTeam?.team.id ?? null} teamName={activeTeam?.team.name} />}
-            </div>
+          <div className="flex flex-wrap justify-between items-center gap-4 mb-4 sm:mb-6">
+            {projectHeading}
+            {headerActions}
           </div>
           <Card>
             <div className="py-12 text-center">
@@ -806,6 +811,7 @@ export default function AdminPage() {
                 <Plus className="w-4 h-4 mr-2" />
                 {t('createFirst')}
               </Button>
+              <div>{renderRecycleBin()}</div>
             </div>
           </Card>
         </div>
@@ -905,23 +911,14 @@ export default function AdminPage() {
     // 固定外壳高度后，滚动交给内容列的 lg:overflow-y-auto，工具栏与侧栏保持不动。
     <div className="flex-1 min-h-0 bg-background lg:flex-none lg:h-[calc(100dvh-var(--admin-header-height))] lg:overflow-hidden">
       <div className="w-full px-3 py-3 sm:px-4 lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:pl-0 lg:pr-[2px] lg:pt-0 lg:pb-[2px]">
-        <div className={`flex justify-between items-center gap-4 border-b border-border pb-3 mb-3 ${STUDIO_HEADER_SHELL_CLASS}`}>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-semibold flex min-h-[44px] items-center gap-2 lg:min-h-0">
-              <FolderKanban className="w-6 h-6" />
-              {t('dashboard')}
-            </h1>
-          </div>
-          <div className="flex items-center gap-2">
-            {canInviteMembers && activeTeam && <ProjectRecycleBin key={activeTeam.team.id} teamId={activeTeam.team.id} onRestored={() => void loadProjects()} />}
-            <TeamAvatarStack teamId={activeTeam?.team.id ?? null} />
-            {canInviteMembers && <TeamInviteButton teamId={activeTeam?.team.id ?? null} teamName={activeTeam?.team.name} />}
-          </div>
+        <div className={`flex flex-wrap justify-between items-center gap-x-2 gap-y-1 border-b border-border pb-3 mb-3 ${STUDIO_HEADER_SHELL_CLASS}`}>
+          {projectHeading}
+          {headerActions}
         </div>
 
         <div className="flex items-start gap-4 lg:min-h-0 lg:flex-1 lg:items-stretch lg:gap-[var(--studio-shell-gap)]">
           <aside
-            className={`scrollbar-hidden hidden h-full min-h-0 flex-shrink-0 overflow-y-auto px-2 pb-4 lg:block lg:rounded-[8px] lg:bg-popover ${folderRailCollapsed ? 'w-14' : 'lg:w-[var(--studio-sidebar-width)]'}`}
+            className={`hidden h-full min-h-0 shrink-0 flex-col px-2 lg:flex lg:rounded-[8px] lg:bg-popover ${folderRailCollapsed ? 'w-14' : 'lg:w-[var(--studio-sidebar-width)]'}`}
             onContextMenu={isAdmin ? (event) => {
               const target = event.target as HTMLElement
               if (target.closest('[data-card-context], button, a, input, textarea, select, [contenteditable="true"], [role="menu"]')) return
@@ -932,9 +929,11 @@ export default function AdminPage() {
           >
             {/* 收缩时树只隐藏、不卸载：行内编辑器与折叠集合都活在组件里，
                 卸载再挂就等于给「新建文件夹」写第二套实现。 */}
-            <div className={folderRailCollapsed ? 'hidden' : undefined}>{renderFolderTree(true)}</div>
+            <div className={folderRailCollapsed ? 'hidden' : 'scrollbar-hidden min-h-0 flex-1 overflow-y-auto pb-3'}>
+              {renderFolderTree(true)}
+            </div>
             {folderRailCollapsed && (
-              <SharedHover as="nav" aria-label={t('folder')} className="flex flex-col items-center gap-1" radius={8} graceMs={90}>
+              <SharedHover as="nav" aria-label={t('folder')} className="scrollbar-hidden flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto pb-3 [&>div]:shrink-0 [&>button]:shrink-0" radius={8} graceMs={90}>
                 {/* 展开键沿用标题行的尺寸与位置，切换时下面的图标列不会整体下沉。 */}
                 <div className="flex w-full justify-end px-1 pb-1.5">
                   <FolderRailButton compact label={t('folderRailExpand')} onClick={() => setFolderRailCollapsed(false)}>
@@ -972,40 +971,45 @@ export default function AdminPage() {
                 )}
               </SharedHover>
             )}
+            {canInviteMembers && activeTeam && (
+              <div className="shrink-0 border-t border-border py-2">{renderRecycleBin(folderRailCollapsed)}</div>
+            )}
           </aside>
 
           <div className="scrollbar-hidden min-w-0 flex-1 lg:min-h-0 lg:overflow-y-auto lg:rounded-[8px] lg:bg-popover lg:px-4 lg:py-4">
-            {/* 列表视图没有分组/批量那一行，面包屑仍留在工具栏上方。 */}
+            {/* 列表视图的面包屑放在工具栏上方。 */}
             {viewMode !== 'grid' && renderFolderBreadcrumb()}
 
-            {/* One toolbar row: saved views and filters on the left, search docked to the right end. */}
-            <div className="flex flex-wrap items-center gap-2 mb-3">
-              <SharedHover className="flex min-w-0 flex-wrap items-center gap-2" graceMs={100}>
-                <ProjectsSavedViews
-                  views={savedViews}
-                  filters={filters}
-                  onSelect={handleSelectView}
-                  onSave={handleSaveView}
-                  onDelete={handleDeleteView}
-                />
-
-                <ProjectsToolbar
-                  filters={filters}
-                  onChange={setFilters}
-                  clientOptions={clientOptions}
-                  yearOptions={yearOptions}
-                  viewMode={viewMode}
-                  onViewModeChange={setViewMode}
-                  cardSize={cardSize}
-                  onCardSizeChange={setCardSize}
-                />
-              </SharedHover>
-
-              <ProjectsSearchBar
-                value={filters.q}
-                onChange={(q) => setFilters({ ...filters, q })}
+            <SharedHover className={bar.tools} graceMs={100}>
+              <ProjectsSavedViews
+                views={savedViews}
+                filters={filters}
+                onSelect={handleSelectView}
+                onSave={handleSaveView}
+                onDelete={handleDeleteView}
               />
-            </div>
+              <ProjectsToolbar
+                filters={filters}
+                onChange={setFilters}
+                clientOptions={clientOptions}
+                yearOptions={yearOptions}
+                view={{
+                  viewMode,
+                  onViewModeChange: (mode) => {
+                    if (mode !== 'grid') setBatchMode(false)
+                    setViewMode(mode)
+                  },
+                  cardSize,
+                  onCardSizeChange: setCardSize,
+                  groupBy,
+                  onGroupByChange: setGroupBy,
+                }}
+                batchMode={batchMode}
+                onToggleBatch={isAdmin && viewMode === 'grid' && (batchMode || filteredProjects.length > 0)
+                  ? () => setBatchMode(active => !active)
+                  : undefined}
+              />
+            </SharedHover>
 
             <ProjectsFilterChips
               filters={filters}
@@ -1014,12 +1018,17 @@ export default function AdminPage() {
               onClearAll={handleClearAll}
             />
 
-            <ProjectsStats projects={filteredProjects} />
+            <div className={bar.summary}>
+              <ProjectsStats projects={filteredProjects} />
+            </div>
 
             {viewMode === 'grid' ? (
               <ProjectsDashboard
                 projects={filteredProjects}
                 isAdmin={isAdmin}
+                groupBy={groupBy}
+                batchMode={isAdmin && batchMode}
+                onExitBatch={() => setBatchMode(false)}
                 folders={folders}
                 showFolderChip={openFolderId === null}
                 emptyMessage={folderEmptyMessage}
@@ -1044,11 +1053,12 @@ export default function AdminPage() {
       </div>
 
       <Dialog open={folderDrawer} onOpenChange={setFolderDrawer}>
-        <DialogContent className="lg:hidden max-w-xs p-4">
+        <DialogContent className="max-w-xs grid-rows-[auto_minmax(0,1fr)_auto] lg:hidden [&>nav]:overflow-y-auto [&>nav>div:first-child>span:first-of-type]:hidden">
           <DialogHeader>
-            <DialogTitle className="text-[15px]">{t('folder')}</DialogTitle>
+            <DialogTitle>{t('folder')}</DialogTitle>
           </DialogHeader>
           {folderTree}
+          {renderRecycleBin()}
         </DialogContent>
       </Dialog>
 

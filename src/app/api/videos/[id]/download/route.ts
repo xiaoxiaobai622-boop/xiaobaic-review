@@ -58,7 +58,7 @@ export async function GET(
     const scopeDenied = await enforceShareVideoScope(request, video.project.id, id, accessCheck.isAdmin)
     if (scopeDenied) return scopeDenied
 
-    const planDenied = await requireProjectCapability(video.project.id, 'asset_download')
+    const planDenied = await requireProjectCapability(video.project.id, 'asset_download', accessCheck)
     if (planDenied) return planDenied
 
     // Choose safest available file based on role

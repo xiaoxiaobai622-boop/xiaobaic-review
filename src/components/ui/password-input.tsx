@@ -34,7 +34,7 @@ const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputProps>(
           {...props}
         />
         {showToggle && (
-          <div className="absolute inset-y-0 right-0 flex items-center pr-2">
+          <div data-dialog-password="" className="absolute inset-y-0 right-0 flex items-center pr-2">
             <Button
               type="button"
               variant="ghost"

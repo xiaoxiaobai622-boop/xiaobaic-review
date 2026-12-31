@@ -188,16 +188,16 @@ export function WechatMiniQrLogin({
   const qrContent = (
     <>
       {!inline && (
-        <h2 id="wechat-qr-login-title" className="text-xl font-semibold text-foreground">
+        <h2 id="wechat-qr-login-title" className="text-[19px] font-semibold leading-7 text-foreground">
           {mode === 'bind' ? ta('bindWechat') : ta('wechatQrLogin')}
         </h2>
       )}
       <p className="mt-2 min-h-10 text-sm leading-6 text-muted-foreground">{message}</p>
 
-      <div className="mx-auto mt-5 flex h-[280px] w-[280px] items-center justify-center rounded-lg border border-border bg-muted/30">
+      <div className="mx-auto mt-5 flex aspect-square w-full max-w-[280px] items-center justify-center rounded-lg border border-border bg-muted/30">
         {phase === 'loading' && <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />}
         {phase === 'ready' && qrImage && (
-          <img src={qrImage} alt={ta('qrImageAlt')} className="h-[272px] w-[272px] object-contain" />
+          <img src={qrImage} alt={ta('qrImageAlt')} className="size-full max-h-[272px] max-w-[272px] object-contain" />
         )}
         {phase === 'success' && <Check className="h-10 w-10 text-[#07c160]" />}
         {phase === 'error' && (
@@ -237,7 +237,7 @@ export function WechatMiniQrLogin({
           data-state={modalPresence.state}
           aria-hidden={!open || undefined}
           inert={!open || undefined}
-          className={`${motion.surface} ${motion.overlay} fixed inset-0 z-[120] flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]`}
+          className={`${motion.surface} ${motion.overlay} fixed inset-0 z-[120] flex items-center justify-center bg-black/35 dark:bg-black/65 p-4`}
           role="dialog"
           aria-modal="true"
           aria-labelledby="wechat-qr-login-title"
@@ -247,13 +247,13 @@ export function WechatMiniQrLogin({
         >
           <div
             data-state={modalPresence.state}
-            className={`${motion.surface} ${motion.modalCard} relative w-full max-w-[360px] rounded-xl border border-border bg-card p-6 text-center shadow-2xl`}
+            className={`${motion.surface} ${motion.modalCard} relative w-full max-w-[360px] max-h-[calc(100dvh-2rem)] overflow-y-auto p-6 text-center rounded-2xl border border-border/70 bg-popover text-popover-foreground shadow-xl`}
           >
             <Button
               type="button"
               variant="ghost"
               size="icon"
-              className="absolute right-3 top-3 h-8 w-8 text-muted-foreground"
+              className="absolute right-2 top-2 size-9 rounded-full text-muted-foreground [@media(any-pointer:coarse)]:min-h-[54px] [@media(any-pointer:coarse)]:min-w-[54px]"
               onClick={close}
               aria-label={ta('closeWechatLogin')}
             >

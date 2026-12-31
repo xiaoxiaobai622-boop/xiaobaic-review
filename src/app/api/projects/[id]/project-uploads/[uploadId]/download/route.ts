@@ -125,7 +125,7 @@ export async function GET(
     // or a generated frame is a preview. Never serve the upload as its own thumbnail.
     const preview = inline && thumb && !dlt
     if (!preview) {
-      const planDenied = await requireProjectCapability(projectId, 'asset_download')
+      const planDenied = await requireProjectCapability(projectId, 'asset_download', 'studio')
       if (planDenied) return planDenied
     }
 

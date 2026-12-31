@@ -45,12 +45,11 @@ export default function WhatsNewLayout({ children }: Readonly<{ children: React.
               href="/"
               className="site-logo flex items-center gap-2 rounded-md text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <BrandLogo height={24} ariaHidden />
-              <span className="whitespace-nowrap text-[15px] font-semibold">{BRAND.zh}</span>
+              <BrandLogo height={24} wordmarkClassName="w-[124px] text-black dark:text-white" />
             </Link>
           </div>
 
-          <div className="primary-menu-container flex min-w-0 flex-1 flex-wrap items-center gap-x-6 gap-y-3">
+          <div className="primary-menu-container contents lg:flex lg:min-w-0 lg:flex-1 lg:items-center lg:gap-x-6">
             <nav
               aria-label="站点导航"
               className="primary-menu-wrapper order-3 -mx-1 w-full overflow-x-auto pb-1 lg:order-none lg:mx-0 lg:flex lg:w-auto lg:flex-1 lg:justify-center lg:overflow-visible lg:pb-0"

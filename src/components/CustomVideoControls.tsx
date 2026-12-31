@@ -3,7 +3,7 @@
 import { memo, useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { useTranslations } from 'next-intl'
 import { Comment } from '@prisma/client'
-import { Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Repeat, Check, ChevronRight, Gauge, Settings, Frame, Smartphone, Keyboard, Snowflake } from 'lucide-react'
+import { Play, Pause, Volume2, VolumeX, Maximize, Minimize, SkipBack, SkipForward, Repeat, Check, ChevronRight, Gauge, Settings, Frame, Smartphone, Keyboard, Snowflake, LockKeyhole } from 'lucide-react'
 import { getUserColor } from '@/lib/utils'
 import { timecodeToSeconds, timecodeToSeekSeconds } from '@/lib/timecode'
 import { formatTimeDisplay } from '@/lib/time-format'
@@ -863,7 +863,7 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
                       >
                         <span>{tierLabel(quality)}</span>
                         {showLocked1080 ? (
-                          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-300">企业版</span>
+                          <LockKeyhole role="img" aria-label="未开放" className="size-3.5 shrink-0 text-muted-foreground" />
                         ) : disabled && quality === '1080p' ? (
                           <span className="text-[11px] text-muted-foreground">{state1080Label}</span>
                         ) : checked ? (
@@ -893,7 +893,7 @@ const PlayerSettingsMenu = memo(function PlayerSettingsMenu({
                   >
                     <span>{t('sourceQuality')}</span>
                     {sourceQualityPlanLocked ? (
-                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-300">企业版</span>
+                      <LockKeyhole role="img" aria-label="未开放" className="size-3.5 shrink-0 text-muted-foreground" />
                     ) : !sourceQualityAvailable ? (
                       <span className="text-[11px] text-muted-foreground">{t('qualityUnavailable')}</span>
                     ) : isSourceQuality ? (

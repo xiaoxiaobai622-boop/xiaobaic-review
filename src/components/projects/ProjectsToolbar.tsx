@@ -2,9 +2,12 @@
 
 import { useTranslations } from 'next-intl'
 import FilterDropdown from '@/components/FilterDropdown'
-import ViewModeToggle, { type ViewMode } from '@/components/ViewModeToggle'
+import { SquareCheck, X } from 'lucide-react'
+import ProjectsViewMenu from './ProjectsViewMenu'
 import ProjectsSortMenu from './ProjectsSortMenu'
-import { useSlidingIndicator } from '@/hooks/useSlidingIndicator'
+import ProjectsSearchBar from './ProjectsSearchBar'
+import bar from './ProjectsBar.module.css'
+import type { ComponentProps } from 'react'
 import type { ClientOption, DueBucket, ProjectsFilterState } from '@/lib/projects-filter'
 import { DUE_BUCKETS, NO_CLIENT_KEY } from '@/lib/projects-filter'
 
@@ -15,10 +18,9 @@ interface ProjectsToolbarProps {
   onChange: (filters: ProjectsFilterState) => void
   clientOptions: ClientOption[]
   yearOptions: string[]
-  viewMode: ViewMode
-  onViewModeChange: (mode: ViewMode) => void
-  cardSize: 'large' | 'compact'
-  onCardSizeChange: (size: 'large' | 'compact') => void
+  view: ComponentProps<typeof ProjectsViewMenu>
+  batchMode: boolean
+  onToggleBatch?: () => void
 }
 
 export default function ProjectsToolbar({
@@ -26,14 +28,12 @@ export default function ProjectsToolbar({
   onChange,
   clientOptions,
   yearOptions,
-  viewMode,
-  onViewModeChange,
-  cardSize,
-  onCardSizeChange,
+  view,
+  batchMode,
+  onToggleBatch,
 }: ProjectsToolbarProps) {
   const t = useTranslations('projects')
   const tc = useTranslations('common')
-  const { containerRef: sizeContainerRef, rect: sizeRect } = useSlidingIndicator(cardSize === 'large' ? 0 : 1)
 
   const setField = <K extends keyof ProjectsFilterState>(key: K, value: ProjectsFilterState[K]) => {
     onChange({ ...filters, [key]: value })
@@ -47,8 +47,8 @@ export default function ProjectsToolbar({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="flex flex-wrap items-center gap-2">
+    <>
+      <div className={bar.filters}>
         <FilterDropdown
           width={260}
           sharedHover
@@ -97,43 +97,24 @@ export default function ProjectsToolbar({
         />
 
         <ProjectsSortMenu value={filters.sort} onChange={(sort) => setField('sort', sort)} />
-
-        <ViewModeToggle value={viewMode} onChange={onViewModeChange} />
-
-        {viewMode === 'grid' && (
-          <div
-            ref={sizeContainerRef}
-            role="group"
-            aria-label={t('cardSize')}
-            className="relative inline-flex max-[720px]:hidden items-center rounded-lg border bg-card p-0.5"
+      </div>
+      <ProjectsSearchBar value={filters.q} onChange={(q) => setField('q', q)} />
+      <div className={bar.display}>
+        <ProjectsViewMenu {...view} />
+        {onToggleBatch && (
+          <button
+            type="button"
+            data-hover-item
+            onClick={onToggleBatch}
+            className={bar.batch}
+            aria-pressed={batchMode}
+            aria-label={batchMode ? tc('cancel') : t('batchManage')}
           >
-            {sizeRect && (
-              <span
-                aria-hidden="true"
-                className="absolute left-0 bottom-0.5 top-0.5 rounded-md bg-accent transition-[transform,width] duration-[var(--motion-base)] ease-[var(--ease-standard)]"
-                style={{ transform: `translateX(${sizeRect.left}px)`, width: sizeRect.width }}
-              />
-            )}
-            {(['large', 'compact'] as const).map((size) => (
-              <button
-                key={size}
-                type="button"
-                data-segment
-                aria-pressed={cardSize === size}
-                title={size === 'large' ? t('cardSizeLarge') : t('cardSizeCompact')}
-                onClick={() => onCardSizeChange(size)}
-                className={`relative z-10 h-[30px] rounded-md px-2.5 text-[12.5px] font-medium transition-colors ${
-                  cardSize === size
-                    ? (sizeRect ? 'text-foreground' : 'bg-accent text-foreground')
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {size === 'large' ? t('cardSizeLarge') : t('cardSizeCompact')}
-              </button>
-            ))}
-          </div>
+            {batchMode ? <X size={16} aria-hidden /> : <SquareCheck size={16} aria-hidden />}
+            <span>{batchMode ? tc('cancel') : t('batchManage')}</span>
+          </button>
         )}
       </div>
-    </div>
+    </>
   )
 }

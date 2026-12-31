@@ -1,4 +1,5 @@
 import { PLAN_ENTITLEMENT_ERROR_CODE } from './plan-errors'
+import { SHARE_ERROR_CODES } from './share-error-codes'
 import { NextResponse } from 'next/server'
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { prisma } from '@/lib/db'
@@ -309,13 +310,29 @@ export async function requireTeamCapability(
   })
 }
 
+// Share responses disclose only the action that is unavailable. Never expose the
+// owning team's subscription, support path or the terms of another tier.
+export function shareCapabilityDeniedResponse(capability: PlanCapability): NextResponse {
+  const error = capability === 'asset_download'
+    ? '此链接未开放下载，如需原文件请联系分享方。'
+    : capability === 'internal_comments' ? '此链接未开放该操作。' : '此链接未开放该清晰度。'
+  return NextResponse.json(
+    { error, code: SHARE_ERROR_CODES.PERMISSION_DENIED },
+    { status: 403, headers: { 'Cache-Control': 'private, no-store' } },
+  )
+}
+
 export async function requireProjectCapability(
   projectId: string,
   capability: PlanCapability,
+  viewer: 'studio' | { isAdmin: boolean; shareId?: string | null; viaShare?: boolean },
 ): Promise<NextResponse | null> {
   const entitlements = await getProjectTeamEntitlements(projectId)
   if (!entitlements) return NextResponse.json({ error: 'Project not found' }, { status: 404 })
   if (hasEntitlementCapability(entitlements, capability)) return null
+  if (viewer !== 'studio' && (!viewer?.isAdmin || viewer.shareId || viewer.viaShare)) {
+    return shareCapabilityDeniedResponse(capability)
+  }
   return planEntitlementDeniedResponse(capability, {
     teamId: entitlements.teamId,
     currentPlan: entitlements.displayPlan,

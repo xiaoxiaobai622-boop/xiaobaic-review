@@ -96,7 +96,7 @@ export async function GET(
       return NextResponse.json({ error: shareMessages.accessDenied || 'Access denied' }, { status: 403 })
     }
 
-    const planDenied = await requireProjectCapability(projectId, 'asset_download')
+    const planDenied = await requireProjectCapability(projectId, 'asset_download', { isAdmin: tokenData.isAdmin === true, shareId: tokenData.shareId })
     if (planDenied) return planDenied
 
     const assets = await prisma.videoAsset.findMany({

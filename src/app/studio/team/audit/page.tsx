@@ -1,9 +1,13 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import TeamSelect from '@/components/TeamSelect'
+import { SelectItem } from '@/components/ui/select'
+
+import { usePresence } from '@/hooks/usePresence'
+import { useEffect, useState, useId } from 'react'
+import ui from '@/components/TeamSection.module.css'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import TeamDateField from '@/components/TeamDateField'
 import { StudioPageSkeleton } from '@/components/StudioPageSkeleton'
 import { apiFetch } from '@/lib/api-client'
 import { useSmoothLoading } from '@/hooks/useSmoothLoading'
@@ -41,6 +45,56 @@ function actorLabel(actor: AuditActor | null) {
   return actor?.name || actor?.email || actor?.id || '系统'
 }
 
+function AuditRow({ event }: { event: AuditEvent }) {
+  const [open, setOpen] = useState(false)
+  const detailsId = useId()
+  const presence = usePresence(open, 160)
+  return (
+    <>
+      <tr>
+        <td>
+          <time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleString('zh-CN')}</time>
+        </td>
+        <td>
+          <span className={ui.mobile}>操作人　</span>
+          <strong>{actorLabel(event.actor)}</strong>
+        </td>
+        <td>{actionLabels[event.action] || event.action}</td>
+        <td>
+          <span className={ui.mobile}>对象　</span>
+          {event.target ? actorLabel(event.target) : '—'}
+        </td>
+        <td>
+          {event.metadata ? (
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={detailsId}
+              className={ui.link}
+              onClick={() => setOpen((value) => !value)}
+            >
+              {open ? '收起详情' : '查看详情'}
+            </button>
+          ) : (
+            '—'
+          )}
+        </td>
+      </tr>
+      {presence.mounted && (
+        <tr className={ui.expanded} aria-hidden={!open} inert={!open}>
+          <td colSpan={5}>
+            <div id={detailsId} data-state={presence.state} className={ui.reveal}>
+              <div>
+                <pre>{JSON.stringify(event.metadata, null, 2)}</pre>
+              </div>
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
+  )
+}
+
 export default function TeamAuditPage() {
   const [teamId, setTeamId] = useState<string | null>(null)
   const [members, setMembers] = useState<TeamMemberOption[]>([])
@@ -54,8 +108,9 @@ export default function TeamAuditPage() {
   const showSkeleton = useSmoothLoading(loading && !loadedOnce)
   const [error, setError] = useState('')
 
-  const load = async (id: string) => {
-    if (!loadedOnce) setLoading(true)
+  const load = async (id: string, filters: { action: string; actorUserId: string; from: string; to: string }) => {
+    const { action, actorUserId, from, to } = filters
+    setLoading(true)
     setError('')
     try {
       const params = new URLSearchParams({ limit: '100' })
@@ -64,7 +119,8 @@ export default function TeamAuditPage() {
       if (from) params.set('from', from)
       if (to) params.set('to', to)
       const response = await apiFetch(`/api/teams/${id}/audit?${params.toString()}`, { cache: 'no-store' })
-      if (!response.ok) throw new Error(response.status === 403 ? '只有团队负责人或管理员可以查看操作日志。' : '操作日志加载失败')
+      if (!response.ok)
+        throw new Error(response.status === 403 ? '只有团队负责人或管理员可以查看操作日志。' : '操作日志加载失败')
       const data = await response.json()
       setEvents(data.events || [])
     } catch (reason) {
@@ -81,11 +137,15 @@ export default function TeamAuditPage() {
         const center = await apiFetch('/api/team-center', { cache: 'no-store' })
         const data = await center.json()
         const id = data.activeTeamId || data.teams?.[0]?.team.id
-        if (!id) { setLoadedOnce(true); setLoading(false); return }
+        if (!id) {
+          setLoadedOnce(true)
+          setLoading(false)
+          return
+        }
         setTeamId(id)
         const memberResponse = await apiFetch(`/api/teams/${id}/members`, { cache: 'no-store' })
         if (memberResponse.ok) setMembers((await memberResponse.json()).members || [])
-        await load(id)
+        await load(id, { action: 'ALL', actorUserId: 'ALL', from: '', to: '' })
       } catch (reason) {
         setError(reason instanceof Error ? reason.message : '操作日志加载失败')
         setLoadedOnce(true)
@@ -96,15 +156,87 @@ export default function TeamAuditPage() {
 
   if (showSkeleton) return <StudioPageSkeleton label="正在加载操作日志..." variant="audit" />
 
-  return <div className="space-y-5">
-    <div><h1 className="text-2xl font-semibold tracking-normal">操作日志</h1><p className="mt-1 text-sm text-muted-foreground">成员邀请、角色、项目访问、停用/移除和负责人转让的审计记录。</p></div>
-    <Card><CardContent className="flex flex-wrap items-end gap-2 pt-4">
-      <label className="text-xs text-muted-foreground">开始日期<Input type="date" value={from} onChange={(event) => setFrom(event.target.value)} className="mt-1 h-9 w-36" /></label>
-      <label className="text-xs text-muted-foreground">结束日期<Input type="date" value={to} onChange={(event) => setTo(event.target.value)} className="mt-1 h-9 w-36" /></label>
-      <label className="text-xs text-muted-foreground">操作人<select value={actorUserId} onChange={(event) => setActorUserId(event.target.value)} className="mt-1 h-9 rounded-lg border border-input bg-background px-2 text-sm"><option value="ALL">全部操作人</option>{members.map((member) => <option key={member.user.id} value={member.user.id}>{member.user.name || member.user.email}</option>)}</select></label>
-      <label className="text-xs text-muted-foreground">动作<select value={action} onChange={(event) => setAction(event.target.value)} className="mt-1 h-9 rounded-lg border border-input bg-background px-2 text-sm"><option value="ALL">全部动作</option>{Object.entries(actionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-      <Button type="button" onClick={() => { if (teamId) void load(teamId) }}>筛选</Button>
-    </CardContent></Card>
-    {error ? <Card><CardContent className="py-12 text-center" role="alert"><p className="text-sm text-destructive">{error}</p>{teamId && <Button variant="outline" className="mt-3" onClick={() => void load(teamId)}>重试</Button>}</CardContent></Card> : <Card><CardHeader><CardTitle className="text-base">审计记录 <span className="ml-1 text-sm font-normal text-muted-foreground">{events.length} 条</span></CardTitle></CardHeader><CardContent className="overflow-x-auto p-0">{events.length === 0 ? <div className="py-12 text-center"><p className="text-sm font-medium">没有匹配的操作日志</p><p className="mt-1 text-sm text-muted-foreground">调整日期、操作人或动作后重新筛选；成员操作发生后会立即出现在这里。</p></div> : <table className="w-full min-w-[760px] text-sm"><thead><tr className="border-y border-border bg-muted/40 text-left text-xs text-muted-foreground"><th className="px-4 py-3 font-medium">时间</th><th className="px-4 py-3 font-medium">操作人</th><th className="px-4 py-3 font-medium">对象</th><th className="px-4 py-3 font-medium">动作</th><th className="px-4 py-3 font-medium">详情</th></tr></thead><tbody>{events.map((event) => <tr key={event.id} className="border-b border-border last:border-0"><td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{new Date(event.createdAt).toLocaleString('zh-CN')}</td><td className="px-4 py-3">{actorLabel(event.actor)}</td><td className="px-4 py-3">{event.target ? actorLabel(event.target) : '—'}</td><td className="px-4 py-3"><span className="rounded-full bg-muted px-2 py-0.5 text-xs">{actionLabels[event.action] || event.action}</span></td><td className="max-w-[320px] truncate px-4 py-3 text-xs text-muted-foreground" title={event.metadata ? JSON.stringify(event.metadata) : undefined}>{event.metadata ? JSON.stringify(event.metadata) : '—'}</td></tr>)}</tbody></table>}</CardContent></Card>}
-  </div>
+  const applyFilters = () => {
+    if (teamId) void load(teamId, { from, to, action, actorUserId })
+  }
+  return (
+    <div className={ui.page}>
+      <header className={ui.header}>
+        <h1>操作日志</h1>
+        <span className={ui.count}>最多显示最近 100 条记录</span>
+      </header>
+      <form
+        className={ui.auditFilters}
+        onSubmit={(event) => {
+          event.preventDefault()
+          applyFilters()
+        }}
+      >
+        <TeamDateField label="开始日期" value={from} max={to || undefined} onChange={setFrom} />
+        <TeamDateField label="结束日期" value={to} min={from || undefined} onChange={setTo} />
+        <label>
+          操作人
+          <TeamSelect aria-label="操作人" value={actorUserId} onValueChange={(value) => setActorUserId(value)}>
+            <SelectItem value="ALL">全部操作人</SelectItem>
+            {members.map(({ user }) => (
+              <SelectItem key={user.id} value={user.id}>
+                {user.name || user.email}
+              </SelectItem>
+            ))}
+          </TeamSelect>
+        </label>
+        <label>
+          动作
+          <TeamSelect aria-label="动作" value={action} onValueChange={(value) => setAction(value)}>
+            <SelectItem value="ALL">全部动作</SelectItem>
+            {Object.entries(actionLabels).map(([value, label]) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
+            ))}
+          </TeamSelect>
+        </label>
+        <Button type="submit" disabled={loading || !teamId}>
+          筛选
+        </Button>
+      </form>
+      {error ? (
+        <div role="alert" className={ui.empty}>
+          <p className="text-destructive">{error}</p>
+          {teamId && (
+            <Button variant="outline" onClick={applyFilters}>
+              重试
+            </Button>
+          )}
+        </div>
+      ) : (
+        <section aria-busy={loading}>
+          <div className={ui.line}>
+            <h2>操作记录</h2>
+            <span>{loading ? '加载中…' : events.length + ' 条'}</span>
+          </div>
+          {events.length === 0 ? (
+            !loading && <div className={ui.empty}>没有匹配的操作日志，请调整筛选条件。</div>
+          ) : (
+            <table className={ui.auditTable}>
+              <thead>
+                <tr>
+                  <th>时间</th>
+                  <th>操作人</th>
+                  <th>动作</th>
+                  <th>对象</th>
+                  <th>详情</th>
+                </tr>
+              </thead>
+              <tbody>
+                {events.map((event) => (
+                  <AuditRow key={event.id} event={event} />
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
+    </div>
+  )
 }

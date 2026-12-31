@@ -1,6 +1,7 @@
 'use client'
 
 import { appConfirm } from '@/components/AppDialogProvider'
+import dialogStyles from '@/components/ui/dialog.module.css'
 
 import { useState, useEffect, useCallback } from 'react'
 import { Mail, ChevronRight, RotateCcw, Save, Eye, Code, Copy, Check, AlertCircle, X, Braces, Building2, Image, Type, EyeOff } from 'lucide-react'
@@ -282,7 +283,7 @@ export function EmailTemplatesEditor({ emailHeaderStyle, setEmailHeaderStyle }: 
           className={cn(
             motion.surface,
             motion.overlay,
-            'fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 sm:p-6',
+            'fixed inset-0 z-[60] flex items-center justify-center bg-black/35 dark:bg-black/65 p-4 sm:p-6',
           )}
         >
           <div
@@ -290,13 +291,14 @@ export function EmailTemplatesEditor({ emailHeaderStyle, setEmailHeaderStyle }: 
             className={cn(
               motion.surface,
               motion.modalCard,
-              'relative w-full max-w-4xl max-h-[85vh] sm:max-h-[90vh] bg-background rounded-lg shadow-xl overflow-hidden flex flex-col',
+              dialogStyles.panel,
+              'relative w-full max-w-4xl max-h-[85vh] sm:max-h-[90vh] rounded-2xl border border-border/70 bg-popover text-popover-foreground shadow-xl overflow-hidden flex flex-col',
             )}
           >
             {/* Modal Header */}
-            <div className="flex items-center justify-between px-3 sm:px-4 py-2.5 sm:py-3 border-b border-border bg-muted/50">
+            <div className="flex items-center justify-between px-5 py-4 sm:px-6 border-b border-border/70">
               <div className="min-w-0 flex-1">
-                <h3 className="text-sm font-semibold">{t('preview')}</h3>
+                <h3 className="text-[19px] leading-7 font-semibold">{t('preview')}</h3>
                 <p className="text-xs text-muted-foreground mt-0.5 truncate">
                   {t('subject')} <span className="font-medium text-foreground">{previewSubject}</span>
                 </p>
@@ -304,7 +306,7 @@ export function EmailTemplatesEditor({ emailHeaderStyle, setEmailHeaderStyle }: 
               <button
                 type="button"
                 onClick={() => setShowPreview(false)}
-                className="p-1.5 rounded-md hover:bg-muted transition-colors ml-2 flex-shrink-0"
+                aria-label={tc('close')} className="size-9 p-2 rounded-full text-muted-foreground hover:bg-muted transition-colors [@media(any-pointer:coarse)]:min-h-[54px] [@media(any-pointer:coarse)]:min-w-[54px] ml-2 flex-shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -344,7 +346,7 @@ export function EmailTemplatesEditor({ emailHeaderStyle, setEmailHeaderStyle }: 
           className={cn(
             motion.surface,
             motion.overlay,
-            'fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 sm:p-6',
+            'fixed inset-0 z-[60] flex items-center justify-center bg-black/35 dark:bg-black/65 p-4 sm:p-6',
           )}
         >
           <div
@@ -352,13 +354,13 @@ export function EmailTemplatesEditor({ emailHeaderStyle, setEmailHeaderStyle }: 
             className={cn(
               motion.surface,
               motion.modalCard,
-              'relative w-full max-w-2xl max-h-[80vh] sm:max-h-[90vh] bg-background rounded-lg shadow-xl overflow-hidden flex flex-col',
+              'relative w-full max-w-2xl max-h-[80vh] sm:max-h-[90vh] rounded-2xl border border-border/70 bg-popover text-popover-foreground shadow-xl overflow-hidden flex flex-col',
             )}
           >
             {/* Modal Header */}
-            <div className="flex items-center justify-between px-3 sm:px-4 py-2.5 sm:py-3 border-b border-border bg-muted/50">
+            <div className="flex items-center justify-between px-5 py-4 sm:px-6 border-b border-border/70">
               <div className="min-w-0 flex-1">
-                <h3 className="text-sm font-semibold">{t('placeholders')}</h3>
+                <h3 className="text-[19px] leading-7 font-semibold">{t('placeholders')}</h3>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   {t('placeholdersHint')}
                 </p>
@@ -366,7 +368,7 @@ export function EmailTemplatesEditor({ emailHeaderStyle, setEmailHeaderStyle }: 
               <button
                 type="button"
                 onClick={() => setShowPlaceholders(false)}
-                className="p-1.5 rounded-md hover:bg-muted transition-colors ml-2 flex-shrink-0"
+                aria-label={tc('close')} className="size-9 p-2 rounded-full text-muted-foreground hover:bg-muted transition-colors [@media(any-pointer:coarse)]:min-h-[54px] [@media(any-pointer:coarse)]:min-w-[54px] ml-2 flex-shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -486,7 +488,7 @@ export function EmailTemplatesEditor({ emailHeaderStyle, setEmailHeaderStyle }: 
           className={cn(
             motion.surface,
             motion.overlay,
-            'fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 sm:p-6',
+            'fixed inset-0 z-50 flex items-center justify-center bg-black/35 dark:bg-black/65 p-4 sm:p-6',
           )}
         >
           <div
@@ -494,30 +496,32 @@ export function EmailTemplatesEditor({ emailHeaderStyle, setEmailHeaderStyle }: 
             className={cn(
               motion.surface,
               motion.modalCard,
-              'relative w-full max-w-4xl max-h-[95vh] sm:max-h-[90vh] bg-background rounded-lg shadow-xl overflow-hidden flex flex-col',
+              dialogStyles.panel,
+              'relative w-full max-w-4xl max-h-[calc(100dvh-2rem)] sm:max-h-[90vh] rounded-2xl border border-border/70 bg-popover text-popover-foreground shadow-xl overflow-hidden flex flex-col',
             )}
           >
             {/* Modal Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between px-3 sm:px-4 py-2.5 sm:py-3 border-b border-border bg-muted/50 gap-2 sm:gap-0">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between px-5 py-4 sm:px-6 border-b border-border/70 gap-2 sm:gap-0">
               <div className="min-w-0 flex-1 flex items-start justify-between sm:block">
                 <div>
-                  <h3 className="text-sm font-semibold truncate">{retainedTemplate.value.name}</h3>
+                  <h3 className="text-[19px] leading-7 font-semibold truncate">{retainedTemplate.value.name}</h3>
                   <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{retainedTemplate.value.description}</p>
                 </div>
                 {/* Close button - mobile only in header row */}
                 <button
                   type="button"
                   onClick={handleBack}
-                  className="p-1.5 rounded-md hover:bg-muted transition-colors sm:hidden flex-shrink-0 -mr-1"
+                  aria-label={tc('close')} className="size-9 p-2 rounded-full text-muted-foreground hover:bg-muted transition-colors [@media(any-pointer:coarse)]:min-h-[54px] [@media(any-pointer:coarse)]:min-w-[54px] sm:hidden flex-shrink-0 -mr-1"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
-              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap">
+              <div className="flex flex-wrap items-center gap-1.5 sm:justify-end sm:gap-2 [&>button]:text-[14px] [&>button]:min-h-[var(--dialog-action-height)] [&>button]:min-w-[var(--dialog-action-height)] [&>button]:rounded-lg">
                 {retainedTemplate.value.isCustom && (
                   <button
                     type="button"
                     onClick={handleReset}
+                    aria-label={tc('reset')}
                     className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 text-xs sm:text-sm border border-border rounded-md hover:bg-muted/50 transition-colors"
                   >
                     <RotateCcw className="w-3 sm:w-3.5 h-3 sm:h-3.5" />
@@ -567,7 +571,7 @@ export function EmailTemplatesEditor({ emailHeaderStyle, setEmailHeaderStyle }: 
                 <button
                   type="button"
                   onClick={handleBack}
-                  className="p-1.5 rounded-md hover:bg-muted transition-colors ml-1 sm:ml-2 hidden sm:block"
+                  aria-label={tc('close')} className="size-9 p-2 rounded-full text-muted-foreground hover:bg-muted transition-colors [@media(any-pointer:coarse)]:min-h-[54px] [@media(any-pointer:coarse)]:min-w-[54px] ml-1 sm:ml-2 hidden sm:block"
                 >
                   <X className="w-5 h-5" />
                 </button>

@@ -458,7 +458,7 @@ export async function POST(request: NextRequest) {
         : 'PUBLIC'
 
     if (effectiveVisibility === 'INTERNAL') {
-      const planDenied = await requireProjectCapability(projectId, 'internal_comments')
+      const planDenied = await requireProjectCapability(projectId, 'internal_comments', accessCheck)
       if (planDenied) return planDenied
     }
 

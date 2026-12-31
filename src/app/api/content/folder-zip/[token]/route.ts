@@ -31,7 +31,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     if (!await currentStudioMediaGrant(tokenData, tokenData.projectId, 'download')) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 })
     }
-    const planDenied = await requireProjectCapability(tokenData.projectId, 'asset_download')
+    const planDenied = await requireProjectCapability(tokenData.projectId, 'asset_download', 'studio')
     if (planDenied) return planDenied
     const live = await prisma.video.findMany({
       where: {

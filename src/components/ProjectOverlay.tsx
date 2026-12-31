@@ -48,22 +48,22 @@ export function ProjectOverlay({ tutorial, title, subtitle, actions, width, open
         overlayProps={{ 'data-tutorial': `${tutorial}-overlay` }}
         onOpenAutoFocus={() => { openerRef.current = document.activeElement as HTMLElement | null }}
         onCloseAutoFocus={(event) => { event.preventDefault(); openerRef.current?.focus() }}
-        className="flex flex-col gap-0 overflow-hidden rounded-[8px] border-0 bg-popover p-0 shadow-elevation-lg sm:p-0"
+        className="flex flex-col gap-0 overflow-hidden p-0 sm:p-0"
         style={{ width: 'calc(100% - 2rem)', maxWidth: width }}
       >
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-3 py-2 sm:px-4">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-6 [&>button]:h-auto [&>button]:min-h-[var(--dialog-action-height)] [&>button]:text-[14px]">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               data-tutorial={`${tutorial}-close`}
               onClick={onClose}
               aria-label={tc('close')}
-              className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex size-9 shrink-0 items-center justify-center rounded-full [@media(any-pointer:coarse)]:size-[54px] text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <X className="h-4 w-4" />
             </button>
             <div className="min-w-0">
-              <DialogTitle className="truncate text-lg font-semibold">{title}</DialogTitle>
+              <DialogTitle className="truncate">{title}</DialogTitle>
               {subtitle ? <DialogDescription className="truncate text-xs text-muted-foreground">{subtitle}</DialogDescription> : null}
             </div>
           </div>

@@ -1,0 +1,136 @@
+/* Deliberately local to the dialog, never the workspace or the review controls. */
+.panel {
+  --dialog-input-height: 40px;
+  --dialog-input-font: 14px;
+  --dialog-action-height: 38px;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  scroll-padding-block: 1rem;
+}
+
+.panel :is(input:not([type]), input[type="text"], input[type="password"],
+  input[type="tel"], input[type="email"], input[type="url"], input[type="datetime-local"], input[type="number"],
+  input[type="search"], input[type="date"], input[type="time"], textarea, select,
+  button[role="combobox"], [data-dialog-field]):not([hidden]) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--dialog-input-height);
+  font-size: var(--dialog-input-font);
+  border-radius: 0.5rem;
+}
+
+/* Form controls and their inline actions share one baseline. */
+.panel [data-dialog-field] {
+  height: auto;
+  white-space: normal;
+}
+
+.panel [data-dialog-reveal] {
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  width: var(--dialog-input-height);
+  display: grid;
+  place-items: center;
+}
+
+.panel [data-dialog-password] {
+  padding-right: 0;
+}
+
+.panel [data-dialog-password] button {
+  width: var(--dialog-input-height);
+  height: var(--dialog-input-height);
+}
+
+.panel input:has(+ :is([data-dialog-reveal], [data-dialog-password])) {
+  padding-right: calc(var(--dialog-input-height) + 4px);
+}
+
+.panel [data-dialog-icon] {
+  width: var(--dialog-action-height);
+  height: var(--dialog-action-height);
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+}
+
+.panel [data-dialog-tool] {
+  min-height: var(--dialog-action-height);
+  height: auto;
+  min-width: var(--dialog-action-height);
+  justify-content: center;
+  font-size: 14px;
+  border-radius: 0.5rem;
+}
+
+.panel [data-dialog-options] > button {
+  min-height: var(--dialog-input-height);
+  font-size: 14px;
+  white-space: normal;
+}
+
+.panel [data-folder-row] {
+  height: var(--dialog-input-height);
+  font-size: 14px;
+}
+
+.panel [data-folder-row] button {
+  height: var(--dialog-input-height);
+}
+
+.panel [data-folder-row] > div > button,
+.panel > nav > [data-shared-hover-root] > button {
+  width: var(--dialog-input-height);
+  height: var(--dialog-input-height);
+}
+
+/* Match the native date hint when the field itself is already dimmed. */
+.panel input[type="number"]:disabled::placeholder {
+  color: currentColor;
+  opacity: 1;
+}
+
+/* Headings convey the action without a second decorative symbol. */
+.title > svg:only-of-type {
+  display: none;
+}
+
+.actions > :is(button, a),
+.panel [data-dialog-actions] > :is(button, a),
+.panel [data-dialog-action] {
+  min-width: 72px;
+  min-height: var(--dialog-action-height, 38px);
+  max-width: 100%;
+  height: auto;
+  padding: 0.5rem 1rem;
+  border-radius: 0.5rem;
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.actions > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.panel :global(.btn-destructive) {
+  background-color: #c72f42;
+  color: white;
+}
+
+@media (any-pointer: coarse), (max-width: 639px) {
+  .panel {
+    --dialog-input-height: 54px;
+    --dialog-input-font: 16px;
+    --dialog-action-height: 54px;
+  }
+
+  .panel :is(input, textarea, select):not([hidden]) {
+    font-size: 16px;
+  }
+}

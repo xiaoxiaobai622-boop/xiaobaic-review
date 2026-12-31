@@ -1,10 +1,11 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { TEAM_AVATAR_CHANGED, type TeamAvatarChange } from '@/lib/team-avatar'
 import Link from 'next/link'
 import { Check, LogOut, UserRound } from 'lucide-react'
 import { useAuth } from '@/components/AuthProvider'
-import { initialsFromName } from '@/components/InitialsAvatar'
+import { InitialsAvatar, initialsFromName } from '@/components/InitialsAvatar'
 import { apiPost } from '@/lib/api-client'
 import { getActiveTeamId, setActiveTeamId } from '@/lib/team-store'
 import { maskPhoneDisplay } from '@/lib/phone-display'
@@ -53,6 +54,15 @@ function RailAvatar({ name, src, size = 32 }: { name: string; src?: string | nul
 export default function RailAccountMenu({ showTheme = true }: { showTheme?: boolean }) {
   const { user, logout } = useAuth()
   const [showUserMenu, setShowUserMenu] = useState(false)
+  const [avatarChanges, setAvatarChanges] = useState<Record<string, string | null>>({})
+  useEffect(() => {
+    function syncAvatar(event: Event) {
+      const { teamId, avatarUrl } = (event as CustomEvent<TeamAvatarChange>).detail
+      setAvatarChanges(previous => ({ ...previous, [teamId]: avatarUrl }))
+    }
+    window.addEventListener(TEAM_AVATAR_CHANGED, syncAvatar)
+    return () => window.removeEventListener(TEAM_AVATAR_CHANGED, syncAvatar)
+  }, [])
   const [collapsedTeamGroups, setCollapsedTeamGroups] = useState<Record<string, boolean>>({})
   const ta = useTranslations('auth')
   const tc = useTranslations('controls')
@@ -209,9 +219,12 @@ export default function RailAccountMenu({ showTheme = true }: { showTheme?: bool
                               item.team.id === activeTeamId ? 'bg-accent/60 text-foreground' : 'text-muted-foreground'
                             }`}
                           >
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary/10 text-[11px] font-semibold text-primary">
-                              {item.team.name.slice(0, 1).toUpperCase()}
-                            </span>
+                            <InitialsAvatar
+                              name={item.team.name}
+                              src={Object.hasOwn(avatarChanges, item.team.id) ? avatarChanges[item.team.id] : item.team.avatarUrl}
+                              className="size-6 shrink-0 rounded-md text-[11px]"
+                              isInternal
+                            />
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-sm font-medium">{item.team.name}</span>
                               <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">

@@ -485,7 +485,7 @@ export function SupportWidget({ placement = 'bottom', hideLauncher = false, embe
           data-state={widgetPresence.state}
           aria-hidden={!open || undefined}
           inert={!open || undefined}
-          className={`${motion.surface} ${motion.overlay} ${embed ? 'fixed inset-0 z-[70] flex bg-popover' : `fixed inset-0 z-[70] flex items-end justify-end bg-black/20 p-3 sm:items-center sm:justify-end ${placement === 'side' ? 'sm:pl-12' : ''}`}`}
+          className={`${motion.surface} ${motion.overlay} ${embed ? 'fixed inset-0 z-[70] flex bg-popover' : `fixed inset-0 z-[70] flex items-end justify-end bg-black/35 dark:bg-black/65 p-3 sm:items-center sm:justify-end ${placement === 'side' ? 'sm:pl-12' : ''}`}`}
           role="dialog"
           aria-modal="true"
           aria-label={strings.title}
@@ -493,20 +493,20 @@ export function SupportWidget({ placement = 'bottom', hideLauncher = false, embe
         >
           <section
             data-state={widgetPresence.state}
-            className={`${motion.surface} ${motion.floatingCard} ${embed ? 'flex h-[100dvh] w-full flex-col overflow-hidden bg-popover pb-[env(safe-area-inset-bottom)]' : 'flex h-[min(640px,calc(100dvh-1.5rem))] w-full flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-2xl sm:ml-auto sm:w-[390px]'}`}
+            className={`${motion.surface} ${motion.floatingCard} ${embed ? 'flex h-[100dvh] w-full flex-col overflow-hidden bg-popover pb-[env(safe-area-inset-bottom)]' : 'flex h-[min(640px,calc(100dvh-1.5rem))] w-full flex-col overflow-hidden rounded-2xl border border-border/70 bg-popover text-popover-foreground shadow-xl sm:ml-auto sm:w-[390px]'}`}
           >
             <header className="flex shrink-0 items-start justify-between gap-3 border-b border-border p-4">
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-semibold">{strings.title}</h2>
+                  <h2 className="text-[19px] font-semibold leading-7">{strings.title}</h2>
                   <span className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] ${settings?.online ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-muted text-muted-foreground'}`}>
                     <span className={`h-1.5 w-1.5 rounded-full ${settings?.online ? 'bg-emerald-500' : 'bg-muted-foreground'}`} />
                     {settings?.online ? strings.online : strings.offline}
                   </span>
                 </div>
-                <p className="mt-1 text-[11px] text-muted-foreground">{strings.subtitle}</p>
+                <p className="mt-1 text-[13px] leading-5 text-muted-foreground">{strings.subtitle}</p>
               </div>
-              {!embed && <button type="button" onClick={() => setOpen(false)} className="rounded-md p-1.5 hover:bg-accent" aria-label={strings.close}>
+              {!embed && <button type="button" onClick={() => setOpen(false)} className="grid size-9 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-accent [@media(any-pointer:coarse)]:min-h-[54px] [@media(any-pointer:coarse)]:min-w-[54px]" aria-label={strings.close}>
                 <X className="h-4 w-4" />
               </button>}
             </header>
@@ -515,7 +515,7 @@ export function SupportWidget({ placement = 'bottom', hideLauncher = false, embe
               {loading ? (
                 <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground"><Loader2 className="mr-2 h-4 w-4 animate-spin" />{strings.loading}</div>
               ) : !conversation ? (
-                <div className="flex flex-1 flex-col justify-center gap-4 p-5">
+                <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5 [&>:first-child]:mt-auto [&>:last-child]:mb-auto">
                   <p className="text-sm leading-6 text-foreground">{strings.welcome}</p>
                   {draft && <p className="rounded-lg bg-muted p-3 text-sm" data-testid="support-draft">{draft}</p>}
                   {settings && !settings.online && (
@@ -525,13 +525,13 @@ export function SupportWidget({ placement = 'bottom', hideLauncher = false, embe
                     <p className="mb-2 text-xs font-medium text-muted-foreground">{strings.quickTitle}</p>
                     <div className="flex flex-wrap gap-2">
                       {strings.quickQuestions.map((question) => (
-                        <button key={question} type="button" onClick={() => { setDraft(question); void startConversation() }} className="rounded-full border border-border bg-card px-3 py-1.5 text-left text-xs hover:bg-accent">
+                        <button key={question} type="button" onClick={() => { setDraft(question); void startConversation() }} className="min-h-[38px] rounded-full border border-border bg-card px-3 py-1.5 text-left text-[13px] hover:bg-accent [@media(any-pointer:coarse)]:min-h-[54px]">
                           {question}
                         </button>
                       ))}
                     </div>
                   </div>
-                  <button type="button" onClick={() => void startConversation()} disabled={starting} className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-50">
+                  <button type="button" onClick={() => void startConversation()} disabled={starting} className="inline-flex min-h-[38px] [@media(any-pointer:coarse)]:min-h-[54px] items-center justify-center gap-2 rounded-lg bg-primary px-4 text-[14px] font-medium text-primary-foreground disabled:opacity-50">
                     {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageCircle className="h-4 w-4" />}
                     {strings.start}
                   </button>
@@ -580,19 +580,19 @@ export function SupportWidget({ placement = 'bottom', hideLauncher = false, embe
                   {conversation.status === 'CLOSED' && settings?.csatEnabled !== false && conversation.csatScore == null && !csatDone && (
                     <div className="border-t border-border bg-card p-3">
                       <p className="text-xs font-medium">{strings.csatTitle}</p>
-                      <div className="mt-2 flex flex-wrap gap-1.5">
+                      <div className="mt-2 grid grid-cols-5 gap-1">
                         {[1, 2, 3, 4, 5].map((score) => (
-                          <button key={score} type="button" disabled={sendingCsat} onClick={() => void submitCsat(score)} className="h-8 w-8 rounded-md border border-border text-xs hover:bg-accent disabled:opacity-50">{score}</button>
+                          <button key={score} type="button" disabled={sendingCsat} onClick={() => void submitCsat(score)} className="h-[38px] rounded-lg border border-border text-[14px] hover:bg-accent [@media(any-pointer:coarse)]:h-[54px] disabled:opacity-50">{score}</button>
                         ))}
                       </div>
-                      <input value={csatComment} onChange={(event) => setCsatComment(event.target.value)} placeholder={strings.csatComment} className="mt-2 h-8 w-full rounded-md border border-border bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-ring" />
+                      <input value={csatComment} onChange={(event) => setCsatComment(event.target.value)} placeholder={strings.csatComment} className="mt-2 h-[40px] w-full rounded-lg border border-border bg-background px-3 text-[14px] [@media(any-pointer:coarse)]:h-[54px] [@media(any-pointer:coarse)]:text-[16px] outline-none focus:ring-2 focus:ring-ring" />
                     </div>
                   )}
 
                   <div className="shrink-0 border-t border-border p-3">
                     {conversation.status === 'CLOSED' && <p className="mb-2 text-[11px] text-muted-foreground">{strings.closedNotice}</p>}
                     {error && <p className="mb-2 text-[11px] text-destructive">{error}</p>}
-                    <div className="flex items-end gap-2">
+                    <div className="flex items-stretch gap-2">
                       <textarea
                         ref={inputRef}
                         value={draft}
@@ -607,9 +607,9 @@ export function SupportWidget({ placement = 'bottom', hideLauncher = false, embe
                         rows={2}
                         maxLength={MAX_MESSAGE}
                         placeholder={strings.placeholder}
-                        className="min-h-[56px] min-w-0 flex-1 resize-y rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+                        className="min-h-[56px] min-w-0 flex-1 resize-y rounded-lg border border-border bg-background px-3 py-2 text-[14px] max-sm:text-[16px] [@media(any-pointer:coarse)]:text-[16px] outline-none focus:ring-2 focus:ring-ring"
                       />
-                      <button type="button" disabled={!draft.trim()} onClick={() => void send()} className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-3 text-primary-foreground disabled:opacity-50" aria-label={strings.send}>
+                      <button type="button" disabled={!draft.trim()} onClick={() => void send()} className="inline-flex w-[56px] shrink-0 items-center justify-center rounded-lg bg-primary px-3 text-primary-foreground disabled:opacity-50" aria-label={strings.send}>
                         <Send className="h-4 w-4" />
                       </button>
                     </div>

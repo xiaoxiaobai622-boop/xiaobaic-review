@@ -1,10 +1,11 @@
 'use client'
 
+import LogoMark from '@/components/LogoMark'
 import { BrandText } from '@/components/BrandText'
 import { BRAND } from '@/lib/marketing/brand'
 import { FormEvent, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { Fingerprint, ShieldCheck } from 'lucide-react'
+import { Fingerprint } from 'lucide-react'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { isPlatformPwaMode, setPlatformPwaAccessToken, setPlatformTokens } from '@/lib/platform-token-store'
 
@@ -92,7 +93,7 @@ export default function PlatformLoginPage() {
   return (
     <div className="mx-auto max-w-sm pt-16">
       <div className="mb-6 text-center">
-        <ShieldCheck className="mx-auto h-10 w-10 text-primary" />
+        <LogoMark size={44} className="mx-auto" ariaHidden />
         <h1 className="mt-3 text-2xl font-semibold"><BrandText>{BRAND.platform}</BrandText>登录</h1>
         <p className="mt-1 text-sm text-muted-foreground">此入口与团队后台分离</p>
       </div>

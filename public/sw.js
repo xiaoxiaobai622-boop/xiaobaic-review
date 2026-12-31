@@ -1,11 +1,22 @@
-const CACHE_NAME = 'framereview-v2'
+const CACHE_NAME = 'framereview-v3'
 
 self.addEventListener('install', () => {
   self.skipWaiting()
 })
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(Promise.all([self.clients.claim(), caches.delete('framereview-v1')]))
+  event.waitUntil(
+    Promise.all([
+      self.clients.claim(),
+      caches.keys().then((cacheNames) => {
+        return Promise.all(
+          cacheNames
+            .filter((name) => name === "framereview-v1" || name === "framereview-v2")
+            .map((name) => caches.delete(name))
+        )
+      }),
+    ])
+  )
 })
 
 // The only opted-in API resource is the controlled video reader. An

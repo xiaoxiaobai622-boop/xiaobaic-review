@@ -276,7 +276,8 @@ function VideoReviewWorkspace(props: ReviewWorkspaceProps) {
   const canPlay1080p = planCapabilities?.canPlay1080p ?? true
   const canPlaySourceQuality = planCapabilities?.canPlaySourceQuality ?? true
   const canUseInternalComments = planCapabilities?.canUseInternalComments ?? true
-  const isExternalVisitor = source === 'share' && capabilities.role !== 'MANAGER' && capabilities.role !== 'MEMBER'
+  // A shared URL always uses client-facing copy, even if a studio account is signed in.
+  const isExternalVisitor = source === 'share'
 
   return <>
     <EnterpriseUpgradeDialog
@@ -450,7 +451,8 @@ function VideoReviewWorkspace(props: ReviewWorkspaceProps) {
            clientCanApprove={project.clientCanApprove}
            shareToken={shareToken}
            onStreamAuthExpired={actions.onStreamAuthExpired}
-           hideDownloadButton={hidePlayerDownload || !capabilities.canDownloadOriginal}
+           hideDownloadButton={hidePlayerDownload || (!isExternalVisitor && !capabilities.canDownloadOriginal)}
+           downloadRestricted={isExternalVisitor && !capabilities.canDownloadOriginal}
            onDownloadToken={actions.onDownloadToken}
            onApprove={capabilities.canApprove ? actions.onApprove : undefined}
            authenticatedEmail={identity?.email ?? null}

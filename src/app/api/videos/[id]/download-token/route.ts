@@ -52,7 +52,7 @@ export async function POST(
     const scopeDenied = await enforceShareVideoScope(request, video.project.id, videoId, accessCheck.isAdmin)
     if (scopeDenied) return scopeDenied
 
-    const planDenied = await requireProjectCapability(video.project.id, 'asset_download')
+    const planDenied = await requireProjectCapability(video.project.id, 'asset_download', accessCheck)
     if (planDenied) return planDenied
 
     // Generate video access token; tag admin sessions to avoid analytics inflation.

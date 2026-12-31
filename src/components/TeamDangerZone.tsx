@@ -1,6 +1,7 @@
 'use client'
 
 import { useSms } from '@/components/auth/useSms'
+import pop from './TeamPopup.module.css'
 
 import { useEffect, useState } from 'react'
 import { LogOut, Trash2 } from 'lucide-react'
@@ -184,7 +185,7 @@ export default function TeamDangerZone({
       </Card>
 
       <Dialog open={dissolveOpen} onOpenChange={(open) => { if (!verifying) setDissolveOpen(open) }}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className={pop.dialog}>
           <DialogHeader>
             <DialogTitle>解散团队需要手机验证</DialogTitle>
             <DialogDescription>
@@ -192,8 +193,8 @@ export default function TeamDangerZone({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3 py-1">
-            <div className="flex gap-2">
+          <div className="space-y-3">
+            <div className={pop.codeRow}>
               <Input
                 value={code}
                 onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
@@ -208,7 +209,7 @@ export default function TeamDangerZone({
               <Button
                 type="button"
                 variant="outline"
-                className="shrink-0"
+                data-dialog-field="" className="shrink-0"
                 onClick={() => void sendDissolveCode()}
                 disabled={sendingCode || cooldown > 0 || verifying || !user?.phone}
               >
@@ -223,7 +224,7 @@ export default function TeamDangerZone({
           </div>
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setDissolveOpen(false)} disabled={verifying}>
+            <Button type="button" variant="ghost" onClick={() => setDissolveOpen(false)} disabled={verifying}>
               取消
             </Button>
             <Button

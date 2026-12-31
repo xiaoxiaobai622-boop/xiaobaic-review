@@ -89,7 +89,7 @@ export default function TeamInviteButton({
           邀请
         </Button>
       </DialogTrigger>
-      <DialogContent className="w-[calc(100%-2rem)] max-w-[520px] !rounded-lg">
+      <DialogContent className="w-[calc(100%-2rem)] max-w-[520px]">
         <DialogHeader>
           <DialogTitle>邀请成员加入{teamName ? `「${teamName}」` : '团队'}</DialogTitle>
           <DialogDescription>链接 7 天内有效；对方登录后即可加入团队，默认成员权限、可访问全部项目。</DialogDescription>
@@ -107,7 +107,7 @@ export default function TeamInviteButton({
                 onFocus={(event) => event.currentTarget.select()}
                 className="min-w-0 flex-1 font-mono text-xs"
               />
-              <Button type="button" onClick={copy}>
+              <Button type="button" data-dialog-field="" onClick={copy}>
                 {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                 {copied ? '已复制' : '复制'}
               </Button>
@@ -125,7 +125,7 @@ export default function TeamInviteButton({
             成员管理
           </Link>
           <DialogClose asChild>
-            <Button type="button" variant="outline">关闭</Button>
+            <Button type="button" variant="ghost">关闭</Button>
           </DialogClose>
         </DialogFooter>
       </DialogContent>

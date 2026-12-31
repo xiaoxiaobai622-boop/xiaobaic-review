@@ -396,6 +396,9 @@ export async function GET(
         (isAdminRequest || live.approved) && await isSourceQualityPlaybackEnabled({ fresh: true }))
     }
     const denied = () => contentRefusal(403, shareMessages.accessDenied || 'Access denied')
+    const restricted = (message: string) => isAdminRequest && !verifiedToken.shareId
+      ? contentRefusal(403, message, undefined, PLAN_ENTITLEMENT_ERROR_CODE)
+      : denied()
 
     // Enforce team plan entitlements on every playback & download request so a
     // downgraded team's previously minted tokens converge immediately.
@@ -445,20 +448,20 @@ export async function GET(
         })
       }
       if (isDownload && !entitlements.canDownloadAssets) {
-        return contentRefusal(403, '下载功能为企业版功能，请联系客服开通企业版', undefined, PLAN_ENTITLEMENT_ERROR_CODE)
+        return restricted('下载功能为企业版功能，请联系客服开通企业版')
       }
       if (requestedQuality === 'source' && !entitlements.canPlaySourceQuality) {
-        return contentRefusal(403, '原画质视频审阅为企业版功能，请联系客服开通企业版', undefined, PLAN_ENTITLEMENT_ERROR_CODE)
+        return restricted('原画质视频审阅为企业版功能，请联系客服开通企业版')
       }
       if (requestedQuality === '1080p' && !entitlements.canPlay1080p) {
-        return contentRefusal(403, '1080P 高清视频审阅为企业版功能，免费版最高支持 720P 审阅', undefined, PLAN_ENTITLEMENT_ERROR_CODE)
+        return restricted('1080P 高清视频审阅为企业版功能，免费版最高支持 720P 审阅')
       }
       if (requestedQuality === '1080p' && !isLocal1080AllowedForDimensions(video.width, video.height)) {
         return contentRefusal(403, '1080P rendition unavailable for this video resolution', undefined, 'QUALITY_UNAVAILABLE')
       }
       if (requestedQuality === '2160p') {
         if (!entitlements.canPlay1080p) {
-          return contentRefusal(403, '1080P 高清视频审阅为企业版功能，免费版最高支持 720P 审阅', undefined, PLAN_ENTITLEMENT_ERROR_CODE)
+          return restricted('1080P 高清视频审阅为企业版功能，免费版最高支持 720P 审阅')
         }
         return contentRefusal(410, '2160P tier has been retired; please reload playback', undefined, 'QUALITY_TIER_RETIRED')
       }

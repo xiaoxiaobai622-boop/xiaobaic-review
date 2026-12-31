@@ -15,7 +15,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const access = await requireProjectAction(request, projectId, 'download')
   if (access instanceof Response) return access
 
-  const planDenied = await requireProjectCapability(projectId, 'asset_download')
+  const planDenied = await requireProjectCapability(projectId, 'asset_download', 'studio')
   if (planDenied) return planDenied
 
   const body = await request.json().catch(() => ({}))

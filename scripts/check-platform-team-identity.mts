@@ -254,8 +254,17 @@ async function main() {
     `→ h-8 输入框 ${(/className="h-8"/.test(users)) ? '还在' : '已收'} / pr-8 h-8 ${(/pr-8 h-8/.test(users)) ? '还在' : '已收'}`)
   check(!/h-8 rounded-sm/.test(users),
     'I16「管理员／普通账号」那枚分段选择两扇窗同高（原来一扇 h-8 text-xs 一扇 h-9 text-sm）', '')
-  check(!/h-6 px-2/.test(users) && /h-7 px-2/.test(users),
-    'I17 生成／复制密码那两枚小按钮两扇窗收成同一档 h-7（原来一扇 h-6 一扇 h-7）', '')
+  const passwordActions = [...users.matchAll(/<Button\b[^<]+/g)]
+    .map(([button]) => button)
+    .filter(button => /(?:generateRandomPassword|copyPassword)\(/.test(button))
+  const dialogCss = read('src/components/ui/dialog.module.css')
+  const toolRule = dialogCss.match(/\.panel \[data-dialog-tool\]\s*\{([^}]*)\}/)?.[1] ?? ''
+  check(passwordActions.length === 4 &&
+    passwordActions.every(button => button.includes('data-dialog-tool=') && !/\bh-\d+\b/.test(button)) &&
+    toolRule.includes('min-height: var(--dialog-action-height)') &&
+    toolRule.includes('min-width: var(--dialog-action-height)') &&
+    /@media \(any-pointer: coarse\)[\s\S]*--dialog-action-height:\s*54px/.test(dialogCss),
+    'I17 两扇窗的生成、复制密码按钮共用弹窗操作尺寸，触屏目标 54px', '按钮数 ' + passwordActions.length)
 
   // ⑥ 反馈条数：接口 take:100，界面把这一屏的条数报成总数。
   check(/platformFeedback\.count\(/.test(feedbackApi) && /total/.test(feedbackApi),

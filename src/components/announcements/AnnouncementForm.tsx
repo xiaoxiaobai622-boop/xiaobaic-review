@@ -191,7 +191,7 @@ function PreviewBody({ values }: { values: AnnouncementFormValues }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <div role="tablist" aria-label="预览承载" className="flex flex-wrap gap-1">
+      <div role="tablist" aria-label="预览承载" data-dialog-options="" className="grid grid-cols-4 gap-1">
         {PRIMARY_MODES.map((value) => (
           <button
             key={value}
@@ -200,7 +200,7 @@ function PreviewBody({ values }: { values: AnnouncementFormValues }) {
             aria-selected={mode === value}
             onClick={() => setMode(value)}
             className={cn(
-              'rounded px-2 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'rounded-lg px-1 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               mode === value ? 'bg-primary-visible text-primary' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
             )}
           >
@@ -221,12 +221,12 @@ function PreviewBody({ values }: { values: AnnouncementFormValues }) {
           </div>
         </div>
       ) : mode === 'MODAL' ? (
-        <div className="mx-auto w-full max-w-md rounded-lg border border-border bg-popover p-4 shadow-elevation-lg">
+        <div className="mx-auto w-full max-w-md rounded-2xl border border-border/70 bg-popover p-5 shadow-xl sm:p-7">
           <div className="flex items-center gap-2">
             <TypePillPreview type={values.type} />
             <span className="text-[10px] text-muted-foreground">弹窗预览</span>
           </div>
-          <p className="mt-2 text-base font-semibold text-foreground">{values.title || '公告标题'}</p>
+          <p className="mt-2 text-[19px] font-semibold leading-7 text-foreground">{values.title || '公告标题'}</p>
           <p className="mt-2 max-h-40 overflow-y-auto whitespace-pre-line text-sm leading-6 text-foreground">{values.content || '公告正文会显示在这里。'}</p>
           <div className="mt-4 flex justify-end gap-2">
             {values.ctaLabel ? <span className="rounded bg-primary px-3 py-1.5 text-xs text-primary-foreground">{values.ctaLabel}</span> : null}
@@ -292,7 +292,7 @@ function ReleasePreviewPanel({ values }: { values: AnnouncementFormValues }) {
                 aria-selected={width === value}
                 onClick={() => setWidth(value)}
                 className={cn(
-                  'rounded px-2 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'rounded-lg px-1 py-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   width === value ? 'bg-primary-visible text-primary' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
                 )}
               >
@@ -401,7 +401,7 @@ function PublishDialog({
           <p className="text-[11px] text-muted-foreground">这次发布会写入审计；{scheduled ? '到开始时间后自动生效。' : '发布后立即生效。'}</p>
         </div>
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} className="h-8 px-3 text-xs">取消</Button>
+          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} className="h-8 px-3 text-xs">取消</Button>
           <Button
             type="button"
             onClick={() => onConfirm(allModal ? confirmed : true)}

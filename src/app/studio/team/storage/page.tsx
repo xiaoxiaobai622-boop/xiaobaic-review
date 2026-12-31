@@ -1,16 +1,34 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Database, FolderKanban, HardDrive } from 'lucide-react'
+import ui from '@/components/TeamSection.module.css'
+import Link from 'next/link'
+import { ArrowUpRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { StudioPageSkeleton } from '@/components/StudioPageSkeleton'
 import { apiFetch } from '@/lib/api-client'
 import { useSearchParams } from 'next/navigation'
 import { useSmoothLoading } from '@/hooks/useSmoothLoading'
 
-type Data = { quota: { maxStorageGB: number }; usage: { usedBytes: string; recycleBinBytes: string; bySource: { videos: string; assets: string; uploads: string; photos: string }; projects: number; members: number }; projects: Array<{ id: string; title: string; sizeBytes: string; updatedAt: string }> }
-const formatBytes = (value: string | number) => { const bytes = Number(value); if (!bytes) return '0 B'; const units = ['B', 'KB', 'MB', 'GB', 'TB']; const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1); const amount = bytes / 1024 ** i; return `${amount >= 10 || i === 0 ? amount.toFixed(0) : amount.toFixed(2)} ${units[i]}` }
+type Data = {
+  quota: { maxStorageGB: number }
+  usage: {
+    usedBytes: string
+    recycleBinBytes: string
+    bySource: { videos: string; assets: string; uploads: string; photos: string }
+    projects: number
+    members: number
+  }
+  projects: Array<{ id: string; title: string; sizeBytes: string; updatedAt: string }>
+}
+const formatBytes = (value: string | number) => {
+  const bytes = Number(value)
+  if (!bytes) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
+  const amount = bytes / 1024 ** i
+  return `${amount >= 10 || i === 0 ? amount.toFixed(0) : amount.toFixed(2)} ${units[i]}`
+}
 
 export default function TeamStoragePage() {
   const searchParams = useSearchParams()
@@ -20,7 +38,7 @@ export default function TeamStoragePage() {
   const showSkeleton = useSmoothLoading(loading)
   const [error, setError] = useState('')
   const load = async () => {
-    if (!data) setLoading(true)
+    setLoading(true)
     setError('')
     try {
       const center = await apiFetch('/api/team-center', { cache: 'no-store' })
@@ -33,12 +51,139 @@ export default function TeamStoragePage() {
       setData(await response.json())
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '团队容量数据加载失败')
-    } finally { setLoading(false) }
+    } finally {
+      setLoading(false)
+    }
   }
-  useEffect(() => { void load() }, [])
+  useEffect(() => {
+    void load()
+  }, [])
   if (showSkeleton && !data) return <StudioPageSkeleton label="正在加载容量管理..." variant="storage" />
-  if (error && !data) return <Card><CardContent className="py-16 text-center" role="alert"><p className="text-sm font-medium text-destructive">{error}</p><p className="mt-1 text-sm text-muted-foreground">容量数据仍在服务器上，恢复连接后重试即可。</p><Button variant="outline" className="mt-4" onClick={() => void load()}>重试</Button></CardContent></Card>
-  if (!data) return <Card><CardContent className="py-16 text-center text-sm text-muted-foreground">暂无团队容量数据。</CardContent></Card>
-  const bin = Number(data.usage.recycleBinBytes); const used = Number(data.usage.usedBytes) + bin; const total = data.quota.maxStorageGB * 1024 ** 3; const percent = total ? Math.min(100, used / total * 100) : 0
-  return <div className="space-y-5"><div><h1 className="text-2xl font-semibold tracking-normal">容量管理</h1><p className="mt-1 text-sm text-muted-foreground">查看团队空间、项目占用和资源库使用情况。</p></div><div className="grid gap-3 sm:grid-cols-3"><Card><CardContent className="p-5"><div className="flex items-center gap-2 text-sm text-muted-foreground"><HardDrive className="h-4 w-4 text-primary" />已使用容量</div><p className="mt-2 text-2xl font-semibold">{formatBytes(used)}</p></CardContent></Card><Card><CardContent className="p-5"><div className="flex items-center gap-2 text-sm text-muted-foreground"><Database className="h-4 w-4 text-primary" />剩余可用</div><p className="mt-2 text-2xl font-semibold">{formatBytes(Math.max(0, total - used))}</p></CardContent></Card><Card><CardContent className="p-5"><div className="flex items-center gap-2 text-sm text-muted-foreground"><FolderKanban className="h-4 w-4 text-primary" />项目占用</div><p className="mt-2 text-2xl font-semibold">{data.usage.projects} 个项目</p></CardContent></Card></div>{tab === 'report' && <Card><CardHeader><CardTitle className="text-base">空间报表</CardTitle></CardHeader><CardContent><div className="flex items-center justify-between text-sm"><span>团队容量使用率</span><span className="tabular-nums text-muted-foreground">{percent.toFixed(1)}%</span></div><div className="mt-3 h-2 rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} /></div><div className="mt-3 grid gap-3 text-xs text-muted-foreground sm:grid-cols-4"><span>视频原片 {formatBytes(data.usage.bySource.videos)}</span><span>收录文件 {formatBytes(data.usage.bySource.uploads)}</span><span>批注素材与照片 {formatBytes(Number(data.usage.bySource.assets) + Number(data.usage.bySource.photos))}</span><span>回收站（7 天内可恢复） {formatBytes(bin)}</span></div><p className="mt-3 text-xs text-muted-foreground">按已上传的素材文件计算，转码切片与封面不占额度，所以对象存储的实际占用会更高。</p></CardContent></Card>}{tab === 'projects' && <Card><CardHeader><CardTitle className="text-base">项目容量</CardTitle></CardHeader><CardContent className="overflow-x-auto p-0"><table className="w-full min-w-[600px] text-sm"><thead><tr className="border-y border-border bg-muted/40 text-left text-xs text-muted-foreground"><th className="px-5 py-3 font-medium">项目名称</th><th className="px-3 py-3 font-medium">已用容量</th><th className="px-3 py-3 font-medium">最后变更</th></tr></thead><tbody>{data.projects.map((project) => <tr key={project.id} className="border-b border-border last:border-0"><td className="px-5 py-3 font-medium">{project.title}</td><td className="px-3 py-3 tabular-nums">{formatBytes(project.sizeBytes)}</td><td className="px-3 py-3 text-muted-foreground">{new Date(project.updatedAt).toLocaleDateString('zh-CN')}</td></tr>)}</tbody></table></CardContent></Card>}{(tab === 'team' || tab === 'personal') && <Card><CardHeader><CardTitle className="text-base">{tab === 'team' ? '团队资源库' : '个人资源库'}</CardTitle></CardHeader><CardContent><div className="flex items-center gap-3 rounded-lg border border-border bg-muted/30 p-4"><Database className="h-5 w-5 text-primary" /><div><p className="text-sm font-medium">{tab === 'team' ? '收录文件占用' : '个人资源库暂未开放'}</p><p className="mt-1 text-sm text-muted-foreground">{tab === 'team' ? `当前占用 ${formatBytes(data.usage.bySource.uploads)}，已计入团队容量。` : '个人资源库尚未上线，不占用团队容量。'}</p></div></div></CardContent></Card>}</div>
+  if (error && !data)
+    return (
+      <div className={ui.empty} role="alert">
+        <p className="text-destructive">{error}</p>
+        <Button variant="outline" onClick={() => void load()}>
+          重试
+        </Button>
+      </div>
+    )
+  if (!data) return loading ? null : <p className={ui.empty}>暂无团队容量数据。</p>
+
+  const { usage, quota, projects } = data
+  const bin = Number(usage.recycleBinBytes)
+  const used = Number(usage.usedBytes) + bin
+  const total = quota.maxStorageGB * 1024 ** 3
+  const sources = [
+    ['视频原片', Number(usage.bySource.videos)],
+    ['收录文件', Number(usage.bySource.uploads)],
+    ['批注素材与照片', Number(usage.bySource.assets) + Number(usage.bySource.photos)],
+    ['回收站', bin],
+  ] as const
+  const percent = total > 0 ? (used / total) * 100 : null
+  return (
+    <div className={ui.page}>
+      <header className={ui.header}>
+        <h1>容量管理</h1>
+        <Link href="/studio/team?tab=plan" className={ui.link}>
+          套餐与权益
+          <ArrowUpRight size={15} />
+        </Link>
+      </header>
+      <section className={ui.space} aria-label="团队容量">
+        <div className={ui.line}>
+          <p className={ui.amount}>
+            {formatBytes(used)} <span>/ {total > 0 ? quota.maxStorageGB + ' GB' : '不限容量'}</span>
+          </p>
+          {percent !== null && (
+            <span>
+              {used > total ? '超出额度' : '剩余可用'} {formatBytes(Math.abs(total - used))}
+            </span>
+          )}
+        </div>
+        <div className={ui.capacityBar} aria-hidden="true">
+          {sources.map(([label, bytes], i) => (
+            <span key={label} data-source={i} style={{ width: (100 * bytes) / Math.max(used, total, 1) + '%' }} />
+          ))}
+        </div>
+        <div className={ui.line}>
+          <span>{percent === null ? '按实际用量统计' : '已使用 ' + percent.toFixed(1) + '%'}</span>
+          <span>{usage.projects} 个项目</span>
+        </div>
+      </section>
+      {tab === 'projects' ? (
+        <section>
+          <div className={ui.line}>
+            <h2>项目占用</h2>
+            <span>最近更新的 {projects.length} 个未归档项目</span>
+          </div>
+          {projects.length ? (
+            <table className={ui.storageList}>
+              <thead>
+                <tr>
+                  <th>项目名称</th>
+                  <th>已用容量</th>
+                  <th>最后变更</th>
+                </tr>
+              </thead>
+              <tbody>
+                {projects.map((project) => (
+                  <tr key={project.id}>
+                    <td>
+                      <strong>{project.title}</strong>
+                    </td>
+                    <td>{formatBytes(project.sizeBytes)}</td>
+                    <td>
+                      <span className={ui.mobile}>更新于 </span>
+                      {new Date(project.updatedAt).toLocaleDateString('zh-CN')}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className={ui.empty}>暂无未归档项目</p>
+          )}
+        </section>
+      ) : tab === 'team' ? (
+        <section>
+          <h2>团队资源库</h2>
+          <div className={ui.sourceRow}>
+            <span data-source="1" />
+            收录文件<strong>{formatBytes(usage.bySource.uploads)}</strong>
+          </div>
+          <p className={ui.note}>收录文件已计入团队容量。</p>
+        </section>
+      ) : tab === 'personal' ? (
+        <section>
+          <h2>个人资源库</h2>
+          <p className={ui.note}>个人资源库暂未开放，不占用团队容量。</p>
+        </section>
+      ) : (
+        <div className={ui.split}>
+          <section>
+            <h2>空间分布</h2>
+            <ul>
+              {sources.map(([label, bytes], i) => (
+                <li className={ui.sourceRow} key={label}>
+                  <span data-source={i} />
+                  {label}
+                  <strong>{formatBytes(bytes)}</strong>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <aside>
+            <h2>容量计算规则</h2>
+            <p className={ui.note}>只计算上传的素材文件。转码切片和封面不占用额度。</p>
+            <p className={ui.note}>回收站内的文件仍占用空间，7 天内可以恢复。</p>
+            <Link href="/studio/team/storage?tab=projects" className={ui.link}>
+              查看项目占用
+              <ArrowUpRight size={15} />
+            </Link>
+          </aside>
+        </div>
+      )}
+    </div>
+  )
 }

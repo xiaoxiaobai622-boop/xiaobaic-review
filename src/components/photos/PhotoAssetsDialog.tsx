@@ -87,10 +87,10 @@ export default function PhotoAssetsDialog({ photo, onClose, projectId, token, sh
             <File className="h-4 w-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1"><p className="truncate text-sm">{asset.originalFileName || asset.fileName}</p><p className="text-xs text-muted-foreground">{formatFileSize(Number(asset.fileSize))}</p></div>
             <SharedHover className="flex gap-1">
-              {canDownload && <Button asChild size="icon" variant="ghost" className="h-8 w-8 hover:bg-transparent">
+              {canDownload && <Button asChild size="icon" variant="ghost" data-dialog-icon="" className="hover:bg-transparent">
                 <a data-hover-item="" href={photoContentUrl(token, retained.id, 'download', asset.id)} title={t('downloadAsset')} aria-label={t('downloadAsset')}><Download className="h-4 w-4" /></a>
               </Button>}
-              {editable && <Button size="icon" variant="ghost" data-hover-item="" className="h-8 w-8 hover:bg-transparent" title={t('deleteAsset')} aria-label={t('deleteAsset')} onClick={async () => {
+              {editable && <Button size="icon" variant="ghost" data-hover-item="" data-dialog-icon="" className="hover:bg-transparent" title={t('deleteAsset')} aria-label={t('deleteAsset')} onClick={async () => {
                 if (!await appConfirm(t('deleteAssetConfirm'))) return
                 try {
                   await photoRequest(`${route}?assetId=${encodeURIComponent(asset.id)}`, shareToken, photoMutation('DELETE'))
@@ -102,7 +102,7 @@ export default function PhotoAssetsDialog({ photo, onClose, projectId, token, sh
           </div>)}
         </div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <div className="flex flex-wrap justify-end gap-2">
+        <div data-dialog-actions="" className="flex flex-wrap justify-end gap-2 max-sm:flex-col max-sm:items-stretch">
           {editable && <><input ref={input} type="file" multiple hidden onChange={event => {
             const files = Array.from(event.currentTarget.files ?? [])
             event.currentTarget.value = ''

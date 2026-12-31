@@ -17,7 +17,7 @@ export const BRAND = {
   zh: ZH,
   en: EN,
   platform: `${ZH}运营后台`,
-  ogImage: '/og/brand-1200x630.png?v=b40187f6',
+  ogImage: '/og/brand-1200x630.png?v=2f5027db',
   tabTitle: HOME_TITLE,
   homeTitle: HOME_TITLE,
   titleTemplate: `%s | ${ZH}`,

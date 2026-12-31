@@ -24,7 +24,7 @@ export const dynamic = 'force-dynamic';
 export async function generateMetadata(): Promise<Metadata> {
   // Resolve the admin's custom favicon (if any). When set, it overrides all
   // built-in icon entries so the browser uses the operator's branding.
-  // When not set, fall back to the built-in /brand/icon.svg endpoints.
+  // When not set, fall back to the built-in /brand/icon.svg endpoint.
   const customFavicon = await getConfiguredFaviconPath()
 
   // 静态 ICO 始终在列，管理端上传的那枚（多为 SVG）跟在它后面。
@@ -33,8 +33,8 @@ export async function generateMetadata(): Promise<Metadata> {
   // 指向的 ICO，SVG 是它最不认的格式。三条声明全指 SVG 时，等于对 Bing 没有图标可读。
   //
   // `?v=` 是刻意的：引擎与浏览器的图标缓存都按 **URL** 做键，同一个地址它取过一次就不再取。
-  // 换版本号＝给它一个没见过的 URL，才会重新下载这张图（下次换图标时把日期再改一次）。
-  const FAVICON_URL = '/favicon.ico?v=20261021'
+  // 换版本号＝给它一个没见过的 URL，才会重新下载这张图（下次换图标时更新文件摘要）。
+  const FAVICON_URL = '/favicon.ico?v=ebecfd67'
   const icons: Metadata['icons'] = {
     icon: [
       { url: FAVICON_URL, sizes: '16x16 32x32 48x48', type: 'image/x-icon' },
@@ -42,15 +42,15 @@ export async function generateMetadata(): Promise<Metadata> {
         ? [
             { url: customFavicon },
             // 光栅格式再给一份：有的抓取方只收 PNG，SVG 与 ICO 都不认。
-            { url: '/brand/logo-192.png', sizes: '192x192', type: 'image/png' },
+            { url: '/brand/favicon-192.png?v=358aca28', sizes: '192x192', type: 'image/png' },
           ]
         : [
-            { url: '/brand/icon.svg', type: 'image/svg+xml' },
-            { url: '/brand/logo-192.png', sizes: '192x192', type: 'image/png' },
+            { url: '/brand/icon.svg?v=b57787a9', sizes: 'any', type: 'image/svg+xml' },
+            { url: '/brand/favicon-192.png?v=358aca28', sizes: '192x192', type: 'image/png' },
           ]),
     ],
     // iOS 只吃 PNG：这条此前指向 SVG 接口（10-17 台账 #62），换成仓库里那张 180×180。
-    apple: [{ url: '/brand/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
+    apple: [{ url: '/brand/apple-touch-icon.png?v=aa1f4559', sizes: '180x180', type: 'image/png' }],
     shortcut: FAVICON_URL,
   }
 

@@ -7,7 +7,9 @@ import { createPortal } from 'react-dom'
 import { useTranslations } from 'next-intl'
 import { Video } from '@prisma/client'
 import { Button } from './ui/button'
-import { Download, Info, CheckCircle2, Keyboard, LoaderCircle, RotateCcw } from 'lucide-react'
+import { ShareDownloadDenied } from '@/lib/share-error-codes'
+import { DownloadPlanDialog, type DownloadSelection } from '@/components/projects/DownloadPlanDialog'
+import { Download, LockKeyhole, Info, CheckCircle2, Keyboard, LoaderCircle, RotateCcw } from 'lucide-react'
 import { formatTimestamp, formatFileSize, formatDate } from '@/lib/utils'
 import {
   Dialog,
@@ -36,6 +38,7 @@ interface ProjectInfoProps {
   clientCanApprove?: boolean
   isGuest?: boolean
   onDownload?: () => void
+  downloadRestricted?: boolean
   hideDownloadButton?: boolean
   allowAssetDownload?: boolean
   shareToken?: string | null
@@ -64,6 +67,7 @@ function ProjectInfo({
   onApprove,
   isAdmin = false,
   isGuest = false,
+  downloadRestricted = false,
   hideDownloadButton = false,
   allowAssetDownload = true,
   shareToken = null,
@@ -128,10 +132,24 @@ function ProjectInfo({
     document.body.removeChild(link)
   }
 
+  const [restriction, setRestriction] = useState<DownloadSelection | null>(null)
+  const showRestriction = () => setRestriction({
+    kind: 'video',
+    name: selectedVideo.originalFileName || selectedVideo.name || activeVideoName || '',
+    bytes: Number(selectedVideo.originalFileSize || 0),
+  })
+
   const handleDownload = async () => {
+    if (downloadRestricted) return showRestriction()
     let downloadUrl = (selectedVideo as any).downloadUrl as string | null | undefined
     if (!downloadUrl && onDownloadToken) {
-      downloadUrl = await onDownloadToken(selectedVideo.id)
+      try {
+        downloadUrl = await onDownloadToken(selectedVideo.id)
+      } catch (error) {
+        if (error instanceof ShareDownloadDenied) return showRestriction()
+        appAlert(tc('errorTryAgain'))
+        return
+      }
     }
     if (!downloadUrl) {
       appAlert(t('downloadApprovedOnly'))
@@ -243,21 +261,24 @@ function ProjectInfo({
       onClick={handleDownload}
       variant="default"
       size="sm"
-      className="pointer-events-auto hidden h-[28px] shrink-0 gap-1.5 rounded-[8px] border border-transparent px-2.5 text-[13px] shadow-none xl:inline-flex"
-      title={t('downloadOriginal')}
+      className="pointer-events-auto hidden h-[28px] shrink-0 gap-1.5 rounded-[8px] border border-transparent px-2.5 text-[13px] shadow-none xl:inline-flex [@media(any-pointer:coarse)]:min-h-[54px]"
+      title={downloadRestricted ? '此链接仅供在线审阅' : t('downloadOriginal')}
+      aria-haspopup={downloadRestricted ? 'dialog' : undefined}
     >
       <Download className="h-4 w-4" />
       <span className="hidden sm:inline">{tc('download')}</span>
+      {downloadRestricted && <LockKeyhole aria-label="未开放" className="size-3.5" />}
     </Button>
   ) : null
 
   return (
     <>
+      <DownloadPlanDialog audience="visitor" selection={restriction} onClose={() => setRestriction(null)} />
       {downloadButton && toolbarTarget ? createPortal(downloadButton, toolbarTarget) : null}
       <div className="pointer-events-none fixed right-[500px] top-2 z-40 hidden h-10 items-center bg-transparent text-card-foreground xl:flex 2xl:right-[568px]">
       {/* Shortcuts Dialog */}
       <Dialog open={showShortcutsDialog} onOpenChange={setShowShortcutsDialog}>
-        <DialogContent className="bg-card border-border text-card-foreground max-w-[95vw] sm:max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Keyboard className="w-5 h-5 text-primary" />
@@ -334,7 +355,7 @@ function ProjectInfo({
                   <span className="hidden sm:inline">{t('info')}</span>
                 </Button>
               </DialogTrigger>
-              <DialogContent className="bg-card border-border text-card-foreground max-w-[95vw] sm:max-w-md">
+              <DialogContent className="sm:max-w-md">
                 <DialogHeader>
                   <DialogTitle className="flex items-center gap-2">
                     <Info className="w-5 h-5 text-primary" />
@@ -444,7 +465,7 @@ function ProjectInfo({
 
       {/* Approval Confirmation Modal */}
       <Dialog open={showApprovalConfirm} onOpenChange={setShowApprovalConfirm}>
-        <DialogContent className="bg-card border-border text-card-foreground max-w-[95vw] sm:max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               {isVideoApproved ? (
@@ -474,24 +495,23 @@ function ProjectInfo({
                 {t('approvalDownloadHint')}
               </p>
             )}
-            <div className="flex gap-2 pt-2">
-              <Button
-                onClick={handleApprovalAction}
-                disabled={loading}
-                variant={isVideoApproved ? 'outline' : 'success'}
-                size="default"
-                className="flex-1 font-semibold"
-              >
-                {loading && <LoaderCircle className="animate-spin" />}
-                {approvalActionLabel}
-              </Button>
+            <div data-dialog-actions="" className="flex flex-wrap justify-end gap-2 pt-2">
               <Button
                 onClick={() => setShowApprovalConfirm(false)}
-                variant="outline"
+                variant="ghost"
                 disabled={loading}
                 size="default"
               >
                 {tc('cancel')}
+              </Button>
+              <Button
+                onClick={handleApprovalAction}
+                disabled={loading}
+                variant={isVideoApproved ? 'outline' : 'default'}
+                size="default"
+              >
+                {loading && <LoaderCircle className="animate-spin" />}
+                {approvalActionLabel}
               </Button>
             </div>
           </div>

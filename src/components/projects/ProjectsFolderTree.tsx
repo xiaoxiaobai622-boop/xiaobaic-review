@@ -416,6 +416,7 @@ export default function ProjectsFolderTree({
               data-hover-item
               data-hover-active={openFolderId === null ? 'true' : undefined}
               onClick={() => onOpen(null)}
+              data-folder-row=""
               className={rowClass(openFolderId === null, false)}
             >
               <Home className="w-4 h-4 flex-shrink-0 ml-1.5" aria-hidden />
@@ -439,6 +440,7 @@ export default function ProjectsFolderTree({
             return (
               <li key={folder.id} className="py-0.5">
                 <div
+                  data-folder-row=""
                   className={rowClass(active, dropKey === folder.id, contextActive)}
                   data-hover-item
                   data-hover-active={(active || contextActive) ? 'true' : undefined}
@@ -503,6 +505,7 @@ export default function ProjectsFolderTree({
 
           <li className="py-0.5">
             <div
+              data-folder-row=""
               className={rowClass(openFolderId === NO_GROUP_KEY, dropKey === NO_GROUP_KEY)}
               data-hover-item
               data-hover-active={openFolderId === NO_GROUP_KEY ? 'true' : undefined}
@@ -586,10 +589,10 @@ export default function ProjectsFolderTree({
       <Dialog open={!!moveFolder} onOpenChange={(open) => !open && setMoveFolder(null)}>
         <DialogContent className="sm:max-w-sm p-4 sm:p-5">
           <DialogHeader>
-            <DialogTitle className="text-[16px]">{t('folderMoveFolderTitle', { name: moveFolder?.name || '' })}</DialogTitle>
+            <DialogTitle>{t('folderMoveFolderTitle', { name: moveFolder?.name || '' })}</DialogTitle>
             <DialogDescription>{t('folderMoveFolderHint')}</DialogDescription>
           </DialogHeader>
-          <div className="max-h-[45vh] overflow-y-auto -mx-1">
+          <div data-dialog-options="" className="max-h-[45vh] overflow-y-auto -mx-1">
             <button type="button" onClick={() => setMoveParent(null)} className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[13px] hover:bg-muted text-left">
               <Check className={`w-3.5 h-3.5 flex-shrink-0 ${moveParent === null ? 'text-primary' : 'opacity-0'}`} aria-hidden />
               <Home className="w-3.5 h-3.5 flex-shrink-0" aria-hidden />
@@ -613,7 +616,7 @@ export default function ProjectsFolderTree({
             })}
           </div>
           <DialogFooter>
-            <Button variant="outline" disabled={busy} onClick={() => setMoveFolder(null)}>{tc('cancel')}</Button>
+            <Button variant="ghost" disabled={busy} onClick={() => setMoveFolder(null)}>{tc('cancel')}</Button>
             <Button
               disabled={busy || moveParent === (moveFolder?.parentId || null)}
               onClick={async () => {
@@ -640,7 +643,7 @@ export default function ProjectsFolderTree({
       <Dialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <DialogContent className="sm:max-w-sm p-4 sm:p-5">
           <DialogHeader>
-            <DialogTitle className="text-[16px]">{t('folderDeleteTitle')}</DialogTitle>
+            <DialogTitle>{t('folderDeleteTitle')}</DialogTitle>
             <DialogDescription>
               {deleteScope && deleteScope.subfolders > 0
                 ? t('folderDeleteBodyNested', { name: deleteTarget?.name || '', subfolders: deleteScope.subfolders, count: deleteScope.projects })
@@ -648,7 +651,7 @@ export default function ProjectsFolderTree({
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" disabled={busy} onClick={() => setDeleteTarget(null)}>{tc('cancel')}</Button>
+            <Button variant="ghost" disabled={busy} onClick={() => setDeleteTarget(null)}>{tc('cancel')}</Button>
             <Button
               variant="destructive"
               disabled={busy}

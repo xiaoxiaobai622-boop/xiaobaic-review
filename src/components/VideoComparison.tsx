@@ -71,6 +71,7 @@ export default function VideoComparison({
   onClose,
 }: VideoComparisonProps) {
   const t = useTranslations('videos')
+  const tc = useTranslations('common')
   const format = useTimeFormat()
   const sorted = toSorted(videoVersions, (a, b) => a.version - b.version)
 
@@ -372,7 +373,7 @@ export default function VideoComparison({
             )}
           </div>
 
-          <Button variant="ghost" size="sm" onClick={onClose} className="ml-1">
+          <Button variant="ghost" size="sm" onClick={onClose} aria-label={tc('close')} className="ml-1 size-9 shrink-0 rounded-full p-0 [@media(any-pointer:coarse)]:size-[54px]">
             <X className="w-4 h-4" />
           </Button>
         </div>

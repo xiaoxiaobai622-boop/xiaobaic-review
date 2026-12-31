@@ -2,6 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Check, Loader2, MessageSquare, RefreshCw, Search, Send, StickyNote, Wifi, WifiOff } from 'lucide-react'
+import { appConfirm, appNotice } from '@/components/AppDialogProvider'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger, dialogAction } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import { apiFetch, apiPatch, apiPost } from '@/lib/api-client'
 import { getDeviceAuthHeaders } from '@/lib/device-id'
 import { PlatformPushSetup } from '@/components/support/PlatformPushSetup'
@@ -213,6 +219,73 @@ async function consumeSSE(response: Response, onEvent: (event: string, data: any
       boundary = buffer.indexOf('\n\n')
     }
   }
+}
+
+function CreateCannedResponse({ onSaved }: { onSaved: () => Promise<void> }) {
+  const [open, setOpen] = useState(false)
+  const [title, setTitle] = useState('')
+  const [body, setBody] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const valid = Boolean(title.trim() && body.trim())
+
+  const save = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!valid || saving) return
+    setSaving(true)
+    setError('')
+    try {
+      await apiPost('/api/platform/support/canned-responses', { title: title.trim(), body: body.trim(), locale: 'zh' })
+      setOpen(false)
+      appNotice({ message: '常用语已保存', tone: 'success' })
+      void onSaved()
+    } catch {
+      setError('保存失败，请重试。')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => {
+      if (saving) return
+      if (next) {
+        setTitle('')
+        setBody('')
+        setError('')
+      }
+      setOpen(next)
+    }}>
+      <DialogTrigger asChild>
+        <button type="button" className="h-7 rounded-md border border-border px-2 text-[11px] text-muted-foreground hover:bg-accent [@media(any-pointer:coarse)]:min-h-[54px]">+ 常用语</button>
+      </DialogTrigger>
+      <DialogContent hideClose className="max-w-[476px] gap-0 sm:p-7" lang="zh-CN">
+        <form onSubmit={save} className="min-w-0" aria-busy={saving}>
+          <DialogHeader className="space-y-2 text-left">
+            <DialogTitle className="text-[19px] font-semibold leading-7 tracking-normal">新建常用语</DialogTitle>
+            <DialogDescription className="text-[14px] leading-6">保存后可在回复时插入，不会直接发给客户。</DialogDescription>
+          </DialogHeader>
+          <Label htmlFor="canned-title" className="mb-2 mt-6 block">标题</Label>
+          <Input id="canned-title" value={title} onChange={event => setTitle(event.target.value)}
+            required readOnly={saving} maxLength={80} placeholder="例如，索取原文件"
+            className="min-h-[42px] bg-transparent text-[16px] sm:text-[14px] [@media(any-pointer:coarse)]:min-h-[54px]" />
+          <div className="mb-2 mt-5 flex items-center justify-between gap-2">
+            <Label htmlFor="canned-body">回复内容</Label>
+            <span id="canned-length" className="text-xs tabular-nums text-muted-foreground">{body.length} / 4000</span>
+          </div>
+          <Textarea id="canned-body" value={body} onChange={event => setBody(event.target.value)}
+            required readOnly={saving} maxLength={4000} aria-describedby="canned-length"
+            placeholder="输入常用回复，可换行" rows={5}
+            className="resize-y rounded-lg bg-transparent text-[16px] leading-6 sm:text-[14px]" />
+          {error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
+          <DialogFooter className="mt-6 flex-row flex-wrap items-center justify-end">
+            <Button type="button" variant="ghost" className={dialogAction} disabled={saving} onClick={() => setOpen(false)}>取消</Button>
+            <Button type="submit" className={dialogAction} disabled={saving || !valid}>{saving ? '保存中…' : '保存常用语'}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
 }
 
 export default function SupportInboxClient({ initialConversationId }: { initialConversationId?: string } = {}) {
@@ -461,19 +534,6 @@ export default function SupportInboxClient({ initialConversationId }: { initialC
       .catch(() => {})
   }, [])
 
-  const createCanned = async () => {
-    const title = window.prompt('常用语标题')
-    if (!title?.trim()) return
-    const body = window.prompt('常用语内容')
-    if (!body?.trim()) return
-    try {
-      await apiPost('/api/platform/support/canned-responses', { title: title.trim(), body: body.trim(), locale: 'zh' })
-      await loadCanned()
-    } catch {
-      setError('创建常用语失败')
-    }
-  }
-
   const markUnread = async () => {
     if (!selectedId) return
     await apiPost(`/api/platform/support/conversations/${selectedId}/unread`, {}).catch(() => {})
@@ -586,7 +646,7 @@ export default function SupportInboxClient({ initialConversationId }: { initialC
     <div className="flex h-[calc(100dvh-var(--admin-header-height)-3.5rem)] min-h-[520px] min-w-0 gap-2">
       <section className={`min-w-0 flex-1 flex-col rounded-[8px] border border-border bg-popover ${selectedId ? 'hidden lg:flex' : 'flex'} lg:max-w-[420px]`}>
         <div className="border-b border-border p-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h1 className="text-base font-semibold">客服收件箱</h1>
               <p className="mt-1 text-xs text-muted-foreground">单人收件箱 · 新消息实时到达</p>
@@ -621,15 +681,20 @@ export default function SupportInboxClient({ initialConversationId }: { initialC
               <button
                 type="button"
                 onClick={async () => {
-                  if (!window.confirm('退出除当前设备外的所有平台会话？')) return
+                  if (!await appConfirm({
+                    title: '退出其他设备？',
+                    message: '其他设备需重新登录平台后台，此设备不受影响。',
+                    confirmLabel: '退出其他设备',
+                    tone: 'destructive',
+                  })) return
                   try {
-                    await apiPost('/api/platform/auth/sessions/revoke-others', {})
-                    window.alert('已退出其他设备')
+                    const result = await apiPost<{ revoked: number }>('/api/platform/auth/sessions/revoke-others', {})
+                    appNotice({ message: result.revoked === 0 ? '没有其他已登录的设备' : '已退出其他设备', tone: 'success' })
                   } catch {
                     setError('退出其他设备失败')
                   }
                 }}
-                className="h-8 rounded-md border border-border px-2 text-[11px] text-muted-foreground hover:bg-accent"
+                className="h-8 rounded-md border border-border px-2 text-[11px] text-muted-foreground hover:bg-accent [@media(any-pointer:coarse)]:min-h-[54px]"
               >
                 退出其他设备
               </button>
@@ -799,7 +864,7 @@ export default function SupportInboxClient({ initialConversationId }: { initialC
                   <option value="">插入常用语…</option>
                   {canned.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
                 </select>
-                <button type="button" onClick={() => void createCanned()} className="h-7 rounded-md border border-border px-2 text-[11px] text-muted-foreground hover:bg-accent">+ 常用语</button>
+                <CreateCannedResponse onSaved={loadCanned} />
               </div>
               <div className="flex items-end gap-2">
                 <textarea

@@ -5,7 +5,6 @@ import { useTranslations } from 'next-intl'
 import { useSearchParams, usePathname, useRouter } from 'next/navigation'
 import { shareThumbnails, type ThumbnailSource } from '@/components/share/ReviewThumbnail'
 import ThumbnailGrid from '@/components/ThumbnailGrid'
-import ReviewBetaBanner from '@/components/ReviewBetaBanner'
 import { OTPInput } from '@/components/OTPInput'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -27,6 +26,7 @@ import ShareShell from '@/components/share/ShareShell'
 import ShareReviewLeftSidebar from '@/components/share/ShareReviewLeftSidebar'
 import ShareReviewMediaDrawer from '@/components/share/ShareReviewMediaDrawer'
 import { parseShareCategory, type ShareCategory } from '@/components/share/ShareRail'
+import { ShareDownloadDenied } from '@/lib/share-error-codes'
 import { getReviewCapabilities, type ReviewCapabilities } from '@/lib/review-capabilities'
 import { apiFetch, attemptRefresh } from '@/lib/api-client'
 import { getAccessToken, getRefreshToken } from '@/lib/token-store'
@@ -236,11 +236,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
     ? project.sharePermissions as string[]
     : ['view', 'comment', 'download']
   const canComment = sharePermissions.includes('comment')
-  const canDownload = sharePermissions.includes('download') && !isGuest
-  // The original video is the one download the share API hands to an anonymous
-  // visitor — `video-token?quality=original` decides on the link's own
-  // permissions. Photos and attached assets stay login-only, matching the routes.
-  const canDownloadOriginal = sharePermissions.includes('download')
+  const canDownload = sharePermissions.includes('download') && !isGuest && project?.allowAssetDownload === true
 
   // Guest responses intentionally omit project.id. Comments still carry the
   // same server-validated project id, which keeps the composer usable without
@@ -719,7 +715,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
             if (projectData.settings || projectData.previewResolution) {
               setDefaultQuality(normalizePlaybackQuality(
                 projectData.previewResolution || projectData.settings?.defaultPreviewResolution,
-                projectData.planCapabilities?.canPlay1080p ?? false,
+                (projectData.reviewOptions ?? projectData.planCapabilities)?.canPlay1080p ?? false,
               ))
             }
 
@@ -886,6 +882,7 @@ export default function SharePageClient({ token }: SharePageClientProps) {
         }
         return ''
       }
+      if (quality === 'original' && response.status === 403) throw new ShareDownloadDenied()
       if (!response.ok) return ''
       const data = await response.json()
       return data.token || ''
@@ -1625,7 +1622,6 @@ export default function SharePageClient({ token }: SharePageClientProps) {
       <>
       {withShareShell(
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background [--card:0_0%_100%] dark:[--card:222_24%_15.75%] lg:gap-[var(--studio-shell-gap)] lg:pr-[2px] lg:pb-[2px]">
-        <ReviewBetaBanner className="border-b border-border bg-popover dark:bg-muted/60 lg:rounded-[8px] lg:border-b-0" />
         <div className="relative z-20 flex flex-shrink-0 items-center justify-between gap-2 border-b border-border bg-popover px-3 py-2.5 sm:px-4 lg:rounded-[8px] lg:border-b-0 lg:px-4 lg:py-3">
           <div className="relative z-10 flex min-w-0 flex-1 items-center gap-2.5" data-tutorial="grid-actions">
             <InitialsAvatar name={teamDisplayName} src={teamAvatarUrl} size="sm" isInternal />
@@ -1790,13 +1786,13 @@ export default function SharePageClient({ token }: SharePageClientProps) {
         thumbnailsByName={thumbnailsByName}
         activeVideoName={activeVideoName}
         comments={filteredComments}
-        capabilities={capabilities}
+        capabilities={{ ...capabilities, canDownloadOriginal: canDownload && capabilities.canDownloadOriginal }}
         source="share"
         shareToken={shareToken}
         projectSlug={token}
         isGuest={isGuest}
         defaultQuality={defaultQuality}
-        planCapabilities={project.planCapabilities}
+        planCapabilities={project.reviewOptions ?? project.planCapabilities}
         clientName={displayClientName}
         clientEmail={project.clientEmail}
         recipients={project.recipients || []}

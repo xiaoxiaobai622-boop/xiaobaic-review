@@ -14,7 +14,7 @@ import { isSourceQualityPlaybackEnabled } from '@/lib/settings'
 import { trackSourceQualityEvent } from '@/lib/source-quality-analytics'
 import { canPlaySourceQuality } from '@/lib/video-playback'
 import { isLocal1080AllowedForDimensions } from '@/lib/playback-quality'
-import { getProjectTeamEntitlements, planEntitlementDeniedResponse } from '@/lib/team-entitlements'
+import { getProjectTeamEntitlements, shareCapabilityDeniedResponse } from '@/lib/team-entitlements'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -108,10 +108,7 @@ export async function GET(
   if (quality === '1080p' || quality === 'source' || quality === 'original') {
     const entitlements = await getProjectTeamEntitlements(project.id)
     if (quality === '1080p' && entitlements && !entitlements.canPlay1080p) {
-      return planEntitlementDeniedResponse('hd_1080_playback', {
-        teamId: entitlements.teamId,
-        currentPlan: entitlements.displayPlan,
-      })
+      return shareCapabilityDeniedResponse('hd_1080_playback')
     }
     if (quality === '1080p' && !isLocal1080AllowedForDimensions(video.width, video.height)) {
       return NextResponse.json(
@@ -120,16 +117,10 @@ export async function GET(
       )
     }
     if (quality === 'source' && entitlements && !entitlements.canPlaySourceQuality) {
-      return planEntitlementDeniedResponse('source_quality_playback', {
-        teamId: entitlements.teamId,
-        currentPlan: entitlements.displayPlan,
-      })
+      return shareCapabilityDeniedResponse('source_quality_playback')
     }
     if (quality === 'original' && entitlements && !entitlements.canDownloadAssets) {
-      return planEntitlementDeniedResponse('asset_download', {
-        teamId: entitlements.teamId,
-        currentPlan: entitlements.displayPlan,
-      })
+      return shareCapabilityDeniedResponse('asset_download')
     }
   }
 

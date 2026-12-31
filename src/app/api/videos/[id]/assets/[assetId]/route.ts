@@ -81,7 +81,7 @@ export async function GET(
     })
     if (!visible) return NextResponse.json({ error: 'Asset not found' }, { status: 404 })
 
-    const denied = await requireProjectCapability(project.id, 'asset_download')
+    const denied = await requireProjectCapability(project.id, 'asset_download', accessCheck)
     if (denied) return denied
     const displayName = asset.originalFileName || asset.fileName
     if (isS3Mode()) {

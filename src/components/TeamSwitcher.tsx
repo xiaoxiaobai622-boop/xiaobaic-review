@@ -3,6 +3,8 @@
 import { type TeamGiftInfo, giftedPlanLabel } from '@/lib/beta-gift'
 import { useBetaGiftBoundary } from '@/hooks/useBetaGiftBoundary'
 import { useEffect, useRef, useState } from 'react'
+import { TEAM_AVATAR_CHANGED, type TeamAvatarChange } from '@/lib/team-avatar'
+import { InitialsAvatar } from '@/components/InitialsAvatar'
 import { Building2, Check, ChevronDown, ExternalLink, LogIn, Plus, Users, UserCog } from 'lucide-react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
@@ -73,6 +75,17 @@ export default function TeamSwitcher({ compact = false }: { compact?: boolean } 
   const rootRef = useRef<HTMLDivElement>(null)
 
   const giftRevision = useBetaGiftBoundary(...teams.map(item => item.team.entitlements))
+  useEffect(() => {
+    function syncAvatar(event: Event) {
+      const { teamId, avatarUrl } = (event as CustomEvent<TeamAvatarChange>).detail
+      setTeams(previous => previous.map(item => item.team.id === teamId
+        ? { ...item, team: { ...item.team, avatarUrl } }
+        : item))
+    }
+    window.addEventListener(TEAM_AVATAR_CHANGED, syncAvatar)
+    return () => window.removeEventListener(TEAM_AVATAR_CHANGED, syncAvatar)
+  }, [])
+
   const activeTeamId = getActiveTeamId() || teams[0]?.team.id || null
   const activeTeam = teams.find((item) => item.team.id === activeTeamId) || teams[0]
 
@@ -164,7 +177,11 @@ export default function TeamSwitcher({ compact = false }: { compact?: boolean } 
         aria-label="团队中心"
         title={compact ? (activeTeam?.team.name || '团队中心') : undefined}
       >
-        <Building2 className={compact ? 'h-[20px] w-[20px] shrink-0 text-foreground' : 'h-4 w-4 shrink-0 text-primary'} />
+        {activeTeam?.team.avatarUrl ? (
+          <InitialsAvatar name={activeTeam.team.name} src={activeTeam.team.avatarUrl} className="size-6 shrink-0 rounded-md" isInternal />
+        ) : (
+          <Building2 className={compact ? 'h-[20px] w-[20px] shrink-0 text-foreground' : 'h-4 w-4 shrink-0 text-primary'} />
+        )}
         {!compact && (
           <span className="min-w-0 flex-1 truncate text-left">
             {activeTeam?.team.name || (teams.length === 0 ? '创建 / 加入团队' : '团队中心')}
@@ -214,9 +231,7 @@ export default function TeamSwitcher({ compact = false }: { compact?: boolean } 
                       onClick={() => setOpen(false)}
                       className="flex items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-accent"
                     >
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-xs font-semibold text-primary">
-                        {invite.team.name.slice(0, 1).toUpperCase()}
-                      </span>
+                      <InitialsAvatar name={invite.team.name} src={invite.team.avatarUrl} size="sm" className="shrink-0 rounded-md" isInternal />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-medium">{invite.team.name}</span>
                         <span className="block text-xs text-muted-foreground">
@@ -241,9 +256,7 @@ export default function TeamSwitcher({ compact = false }: { compact?: boolean } 
                       : 'hover:bg-accent'
                   }`}
                 >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-sm font-semibold text-primary">
-                    {item.team.name.slice(0, 1).toUpperCase()}
-                  </span>
+                  <InitialsAvatar name={item.team.name} src={item.team.avatarUrl} size="md" className="shrink-0 rounded-md" isInternal />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{item.team.name}</span>
                     <span className="block break-words text-xs text-muted-foreground">

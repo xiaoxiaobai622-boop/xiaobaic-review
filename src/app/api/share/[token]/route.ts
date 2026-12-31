@@ -437,11 +437,10 @@ export async function GET(
 
       allowAssetDownload: permissions.includes('download') && (teamEntitlements?.canDownloadAssets ?? false),
       allowPhotoDownload: photosVisible && project.allowPhotoDownload && permissions.includes('download') && (teamEntitlements?.canDownloadAssets ?? false),
-      planCapabilities: {
+      reviewOptions: {
         canPlay1080p: teamEntitlements?.canPlay1080p ?? false,
         canPlaySourceQuality: teamEntitlements?.canPlaySourceQuality ?? false,
-        canDownloadAssets: teamEntitlements?.canDownloadAssets ?? false,
-        canUseInternalComments: teamEntitlements?.canUseInternalComments ?? false,
+        canUseInternalComments: capabilities.canSetCommentVisibility && (teamEntitlements?.canUseInternalComments ?? false),
       },
       photoScope: policy?.scopeType,
       hasPhotos: photoAlbumCount > 0,

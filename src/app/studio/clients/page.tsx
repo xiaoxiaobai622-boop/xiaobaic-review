@@ -4,12 +4,15 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import ui from '@/components/TeamSection.module.css'
 import { SharedHover } from '@/components/ui/SharedHover'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose } from '@/components/ui/dialog'
 import { Building2, Plus, Search, Users, Trash2, Edit, FolderKanban, User, Mail, ChevronRight, RefreshCw, AlertCircle, Check, Globe } from 'lucide-react'
 import { apiFetch, apiPost, apiPatch, apiDelete } from '@/lib/api-client'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import TeamSelect from '@/components/TeamSelect'
+import { SelectItem } from '@/components/ui/select'
+import pop from '@/components/TeamPopup.module.css'
 import { SUPPORTED_LOCALES, LOCALE_NAMES } from '@/i18n/supported-locales'
 import { logError } from '@/lib/logging'
 import { useSmoothLoading } from '@/hooks/useSmoothLoading'
@@ -64,6 +67,7 @@ export default function ClientsPage() {
   const [newContactEmail, setNewContactEmail] = useState('')
   const [newContactLanguage, setNewContactLanguage] = useState('')
   const [editingContact, setEditingContact] = useState<ClientContact | null>(null)
+  const contactFormOpen = showAddContactModal || showEditContactModal || showDeleteConfirm
   const [deleteTarget, setDeleteTarget] = useState<{ type: 'company' | 'contact'; id: string; name: string } | null>(null)
   
   // Action states
@@ -315,59 +319,19 @@ export default function ClientsPage() {
     setShowDeleteConfirm(true)
   }
 
-  if (showSkeleton) {
-    return (
-      <div className="max-w-screen-2xl mx-auto" aria-busy="true">
-        <span className="sr-only" role="status">{tc('loading')}</span>
-        <div className="flex justify-between items-center gap-4 mb-4 sm:mb-6">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-bold flex items-center gap-2">
-              <Building2 className="w-7 h-7 sm:w-8 sm:h-8" />
-              {t('title')}
-            </h1>
-            <p className="text-muted-foreground mt-1 text-sm sm:text-base">
-              {t('description')}
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <div className="skeleton h-10 w-10 sm:w-28 rounded-md" />
-            <div className="skeleton h-10 w-28 rounded-md" />
-          </div>
-        </div>
-        <div className="skeleton mb-4 h-10 w-full max-w-sm rounded-md" />
-        <div className="skeleton-group grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, index) => (
-            <div key={index} className="rounded-xl border border-border bg-card p-5 space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="skeleton h-5 w-36 rounded" />
-                <div className="skeleton h-6 w-14 rounded-full" />
-              </div>
-              <div className="skeleton h-4 w-48 rounded" />
-              <div className="pt-2 border-t border-border flex items-center gap-2">
-                <div className="skeleton h-4 w-24 rounded" />
-                <div className="skeleton ml-auto h-8 w-16 rounded-md" />
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    )
-  }
+  if (showSkeleton) return (
+    <div className={ui.loading} aria-busy="true">
+      <span className="sr-only" role="status">{tc('loading')}</span>
+      {Array.from({length:6},(_,i)=><div key={i} className="skeleton h-12 rounded-md"/>)}
+    </div>
+  )
 
   return (
-    <div className="max-w-screen-2xl mx-auto">
-      <div>
-        <div className="flex justify-between items-center gap-4 mb-4 sm:mb-6">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-bold flex items-center gap-2">
-              <Building2 className="w-7 h-7 sm:w-8 sm:h-8" />
-              {t('title')}
-            </h1>
-            <p className="text-muted-foreground mt-1 text-sm sm:text-base">
-              {t('description')}
-            </p>
-          </div>
-          <div className="flex gap-2">
+    <div>
+      <div className={ui.page}>
+        <header className={ui.header}>
+          <h1>{t('title')}</h1>
+          <div className={ui.actions}>
             <Button
               variant="outline"
               size="default"
@@ -381,7 +345,7 @@ export default function ClientsPage() {
               ) : (
                 <RefreshCw className="w-4 h-4" />
               )}
-              <span className="hidden sm:inline ml-2">{t('syncExisting')}</span>
+              <span className={ui.importLabel}>{t('syncExisting')}</span>
             </Button>
             <Button
               variant="default"
@@ -393,12 +357,12 @@ export default function ClientsPage() {
               }}
               aria-label={t('addCompany')}
             >
-              <Plus className="w-4 h-4 sm:mr-2" />
-              <span className="hidden sm:inline">{t('addCompany')}</span>
+              <Plus className="w-4 h-4" />
+              <span className="max-[390px]:sr-only">{t('addCompany')}</span>
             </Button>
           </div>
-        </div>
 
+        </header>
         {backfillStats && (
           <div className="mb-4 p-3 bg-success-visible border border-success-visible rounded-md flex items-center gap-2">
             <Check className="w-4 h-4 text-success" />
@@ -406,12 +370,12 @@ export default function ClientsPage() {
           </div>
         )}
         
-        {/* Search */}
-        <div className="mb-4">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+
+        <div className={ui.tools}>
+          <div className={ui.search}>
+            <Search size={16} aria-hidden="true"/>
             <Input
-              placeholder={t('searchPlaceholder')}
+              aria-label={t('searchPlaceholder')} placeholder={t('searchPlaceholder')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="pl-9"
@@ -423,10 +387,10 @@ export default function ClientsPage() {
               data-lpignore="true"
               data-1p-ignore
             />
-          </div>
-        </div>
 
-        {/* Companies List */}
+          </div>
+          <span className={ui.count}>{t('description')}</span>
+        </div>
         {loadError && companies.length === 0 ? (
           <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-6 text-center">
             <AlertCircle className="mx-auto mb-2 h-6 w-6 text-destructive" />
@@ -440,74 +404,32 @@ export default function ClientsPage() {
             <p className="text-sm mt-1">{t('noClientsHint')}</p>
           </div>
         ) : (
-          <div className="space-y-2">
-            {companies.map((company) => (
-              <div
-                key={company.id}
-                className="flex items-center justify-between p-3 rounded-lg border border-border transition-colors hover:border-[#c9cbde] hover:bg-foreground/[0.02] dark:hover:border-foreground/20 dark:hover:bg-foreground/[0.04]"
-              >
-                <div className="flex items-center gap-3 flex-1 min-w-0">
-                  <div className="p-2 rounded-lg bg-primary/10">
-                    <Building2 className="w-4 h-4 text-primary" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-medium truncate">{company.name}</p>
-                    <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                      <span className="flex items-center gap-1">
-                        <Users className="w-3 h-3" />
-                        <span className="sm:hidden">{company.contacts.length}</span>
-                        <span className="hidden sm:inline">{t('contactCount', { count: company.contacts.length })}</span>
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <FolderKanban className="w-3 h-3" />
-                        <span className="sm:hidden">{company._count.projects}</span>
-                        <span className="hidden sm:inline">{t('projectCount', { count: company._count.projects })}</span>
-                      </span>
-                    </div>
-                  </div>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <SharedHover className="flex items-center gap-1" radius={6} graceMs={80}>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          data-hover-item=""
-                          className="hover:bg-transparent dark:hover:bg-transparent"
-                          onClick={() => openEditCompany(company)}
-                          title={t('editCompany')}
-                        >
-                          <Edit className="w-4 h-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          data-hover-item=""
-                          onClick={() => openContactsModal(company)}
-                          className="ml-1 hover:bg-transparent dark:hover:bg-transparent"
-                        >
-                          <span className="hidden sm:inline mr-1">{t('contacts')}</span>
-                          <ChevronRight className="w-4 h-4" />
-                        </Button>
-                      </SharedHover>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => confirmDelete('company', company.id, company.name)}
-                        title={t('deleteCompany')}
-                        className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  </div>
-                ))}
+
+          <ul className={ui.directory}>
+            {companies.map(company=><li key={company.id}>
+              <button type="button" className={ui.company} onClick={()=>openContactsModal(company)}>
+                <Building2 size={17} aria-hidden="true"/>
+                <strong>{company.name}</strong>
+              </button>
+              <span className={ui.directoryStat}><Users size={15} aria-hidden="true"/>{t('contactCount',{count:company.contacts.length})}</span>
+              <span className={ui.directoryStat}><FolderKanban size={15} aria-hidden="true"/>{t('projectCount',{count:company._count.projects})}</span>
+              <div className={ui.directoryActions}>
+                <SharedHover className="flex items-center gap-1" radius={8} graceMs={80}>
+                  <Button variant="ghost" size="sm" data-hover-item="" className="[&[data-hover-item]]:hover:bg-transparent" onClick={()=>openContactsModal(company)}>
+                    {t('contacts')}<ChevronRight size={15}/>
+                  </Button>
+                  <Button variant="ghost" size="icon" data-hover-item="" className="[&[data-hover-item]]:hover:bg-transparent" title={t('editCompany')} aria-label={t('editCompany')} onClick={()=>openEditCompany(company)}><Edit size={16}/></Button>
+                </SharedHover>
+                <Button variant="ghost" size="icon" className="hover:bg-destructive/10 hover:text-destructive" title={t('deleteCompany')} aria-label={t('deleteCompany')} onClick={()=>confirmDelete('company',company.id,company.name)}><Trash2 size={16}/></Button>
               </div>
-            )}
+            </li>)}
+          </ul>
+        )}
       </div>
 
       {/* Add Company Modal */}
       <Dialog open={showAddCompanyModal} onOpenChange={setShowAddCompanyModal}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className={pop.dialog}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Building2 className="w-5 h-5 text-primary" />
@@ -517,7 +439,7 @@ export default function ClientsPage() {
               {t('addClientCompanyDescription')}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 py-4">
+          <div className="space-y-4">
             {renderFormError(FORM_ERROR_BANNER_CLASS_NAME)}
             <div className="space-y-2">
               <Label htmlFor="companyName">{t('companyName')}</Label>
@@ -539,7 +461,7 @@ export default function ClientsPage() {
           </div>
           <DialogFooter>
             <DialogClose asChild>
-              <Button variant="outline">{tc('cancel')}</Button>
+              <Button variant="ghost">{tc('cancel')}</Button>
             </DialogClose>
             <Button onClick={handleAddCompany} disabled={saving}>
               {saving ? tc('adding') : t('addCompany')}
@@ -550,7 +472,7 @@ export default function ClientsPage() {
 
       {/* Edit Company Modal */}
       <Dialog open={showEditCompanyModal} onOpenChange={setShowEditCompanyModal}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className={pop.dialog}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Edit className="w-5 h-5 text-primary" />
@@ -560,7 +482,7 @@ export default function ClientsPage() {
               {t('editCompanyDescription')}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 py-4">
+          <div className="space-y-4">
             {renderFormError(FORM_ERROR_BANNER_CLASS_NAME)}
             <div className="space-y-2">
               <Label htmlFor="editCompanyName">{t('companyName')}</Label>
@@ -581,7 +503,7 @@ export default function ClientsPage() {
           </div>
           <DialogFooter>
             <DialogClose asChild>
-              <Button variant="outline">{tc('cancel')}</Button>
+              <Button variant="ghost">{tc('cancel')}</Button>
             </DialogClose>
             <Button onClick={handleEditCompany} disabled={saving}>
               {saving ? tc('saving') : tc('saveChanges')}
@@ -592,7 +514,10 @@ export default function ClientsPage() {
 
       {/* Contacts Modal */}
       <Dialog open={showContactsModal} onOpenChange={setShowContactsModal}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent
+          className={`${pop.dialog} ${pop.contacts} ${contactFormOpen ? pop.covered : ''}`}
+          overlayProps={{ className: contactFormOpen ? pop.covered : undefined }}
+        >
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Building2 className="w-5 h-5 text-primary" />
@@ -602,12 +527,12 @@ export default function ClientsPage() {
               {t('manageContacts')}
             </DialogDescription>
           </DialogHeader>
-          <div className="py-4">
+          <div>
             {renderFormError(FORM_ERROR_BANNER_WITH_MARGIN_CLASS_NAME)}
             
             <div className="flex justify-between items-center mb-3">
               <span className="text-sm font-medium">{t('contacts')}</span>
-              <Button size="sm" variant="outline" onClick={openAddContact}>
+              <Button data-dialog-action="" variant="outline" onClick={openAddContact}>
                 <Plus className="w-4 h-4 mr-1" />
                 {t('addContact')}
               </Button>
@@ -619,11 +544,11 @@ export default function ClientsPage() {
                 <p className="text-sm">{t('noContacts')}</p>
               </div>
             ) : (
-              <div className="space-y-2 max-h-64 overflow-y-auto">
+              <div className={pop.contactList}>
                 {selectedCompany?.contacts.map((contact) => (
                   <div
                     key={contact.id}
-                    className="flex items-center justify-between p-2 rounded-lg border border-border"
+                    className="flex items-center justify-between"
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <div className="p-1.5 rounded bg-muted">
@@ -649,7 +574,7 @@ export default function ClientsPage() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-8 w-8"
+                        data-dialog-icon="" aria-label={tc('edit')}
                         onClick={() => openEditContact(contact)}
                       >
                         <Edit className="w-3 h-3" />
@@ -657,7 +582,7 @@ export default function ClientsPage() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        data-dialog-icon="" aria-label={tc('delete')} className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                         onClick={() => confirmDelete('contact', contact.id, contact.name)}
                       >
                         <Trash2 className="w-3 h-3" />
@@ -670,7 +595,7 @@ export default function ClientsPage() {
           </div>
           <DialogFooter>
             <DialogClose asChild>
-              <Button variant="outline">{tc('close')}</Button>
+              <Button variant="ghost">{tc('close')}</Button>
             </DialogClose>
           </DialogFooter>
         </DialogContent>
@@ -678,7 +603,7 @@ export default function ClientsPage() {
 
       {/* Add Contact Modal */}
       <Dialog open={showAddContactModal} onOpenChange={setShowAddContactModal}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className={pop.dialog}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <User className="w-5 h-5 text-primary" />
@@ -688,7 +613,7 @@ export default function ClientsPage() {
               {t('addContactDescription', { company: selectedCompany?.name ?? '' })}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 py-4">
+          <div className="space-y-4">
             {renderFormError(FORM_ERROR_BANNER_CLASS_NAME)}
             <div className="space-y-2">
               <Label htmlFor="contactName">{t('contactName')}</Label>
@@ -726,25 +651,20 @@ export default function ClientsPage() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="contactLanguage">{t('contactLanguage')}</Label>
-              <Select value={newContactLanguage} onValueChange={setNewContactLanguage}>
-                <SelectTrigger id="contactLanguage">
-                  <SelectValue placeholder={t('contactLanguageDefault')} />
-                </SelectTrigger>
-                <SelectContent>
+              <TeamSelect id="contactLanguage" value={newContactLanguage || 'default'} onValueChange={setNewContactLanguage} placeholder={t('contactLanguageDefault')}>
                   <SelectItem value="default">{t('contactLanguageDefault')}</SelectItem>
                   {SUPPORTED_LOCALES.map(code => (
                     <SelectItem key={code} value={code}>
                       {LOCALE_NAMES[code] || code}
                     </SelectItem>
                   ))}
-                </SelectContent>
-              </Select>
+              </TeamSelect>
               <p className="text-xs text-muted-foreground">{t('contactLanguageHint')}</p>
             </div>
           </div>
           <DialogFooter>
             <DialogClose asChild>
-              <Button variant="outline">{tc('cancel')}</Button>
+              <Button variant="ghost">{tc('cancel')}</Button>
             </DialogClose>
             <Button onClick={handleAddContact} disabled={saving}>
               {saving ? tc('adding') : t('addContact')}
@@ -755,7 +675,7 @@ export default function ClientsPage() {
 
       {/* Edit Contact Modal */}
       <Dialog open={showEditContactModal} onOpenChange={setShowEditContactModal}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className={pop.dialog}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Edit className="w-5 h-5 text-primary" />
@@ -765,7 +685,7 @@ export default function ClientsPage() {
               {t('editContactDescription')}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 py-4">
+          <div className="space-y-4">
             {renderFormError(FORM_ERROR_BANNER_CLASS_NAME)}
             <div className="space-y-2">
               <Label htmlFor="editContactName">{t('contactName')}</Label>
@@ -801,25 +721,20 @@ export default function ClientsPage() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="editContactLanguage">{t('contactLanguage')}</Label>
-              <Select value={newContactLanguage} onValueChange={setNewContactLanguage}>
-                <SelectTrigger id="editContactLanguage">
-                  <SelectValue placeholder={t('contactLanguageDefault')} />
-                </SelectTrigger>
-                <SelectContent>
+              <TeamSelect id="editContactLanguage" value={newContactLanguage || 'default'} onValueChange={setNewContactLanguage} placeholder={t('contactLanguageDefault')}>
                   <SelectItem value="default">{t('contactLanguageDefault')}</SelectItem>
                   {SUPPORTED_LOCALES.map(code => (
                     <SelectItem key={code} value={code}>
                       {LOCALE_NAMES[code] || code}
                     </SelectItem>
                   ))}
-                </SelectContent>
-              </Select>
+              </TeamSelect>
               <p className="text-xs text-muted-foreground">{t('contactLanguageHint')}</p>
             </div>
           </div>
           <DialogFooter>
             <DialogClose asChild>
-              <Button variant="outline">{tc('cancel')}</Button>
+              <Button variant="ghost">{tc('cancel')}</Button>
             </DialogClose>
             <Button onClick={handleEditContact} disabled={saving}>
               {saving ? tc('saving') : tc('saveChanges')}
@@ -830,7 +745,7 @@ export default function ClientsPage() {
 
       {/* Delete Confirmation Modal */}
       <Dialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className={pop.dialog}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Trash2 className="w-5 h-5 text-destructive" />
@@ -846,7 +761,7 @@ export default function ClientsPage() {
           {renderFormError(FORM_ERROR_BANNER_CLASS_NAME)}
           <DialogFooter>
             <DialogClose asChild>
-              <Button variant="outline">{tc('cancel')}</Button>
+              <Button variant="ghost">{tc('cancel')}</Button>
             </DialogClose>
             <Button variant="destructive" onClick={handleDelete} disabled={saving}>
               {saving ? tc('deleting') : tc('delete')}

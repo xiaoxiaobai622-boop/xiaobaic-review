@@ -658,13 +658,13 @@ export default function UsersPage() {
             </div>
             <div className="space-y-2 border-t border-border pt-3">
               <Label>团队权限</Label>
-              <div className="grid grid-cols-2 gap-1 rounded-md bg-muted p-1">
+              <div data-dialog-options="" className="grid grid-cols-2 gap-1 rounded-md bg-muted p-1">
                 {(['ADMIN', 'MEMBER'] as const).map((role) => (
                   <button
                     key={role}
                     type="button"
                     onClick={() => setNewUserData(prev => ({ ...prev, role, projectAccessScope: role === 'ADMIN' ? 'ALL_PROJECTS' : prev.projectAccessScope }))}
-                    className={`h-9 rounded-sm text-sm font-medium transition-colors ${newUserData.role === role ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                    className={`rounded-sm text-sm font-medium transition-colors ${newUserData.role === role ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
                   >
                     {role === 'ADMIN' ? '管理员' : '普通账号'}
                   </button>
@@ -707,7 +707,7 @@ export default function UsersPage() {
                     variant="ghost"
                     size="sm"
                     onClick={() => generateRandomPassword(true)}
-                    className="h-7 px-2 text-xs"
+                    data-dialog-tool="" className="px-2"
                   >
                     <RefreshCw className="w-3 h-3 mr-1" />
                     {tc('generate')}
@@ -717,8 +717,9 @@ export default function UsersPage() {
                       type="button"
                       variant="ghost"
                       size="sm"
+                      aria-label={tc('copy')}
                       onClick={() => copyPassword(newUserData.password)}
-                      className="h-7 px-2 text-xs"
+                      data-dialog-tool="" className="px-2"
                     >
                       {copiedPassword ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                     </Button>
@@ -740,8 +741,9 @@ export default function UsersPage() {
                 />
                 <button
                   type="button"
+                  aria-label={showPassword ? t('hidePassword') : t('showPassword')}
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  data-dialog-reveal="" className="text-muted-foreground hover:text-foreground"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -764,8 +766,9 @@ export default function UsersPage() {
                 />
                 <button
                   type="button"
+                  aria-label={showConfirmPassword ? t('hidePassword') : t('showPassword')}
                   onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  data-dialog-reveal="" className="text-muted-foreground hover:text-foreground"
                 >
                   {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -775,7 +778,7 @@ export default function UsersPage() {
           </div>
           <DialogFooter>
             <DialogClose asChild>
-              <Button variant="outline">{tc('cancel')}</Button>
+              <Button variant="ghost">{tc('cancel')}</Button>
             </DialogClose>
             <Button onClick={handleAddUser} disabled={saving}>
               {saving ? tc('creating') : t('addUser')}
@@ -826,7 +829,7 @@ export default function UsersPage() {
                   disabled={!editFormData.phone || revealingPhone}
                   title="查看完整号码（每次查看都记入安全审计）"
                   aria-label="查看完整号码"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground disabled:opacity-50"
+                  data-dialog-reveal="" className="text-muted-foreground hover:text-foreground disabled:opacity-50"
                 >
                   {revealingPhone ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -860,14 +863,14 @@ export default function UsersPage() {
             </div>
             <div className="space-y-2 border-t border-border pt-3">
               <Label>团队权限</Label>
-              <div className="grid grid-cols-2 gap-1 rounded-md bg-muted p-1">
+              <div data-dialog-options="" className="grid grid-cols-2 gap-1 rounded-md bg-muted p-1">
                 {(['ADMIN', 'MEMBER'] as const).map((role) => (
                   <button
                     key={role}
                     type="button"
                     disabled={loggedInUser?.id === editingUser?.id}
                     onClick={() => setEditFormData(prev => ({ ...prev, role, projectAccessScope: role === 'ADMIN' ? 'ALL_PROJECTS' : prev.projectAccessScope }))}
-                    className={`h-9 rounded-sm text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${editFormData.role === role ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                    className={`rounded-sm text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${editFormData.role === role ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
                   >
                     {role === 'ADMIN' ? '管理员' : '普通账号'}
                   </button>
@@ -905,7 +908,7 @@ export default function UsersPage() {
           </div>
           <DialogFooter>
             <DialogClose asChild>
-              <Button variant="outline">{tc('cancel')}</Button>
+              <Button variant="ghost">{tc('cancel')}</Button>
             </DialogClose>
             <Button onClick={handleEditUser} disabled={saving}>
               {saving ? tc('saving') : tc('saveChanges')}
@@ -952,7 +955,7 @@ export default function UsersPage() {
                     variant="ghost"
                     size="sm"
                     onClick={() => generateRandomPassword(false)}
-                    className="h-7 px-2 text-xs"
+                    data-dialog-tool="" className="px-2"
                   >
                     <RefreshCw className="w-3 h-3 mr-1" />
                     {tc('generate')}
@@ -962,8 +965,9 @@ export default function UsersPage() {
                       type="button"
                       variant="ghost"
                       size="sm"
+                      aria-label={tc('copy')}
                       onClick={() => copyPassword(passwordData.password)}
-                      className="h-7 px-2 text-xs"
+                      data-dialog-tool="" className="px-2"
                     >
                       {copiedPassword ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                     </Button>
@@ -982,8 +986,9 @@ export default function UsersPage() {
                 />
                 <button
                   type="button"
+                  aria-label={showPassword ? t('hidePassword') : t('showPassword')}
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  data-dialog-reveal="" className="text-muted-foreground hover:text-foreground"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -1003,8 +1008,9 @@ export default function UsersPage() {
                 />
                 <button
                   type="button"
+                  aria-label={showConfirmPassword ? t('hidePassword') : t('showPassword')}
                   onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  data-dialog-reveal="" className="text-muted-foreground hover:text-foreground"
                 >
                   {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -1014,7 +1020,7 @@ export default function UsersPage() {
           </div>
           <DialogFooter>
             <DialogClose asChild>
-              <Button variant="outline">{tc('cancel')}</Button>
+              <Button variant="ghost">{tc('cancel')}</Button>
             </DialogClose>
             <Button onClick={handleChangePassword} disabled={saving}>
               {saving ? t('changing') : t('changePasswordTitle')}
@@ -1099,7 +1105,7 @@ export default function UsersPage() {
           </div>
           <DialogFooter>
             <DialogClose asChild>
-              <Button variant="outline">{tc('close')}</Button>
+              <Button variant="ghost">{tc('close')}</Button>
             </DialogClose>
           </DialogFooter>
         </DialogContent>
@@ -1125,7 +1131,7 @@ export default function UsersPage() {
           )}
           <DialogFooter>
             <DialogClose asChild>
-              <Button variant="outline">{tc('cancel')}</Button>
+              <Button variant="ghost">{tc('cancel')}</Button>
             </DialogClose>
             <Button variant="destructive" onClick={handleDelete} disabled={saving}>
               {saving ? tc('deleting') : t('deleteUserButton')}

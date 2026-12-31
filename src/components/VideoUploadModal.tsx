@@ -574,7 +574,7 @@ export function VideoUploadModal({ isOpen, onClose, projectId, onUploadComplete,
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
-      <DialogContent className="sm:max-w-lg overflow-hidden" onPointerDownOutside={(e) => hasActiveUploads && e.preventDefault()}>
+      <DialogContent className="sm:max-w-lg" onPointerDownOutside={(e) => hasActiveUploads && e.preventDefault()}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Upload className="w-5 h-5 text-primary" />
@@ -767,9 +767,9 @@ export function VideoUploadModal({ isOpen, onClose, projectId, onUploadComplete,
           )}
 
           {/* Actions */}
-          <div className="flex justify-end gap-2 pt-2">
+          <div data-dialog-actions="" className="flex flex-wrap justify-end gap-2 pt-2">
             <Button
-              variant="outline"
+              variant="ghost"
               onClick={handleClose}
               disabled={hasActiveUploads}
             >

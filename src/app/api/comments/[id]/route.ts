@@ -140,7 +140,7 @@ export async function PATCH(
       comment.visibility === 'INTERNAL' ||
       comment.parent?.visibility === 'INTERNAL'
     ) {
-      const planDenied = await requireProjectCapability(project.id, 'internal_comments')
+      const planDenied = await requireProjectCapability(project.id, 'internal_comments', access)
       if (planDenied) return planDenied
     }
 
@@ -240,7 +240,7 @@ export async function DELETE(
       Boolean(await prisma.comment.count({ where: { parentId: id, visibility: 'INTERNAL' } }))
     if (internal) {
       if (!access.isAdmin) return notAvailable()
-      const denied = await requireProjectCapability(existingComment.projectId, 'internal_comments')
+      const denied = await requireProjectCapability(existingComment.projectId, 'internal_comments', access)
       if (denied) return denied
     }
 

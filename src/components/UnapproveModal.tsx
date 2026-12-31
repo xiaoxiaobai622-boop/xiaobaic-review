@@ -51,9 +51,9 @@ export function UnapproveModal({
           </div>
         </div>
 
-        <DialogFooter className="flex-col gap-2 sm:flex-row">
+        <DialogFooter className="max-sm:flex-col max-sm:items-stretch">
           <DialogClose asChild>
-            <Button variant="outline" disabled={processing}>
+            <Button variant="ghost" disabled={processing}>
               {tc('cancel')}
             </Button>
           </DialogClose>

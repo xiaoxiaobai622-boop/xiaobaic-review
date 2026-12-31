@@ -157,7 +157,9 @@ export async function PATCH(
     }
     data.name = name
   }
-  if (typeof body?.avatarUrl === 'string') data.avatarUrl = body.avatarUrl
+  if (body && Object.hasOwn(body, 'avatarUrl')) {
+    return NextResponse.json({ error: '请在团队设置中上传头像。' }, { status: 400 })
+  }
   if (Object.keys(data).length === 0) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 })
 
   const team = await prisma.team.update({ where: { id }, data })

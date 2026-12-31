@@ -558,7 +558,7 @@ function LoginForm() {
       <Dialog open={consentOpen} onOpenChange={(open) => { if (!open) cancelConsent() }}>
         <DialogContent
           hideClose
-          className="max-w-[400px] gap-0 rounded-xl bg-popover p-6"
+          className="max-w-[400px] gap-0"
           style={consentAnchor ? { left: consentAnchor.x, top: consentAnchor.y } : undefined}
         >
           <DialogHeader className="space-y-0">
@@ -569,8 +569,8 @@ function LoginForm() {
               })}
             </DialogTitle>
           </DialogHeader>
-          <DialogFooter className="mt-6 flex-row justify-end gap-2.5 sm:justify-end">
-            <Button type="button" variant="outline" className="h-10 min-w-[88px] rounded-lg" onClick={cancelConsent}>{tc('cancel')}</Button>
+          <DialogFooter className="mt-6">
+            <Button type="button" variant="ghost" className="h-10 min-w-[88px] rounded-lg" onClick={cancelConsent}>{tc('cancel')}</Button>
             <Button type="button" className="h-10 min-w-[120px] rounded-lg" onClick={confirmConsent}>{t('termsAgree')}</Button>
           </DialogFooter>
         </DialogContent>

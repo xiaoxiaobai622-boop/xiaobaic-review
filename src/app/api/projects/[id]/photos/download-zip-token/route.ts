@@ -24,7 +24,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (auth instanceof Response) return auth
   if (!auth.project.allowPhotoDownload) return photoForbidden()
 
-  const planDenied = await requireProjectCapability(id, 'asset_download')
+  const planDenied = await requireProjectCapability(id, 'asset_download', auth.access)
   if (planDenied) return planDenied
   const input = parsed.data
   const albumId = input.scope === 'project' ? undefined : input.albumId

@@ -1,20 +1,76 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
-import { Check, CircleDot, GitBranch, Info } from 'lucide-react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useEffect, useState } from 'react'
+import Link from 'next/link'
+import { ArrowUpRight, Check } from 'lucide-react'
 import { apiFetch } from '@/lib/api-client'
+import ui from '@/components/TeamSection.module.css'
 
 const steps = [
-  { name: '待审阅', description: '项目已创建，等待团队开始审阅。' },
-  { name: '审阅中', description: '团队成员正在查看视频并提交批注。' },
-  { name: '意见汇总完毕', description: '批注已整理，准备确认最终版本。' },
-  { name: '通过', description: '项目已完成审阅，可进入交付。' },
+  ['待审阅', '项目已创建，等待团队开始审阅。'],
+  ['审阅中', '团队成员查看视频，标注需要修改的地方。'],
+  ['意见汇总完毕', '批注已整理，准备确认最终版本。'],
+  ['通过', '审阅完成，可以交付。'],
 ]
 
 export default function TeamWorkflowPage() {
-  const [projects, setProjects] = useState<Array<{ status: string }>>([])
-  useEffect(() => { apiFetch('/api/projects').then(async (response) => { if (response.ok) setProjects((await response.json()).projects || []) }) }, [])
-  const approved = useMemo(() => projects.filter((project) => project.status === 'APPROVED').length, [projects])
-  return <div className="space-y-5"><div><h1 className="text-2xl font-semibold tracking-normal">流程管理</h1><p className="mt-1 text-sm text-muted-foreground">统一团队项目的审阅阶段和交付节奏。</p></div><Card><CardHeader><CardTitle className="flex items-center gap-2 text-base"><GitBranch className="h-4 w-4 text-primary" />默认审阅流程</CardTitle></CardHeader><CardContent><div className="space-y-0">{steps.map((step, index) => <div key={step.name} className="relative flex gap-4 pb-7 last:pb-0"><div className="relative flex w-8 shrink-0 justify-center"><span className={`z-10 flex h-8 w-8 items-center justify-center rounded-full border ${index === steps.length - 1 ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600' : 'border-primary/30 bg-primary-visible text-primary'}`}>{index === steps.length - 1 ? <Check className="h-4 w-4" /> : <CircleDot className="h-4 w-4" />}</span>{index < steps.length - 1 && <span className="absolute top-8 h-full w-px bg-border" aria-hidden="true" />}</div><div className="pt-1"><p className="text-sm font-medium">{step.name}</p><p className="mt-1 text-xs text-muted-foreground">{step.description}</p></div></div>)}</div></CardContent></Card><Card><CardHeader><CardTitle className="text-base">流程说明</CardTitle></CardHeader><CardContent><div className="flex gap-3 rounded-lg border border-border bg-muted/30 p-4"><Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><p className="text-sm leading-6 text-muted-foreground">这是当前团队的新建项目默认流程。项目状态会在项目管理和审阅页面中同步显示；已通过项目：<span className="font-medium text-foreground">{approved}</span> 个。</p></div></CardContent></Card></div>
+  const [approved, setApproved] = useState<number | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    apiFetch('/api/projects')
+      .then(async (response) => {
+        if (!response.ok) throw new Error()
+        const { projects = [] }: { projects?: { status: string }[] } = await response.json()
+        if (!cancelled) setApproved(projects.filter((project) => project.status === 'APPROVED').length)
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+  return (
+    <div className={ui.page}>
+      <header className={ui.header}>
+        <h1>流程管理</h1>
+        <Link href="/studio/team/projects?tab=status" className={ui.link}>
+          查看项目状态
+          <ArrowUpRight size={15} />
+        </Link>
+      </header>
+      <div className={ui.split}>
+        <section>
+          <h2>默认审阅流程</h2>
+          <ol className={ui.steps}>
+            {steps.map(([name, description], i) => (
+              <li key={name}>
+                <span aria-hidden="true">{i === steps.length - 1 ? <Check size={17} /> : i + 1}</span>
+                <div>
+                  <strong>{name}</strong>
+                  <p className={ui.note}>{description}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+        <aside>
+          <h2>已通过项目</h2>
+          <p className={ui.amount}>
+            {failed ? (
+              '暂时无法读取'
+            ) : approved === null ? (
+              '加载中…'
+            ) : (
+              <>
+                {approved} <span>个项目</span>
+              </>
+            )}
+          </p>
+          <p className={ui.note}>新建项目沿用默认审阅流程。项目状态会同步显示在项目管理和审阅页。</p>
+        </aside>
+      </div>
+    </div>
+  )
 }

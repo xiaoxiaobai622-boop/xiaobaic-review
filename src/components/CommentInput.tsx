@@ -4,7 +4,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { useTranslations } from 'next-intl'
 import { Button } from './ui/button'
 import { Textarea } from './ui/textarea'
-import { Clock, X, Paperclip, Pencil, ArrowRight, ArrowUpRight, Square, Globe, Users, ChevronDown, Check, Loader2 } from 'lucide-react'
+import { Clock, X, Paperclip, Pencil, ArrowRight, ArrowUpRight, Square, Globe, Users, ChevronDown, Check, Loader2, LockKeyhole } from 'lucide-react'
 import { CommentEmojiIcon, DrawAnnotationIcon, SendPlaneIcon } from './comment-composer-icons'
 import { formatTimecodeAs, formatTimeDisplay } from '@/lib/time-format'
 import { useTimeFormat } from '@/hooks/useTimeFormat'
@@ -1013,7 +1013,7 @@ export default function CommentInput({
                         <span className="flex items-center justify-between gap-2 font-medium">
                           <span>{label}</span>
                           {lockedInternal ? (
-                            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-300">企业版</span>
+                            <LockKeyhole role="img" aria-label="未开放" className="size-3.5 shrink-0 text-muted-foreground" />
                           ) : visibility === value ? (
                             <Check className="h-3.5 w-3.5 shrink-0" aria-hidden />
                           ) : null}

@@ -837,7 +837,7 @@ function ProfileContent() {
                         autoFocus
                       />
                       {phoneMethod === 'sms' && (
-                        <Button type="button" variant="outline" className="shrink-0" onClick={() => void selectPhoneMethod('sms')} disabled={phoneSubmitting || phoneCodeCooldown > 0}>
+                        <Button type="button" variant="outline" data-dialog-field="" className="shrink-0" onClick={() => void selectPhoneMethod('sms')} disabled={phoneSubmitting || phoneCodeCooldown > 0}>
                           {phoneCodeCooldown > 0 ? t('resendIn', { seconds: phoneCodeCooldown }) : ta('resendCode')}
                         </Button>
                       )}
@@ -871,7 +871,7 @@ function ProfileContent() {
                     <Label htmlFor="phone-new-code">{t('newPhoneCode')}</Label>
                     <div className="flex gap-2">
                       <Input id="phone-new-code" type="text" inputMode="numeric" maxLength={6} autoComplete="one-time-code" value={newPhoneCode} onChange={(event) => setNewPhoneCode(event.target.value.replace(/\D/g, ''))} placeholder={ta('invalidCode')} autoFocus />
-                      <Button type="button" variant="outline" className="shrink-0" onClick={() => void resendNewPhoneCode()} disabled={phoneSubmitting || newPhoneCodeCooldown > 0}>
+                      <Button type="button" variant="outline" data-dialog-field="" className="shrink-0" onClick={() => void resendNewPhoneCode()} disabled={phoneSubmitting || newPhoneCodeCooldown > 0}>
                         {newPhoneCodeCooldown > 0 ? t('resendIn', { seconds: newPhoneCodeCooldown }) : ta('resendCode')}
                       </Button>
                     </div>

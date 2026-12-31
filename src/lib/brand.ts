@@ -1,30 +1,19 @@
 import { BRAND } from '@/lib/marketing/brand'
-/**
- * The product mark, drawn (not referenced) so the same bytes serve the favicon
- * routes and the email PNG. `MARK_BODY` is the vector from the owner's chosen logo
- * pack (`01-blue-cyan-icon.svg`, six rounded slabs in blue→cyan) with its gradient
- * ids namespaced, so two marks on one page cannot collide. The palette is fixed by
- * design: the admin's accent colour never reaches the mark.
- */
-const MARK_BODY = `<defs><linearGradient id="lg0" x1=".12" y1="0" x2=".85" y2="1"><stop stop-color="#36a2d8" /><stop offset=".45" stop-color="#0A8DD0" /><stop offset="1" stop-color="#0b81bd" /></linearGradient><linearGradient id="lg1" x1=".12" y1="0" x2=".85" y2="1"><stop stop-color="#40c5d9" /><stop offset=".45" stop-color="#16B8D1" /><stop offset="1" stop-color="#16a7be" /></linearGradient><linearGradient id="lg2" x1=".12" y1="0" x2=".85" y2="1"><stop stop-color="#62d2c2" /><stop offset=".45" stop-color="#40C8B5" /><stop offset="1" stop-color="#3bb5a5" /></linearGradient><linearGradient id="lg3" x1=".12" y1="0" x2=".85" y2="1"><stop stop-color="#8bdfcf" /><stop offset=".45" stop-color="#71D8C5" /><stop offset="1" stop-color="#66c3b3" /></linearGradient><linearGradient id="lg4" x1=".12" y1="0" x2=".85" y2="1"><stop stop-color="#579dd8" /><stop offset=".45" stop-color="#3287D0" /><stop offset="1" stop-color="#2f7cbd" /></linearGradient><linearGradient id="lg5" x1=".12" y1="0" x2=".85" y2="1"><stop stop-color="#798adb" /><stop offset=".45" stop-color="#5B70D3" /><stop offset="1" stop-color="#5368c0" /></linearGradient></defs><path d="M110 34H149C158 34 162 43 156 50L134 77C131 81 127 83 122 83H86C77 83 73 74 79 67L101 40C104 36 106 34 110 34Z" fill="url(#lg0)" transform="rotate(0 128 128) translate(118 58) scale(.85) translate(-118 -58)" /><path d="M110 34H149C158 34 162 43 156 50L134 77C131 81 127 83 122 83H86C77 83 73 74 79 67L101 40C104 36 106 34 110 34Z" fill="url(#lg1)" transform="rotate(60 128 128) translate(118 58) scale(.85) translate(-118 -58)" /><path d="M110 34H149C158 34 162 43 156 50L134 77C131 81 127 83 122 83H86C77 83 73 74 79 67L101 40C104 36 106 34 110 34Z" fill="url(#lg2)" transform="rotate(120 128 128) translate(118 58) scale(.85) translate(-118 -58)" /><path d="M110 34H149C158 34 162 43 156 50L134 77C131 81 127 83 122 83H86C77 83 73 74 79 67L101 40C104 36 106 34 110 34Z" fill="url(#lg3)" transform="rotate(180 128 128) translate(118 58) scale(.85) translate(-118 -58)" /><path d="M110 34H149C158 34 162 43 156 50L134 77C131 81 127 83 122 83H86C77 83 73 74 79 67L101 40C104 36 106 34 110 34Z" fill="url(#lg4)" transform="rotate(240 128 128) translate(118 58) scale(.85) translate(-118 -58)" /><path d="M110 34H149C158 34 162 43 156 50L134 77C131 81 127 83 122 83H86C77 83 73 74 79 67L101 40C104 36 106 34 110 34Z" fill="url(#lg5)" transform="rotate(300 128 128) translate(118 58) scale(.85) translate(-118 -58)" />`
 
-/**
- * The same mark, scaled up to fill ~92% of the canvas (the artwork itself only
- * covers 71%, measured). Favicon and PWA slots render at 16–32px, where that
- * padding is the difference between a ring and a smudge; in-page marks and the
- * email logo keep the artwork's own breathing room.
- */
-const FAVICON_FILL = 0.92 / 0.707
+// Transparent product symbol. Keep the original brand colours in both themes.
+const MARK_BODY = '<path d="M52 144L78 84" stroke="#16CFC0" stroke-width="22" stroke-linecap="round" fill="none"/><path d="M86 148L128 52" stroke="#1F9BFF" stroke-width="22" stroke-linecap="round" fill="none"/><path d="M128 144L150 94" stroke="#2342D9" stroke-width="22" stroke-linecap="round" fill="none"/><path d="M166 32 Q169.6 48.4 186 52 Q169.6 55.6 166 72 Q162.4 55.6 146 52 Q162.4 48.4 166 32 Z" fill="#2342D9"/>'
 
-export function buildFaviconSvg(size: number): string {
-  return buildLogoSvg(size).replace(
-    MARK_BODY,
-    `<g transform="translate(128 128) scale(${FAVICON_FILL.toFixed(3)}) translate(-128 -128)">${MARK_BODY}</g>`,
-  )
+function renderMark(size: number, viewBox: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="${viewBox}" role="img" aria-label="${BRAND.zh}">${MARK_BODY}</svg>`
 }
 
 export function buildLogoSvg(size: number): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 256 256" role="img" aria-label="${BRAND.zh}">${MARK_BODY}</svg>`
+  return renderMark(size, '30 15 164 164')
+}
+
+export function buildFaviconSvg(size: number): string {
+  // Preserve the regular spacing for notification icons.
+  return size <= 64 ? renderMark(size, '39 21 149 149') : buildLogoSvg(size)
 }
 
 /**

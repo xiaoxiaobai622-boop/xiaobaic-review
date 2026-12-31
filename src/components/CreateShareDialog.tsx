@@ -171,7 +171,7 @@ export default function CreateShareDialog({ projectId, open, preset, target, ini
   const versions = toSorted(target?.versions ?? [], (a, b) => b.version - a.version)
 
   return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="w-[calc(100%-2rem)] max-w-[520px] gap-0 overflow-hidden !rounded-lg !p-0">
+    <DialogContent className="w-[calc(100%-2rem)] max-w-[520px] flex flex-col gap-0 !p-0">
       <DialogHeader className="border-b border-border px-6 py-5 pr-14">
         <DialogTitle>创建{preset === 'COLLECT' ? '收录' : preset === 'DELIVERY' ? '交付' : '审阅'}分享</DialogTitle>
         <DialogDescription>{target?.name || ''}</DialogDescription>
@@ -180,10 +180,10 @@ export default function CreateShareDialog({ projectId, open, preset, target, ini
         <div className="flex flex-col items-center text-center">{created.qrImage ? <Image src={created.qrImage} alt="分享二维码" width={208} height={208} unoptimized className="h-52 w-52 rounded-md border border-border bg-white p-2" /> : <span className={`flex h-12 w-12 items-center justify-center rounded-full ${created.copied === false ? 'bg-destructive/10 text-destructive' : 'bg-emerald-500/10 text-emerald-600'}`}><Check className="h-6 w-6" /></span>}<h3 className="mt-4 font-semibold">{created.qrImage ? '通过扫码分享' : created.copied === false ? '链接已创建，复制失败' : '通过链接分享'}</h3><p className="mt-1 text-sm text-muted-foreground">{created.qrImage ? '扫码即可打开分享页面' : created.copied === false ? '链接已创建成功，但复制到剪贴板失败。点下方“重试复制”即可，不会新建链接。' : '分享内容已复制到剪贴板'}</p></div>
         <p role="status" aria-live="polite" className="mt-2 min-h-4 text-center text-xs text-muted-foreground">{copied ? '已复制到剪贴板' : ''}</p>
         {created.qrImage ? <div className="mt-1 flex items-center gap-2 rounded-md border border-border bg-muted/30 p-2"><Link2 className="ml-1 h-4 w-4 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate text-xs">{created.url}</span><Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => void copy(created.url)} title="复制链接" aria-label="复制链接"><Copy className="h-4 w-4" /></Button></div> : <div className="mt-1 rounded-md border border-border bg-background p-3"><p className="whitespace-pre-wrap break-words text-sm leading-6 text-foreground">{created.copyText}</p><Button className="mt-3 h-9 w-full" onClick={() => void copy(created.copyText)}><Copy className="mr-2 h-4 w-4" />{created.copied === false ? '重试复制' : '复制'}</Button></div>}
-        <Button variant="outline" className="mt-4 w-full" onClick={() => onOpenChange(false)}>完成</Button>
+        <Button data-dialog-action="" variant="outline" className="mt-4 w-full" onClick={() => onOpenChange(false)}>完成</Button>
       </div> : <>
         <div className="border-b border-border px-6 py-3">
-          <div role="tablist" aria-label="分享方式" className="relative grid h-9 grid-cols-2 rounded-lg bg-muted p-1">
+          <div role="tablist" aria-label="分享方式" data-dialog-options="" className="relative grid grid-cols-2 rounded-lg bg-muted p-1">
             <span aria-hidden className={`absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-md bg-background shadow-sm transition-transform duration-200 ease-out motion-reduce:transition-none ${mode === 'copy' ? 'translate-x-full' : ''}`} />
             <button type="button" role="tab" aria-selected={mode === 'create'} onClick={() => setMode('create')} className={`relative z-10 inline-flex items-center justify-center gap-1.5 rounded-md text-sm font-medium transition-colors duration-200 ${mode === 'create' ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}`}>
               <Link2 className="h-4 w-4" />创建{label}链接
@@ -193,7 +193,7 @@ export default function CreateShareDialog({ projectId, open, preset, target, ini
             </button>
           </div>
         </div>
-        <div className="scrollbar-slim h-[min(430px,58vh)] overflow-y-auto">
+        <div className="scrollbar-slim min-h-[110px] max-h-[min(540px,58dvh)] overflow-y-auto overscroll-contain">
           <div key={mode} className="animate-share-panel px-6 py-5">
           {mode === 'copy' ? (
             existingLinks.length > 0 ? (
@@ -210,10 +210,10 @@ export default function CreateShareDialog({ projectId, open, preset, target, ini
                         <div className="truncate text-sm font-medium" title={link.name}>{link.name}</div>
                         <div className="mt-0.5 text-[11px] text-muted-foreground">{new Date(link.createdAt).toLocaleString()}</div>
                       </div>
-                      <Button variant="outline" size="sm" className="h-8 shrink-0 gap-1.5 px-2.5 text-xs" onClick={() => void copyLink(link)}>
+                      <Button variant="outline" size="sm" data-dialog-tool="" className="shrink-0 gap-1.5 px-2.5" onClick={() => void copyLink(link)}>
                         {copiedId === link.id ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}复制
                       </Button>
-                      <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" title="打开链接" aria-label={`打开 ${link.name}`} onClick={() => window.open(link.url, '_blank', 'noopener,noreferrer')}>
+                      <Button variant="ghost" size="icon" data-dialog-icon="" title="打开链接" aria-label={`打开 ${link.name}`} onClick={() => window.open(link.url, '_blank', 'noopener,noreferrer')}>
                         <ExternalLink className="h-4 w-4" />
                       </Button>
                     </li>
@@ -249,7 +249,7 @@ export default function CreateShareDialog({ projectId, open, preset, target, ini
           </>)}
           </div>
         </div>
-        <DialogFooter className="grid grid-cols-2 gap-2 border-t border-border bg-muted/20 px-6 py-4 sm:grid-cols-2">
+        <DialogFooter className="grid shrink-0 grid-cols-1 gap-2 border-t border-border/70 px-6 py-4 min-[400px]:grid-cols-2">
           <Button variant="outline" disabled={Boolean(submitting)} onClick={() => void create('qr')}>{submitting === 'qr' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <QrCode className="mr-2 h-4 w-4" />}创建二维码链接</Button>
           <Button disabled={Boolean(submitting)} onClick={() => void create('link')}>{submitting === 'link' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Link2 className="mr-2 h-4 w-4" />}创建并复制链接</Button>
         </DialogFooter>

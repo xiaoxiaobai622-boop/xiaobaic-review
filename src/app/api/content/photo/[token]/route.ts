@@ -70,7 +70,7 @@ export async function GET(
       return NextResponse.json({ error: photoMessages.downloadsNotAllowed || 'Photo downloads are not allowed' }, { status: 403 })
     }
     if (isDownload) {
-      const planDenied = await requireProjectCapability(verifiedToken.projectId, 'asset_download')
+      const planDenied = await requireProjectCapability(verifiedToken.projectId, 'asset_download', verifiedToken)
       if (planDenied) return planDenied
     }
 

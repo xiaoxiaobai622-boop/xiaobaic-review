@@ -74,7 +74,7 @@ function AccessRecordsDialog({ projectId, link, open, onOpenChange }: { projectI
   }, [open, load])
 
   return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="w-[calc(100%-2rem)] max-w-[560px] !rounded-lg">
+    <DialogContent className="w-[calc(100%-2rem)] max-w-[560px]">
       <DialogHeader>
         <DialogTitle>访问记录{link ? ` · ${link.name}` : ''}</DialogTitle>
         <DialogDescription>{!trackingEnabled ? '访问记录未开启，这条链接被打开时不会留下记录' : records && total > records.length ? `只统计通过这条链接打开的访问，共 ${total} 次，下面显示最新 ${records.length} 条` : '只统计通过这条链接打开的访问'}</DialogDescription>
@@ -170,7 +170,7 @@ function PermissionsDialog({ projectId, link, hideFeedback = false, open, onOpen
   }
 
   return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="w-[calc(100%-2rem)] max-w-[460px] !rounded-lg">
+    <DialogContent className="w-[calc(100%-2rem)] max-w-[460px]">
       <DialogHeader>
         <DialogTitle>更改链接权限</DialogTitle>
         <DialogDescription>{link?.name || ''} · 保存后已发出的访问令牌会失效，访客需要重新打开链接。</DialogDescription>
@@ -200,7 +200,7 @@ function PermissionsDialog({ projectId, link, hideFeedback = false, open, onOpen
       </div>
       {error && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
       <DialogFooter className="gap-2 sm:justify-end">
-        <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>取消</Button>
+        <Button variant="ghost" disabled={saving} onClick={() => onOpenChange(false)}>取消</Button>
         <Button disabled={saving} onClick={() => void save()}>
           {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}保存
         </Button>

@@ -1,5 +1,8 @@
 'use client'
 
+import { useDownloadRestriction } from '@/components/projects/DownloadPlanDialog'
+import { PLAN_ENTITLEMENT_ERROR_CODE } from '@/lib/plan-errors'
+
 import { appAlert, appConfirm } from '@/components/AppDialogProvider'
 
 import { useState, useEffect, useCallback } from 'react'
@@ -52,6 +55,7 @@ interface VideoAssetListProps {
 }
 
 export function VideoAssetList({ videoId, videoName, versionLabel, projectId, onAssetDeleted, refreshTrigger, defaultCollapsed = true }: VideoAssetListProps) {
+  const restrictDownload = useDownloadRestriction()
   const t = useTranslations('videos')
   const [assets, setAssets] = useState<VideoAsset[]>([])
   const [loading, setLoading] = useState(true)
@@ -200,23 +204,21 @@ export function VideoAssetList({ videoId, videoName, versionLabel, projectId, on
     document.body.removeChild(link)
   }
 
-  const handleDownload = async (assetId: string, _fileName: string) => {
-    // Generate download token in background without blocking UI
-    apiFetch(`/api/videos/${videoId}/assets/${assetId}/download-token`, {
-      method: 'POST'
-    })
-      .then(async (response) => {
-        if (!response.ok) {
-          throw new Error('Failed to generate download link')
-        }
-        return response.json()
-      })
-      .then(({ url }) => {
-        triggerDownload(url)
-      })
-      .catch(() => {
-        appAlert(t('failedToDownloadAsset'))
-      })
+  const downloadAsset = async (assetId: string, bulk = false) => {
+    const response = await apiFetch(`/api/videos/${videoId}/assets/${assetId}/download-token`, { method: 'POST' })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok || !data.url) {
+      if (restrictDownload && data.code === PLAN_ENTITLEMENT_ERROR_CODE) {
+        const asset = assets.find(item => item.id === assetId)
+        restrictDownload(bulk
+          ? { kind: 'files', count: selectedIds.size, bytes: 0 }
+          : { kind: 'file', name: asset?.originalFileName || asset?.fileName || '', bytes: Number(asset?.fileSize) })
+        return false
+      }
+      throw new Error(t('failedToDownloadAsset'))
+    }
+    triggerDownload(data.url)
+    return true
   }
 
   const handleSetThumbnail = async (assetId: string, fileName: string) => {
@@ -276,13 +278,11 @@ export function VideoAssetList({ videoId, videoName, versionLabel, projectId, on
   const handleBulkDownload = async () => {
     setBulkDownloading(true)
     for (const assetId of Array.from(selectedIds)) {
-      await new Promise<void>((resolve) => {
-        apiFetch(`/api/videos/${videoId}/assets/${assetId}/download-token`, { method: 'POST' })
-          .then(r => r.ok ? r.json() : Promise.reject())
-          .then(({ url }) => { triggerDownload(url) })
-          .catch(() => {})
-          .finally(resolve)
-      })
+      try {
+        if (!await downloadAsset(assetId, true)) break
+      } catch {
+        // Preserve partial download of the remaining available files.
+      }
     }
     setBulkDownloading(false)
   }
@@ -449,7 +449,7 @@ export function VideoAssetList({ videoId, videoName, versionLabel, projectId, on
                   type="button"
                   variant="ghost"
                   size="icon"
-                  onClick={() => handleDownload(asset.id, asset.fileName)}
+                  onClick={() => void downloadAsset(asset.id).catch(() => appAlert(t('failedToDownloadAsset')))}
                   title={t('downloadAsset')}
                 >
                   <Download className="h-4 w-4 text-primary" />

@@ -85,7 +85,7 @@ export async function POST(
     if (!visible) return NextResponse.json({ error: 'Asset not found' }, { status: 404 })
 
     if (mode !== 'view') {
-      const planDenied = await requireProjectCapability(project.id, 'asset_download')
+      const planDenied = await requireProjectCapability(project.id, 'asset_download', accessCheck)
       if (planDenied) return planDenied
     }
 

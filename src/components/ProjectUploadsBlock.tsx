@@ -1,5 +1,8 @@
 'use client'
 
+import { useDownloadRestriction } from '@/components/projects/DownloadPlanDialog'
+import { PLAN_ENTITLEMENT_ERROR_CODE } from '@/lib/plan-errors'
+
 import { appAlert, appConfirm } from '@/components/AppDialogProvider'
 
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, type ReactNode } from 'react'
@@ -288,6 +291,7 @@ function InlineVersionPanel({ open, id, children }: { open: boolean; id: string;
 }
 
 export default function ProjectUploadsBlock({ projectId, projectTitle, canPromote, refreshKey, onCountChange, videoTargets, folders, onRefreshProject }: ProjectUploadsBlockProps) {
+  const restrictDownload = useDownloadRestriction()
   const t = useTranslations('projects')
   const tc = useTranslations('common')
   const promotionMessage = useCollectionPromotionMessage(projectTitle)
@@ -362,7 +366,11 @@ export default function ProjectUploadsBlock({ projectId, projectTitle, canPromot
         { method: 'POST' }
       )
       if (!res.ok) {
-        logError('Download token request failed', await res.json().catch(() => ({})))
+        const data = await res.json().catch(() => ({}))
+        if (restrictDownload && data.code === PLAN_ENTITLEMENT_ERROR_CODE) {
+          return restrictDownload({ kind: 'file', name: upload.fileName, bytes: Number(upload.fileSize) })
+        }
+        logError('Download token request failed', data)
         return
       }
       const { url } = await res.json()
@@ -643,7 +651,14 @@ export default function ProjectUploadsBlock({ projectId, projectTitle, canPromot
           `/api/projects/${projectId}/project-uploads/${upload.id}/download-token`,
           { method: 'POST' }
         )
-        if (!res.ok) continue
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}))
+          if (restrictDownload && data.code === PLAN_ENTITLEMENT_ERROR_CODE) {
+            restrictDownload({ kind: 'files', count: selectedIds.size, bytes: 0 })
+            break
+          }
+          continue
+        }
         const { url } = await res.json()
         clickAnchorDownload(url)
         // Browsers will batch simultaneous downloads otherwise; small gap helps.
@@ -965,8 +980,8 @@ export default function ProjectUploadsBlock({ projectId, projectTitle, canPromot
                 {t('overwriteSkipped', { count: retainedPlan.value.skipped.length })}
               </p>
             )}
-            <div className="flex justify-end gap-2 pt-1">
-              <Button variant="outline" onClick={() => setOverwritePlan(null)} disabled={bulkOverwriting}>{tc('cancel')}</Button>
+            <div data-dialog-actions="" className="flex flex-wrap justify-end gap-2 pt-1">
+              <Button variant="ghost" onClick={() => setOverwritePlan(null)} disabled={bulkOverwriting}>{tc('cancel')}</Button>
               <Button onClick={confirmBulkOverwrite} disabled={bulkOverwriting || !overwritePlan?.matches.length}>
                 {bulkOverwriting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Replace className="h-4 w-4" />}
                 {bulkOverwriting
