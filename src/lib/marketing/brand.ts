@@ -11,7 +11,12 @@
  */
 const ZH = '一帧一画'
 const EN = 'FrameReview'
-const HOME_TITLE = `${ZH}｜在线视频审片与逐帧批注协作平台`
+// Join title segments without rewriting punctuation inside user-provided names.
+export function pageTitle(...parts: string[]): string {
+  return parts.join('_')
+}
+
+const HOME_TITLE = pageTitle(ZH, '在线视频审片与逐帧批注协作平台')
 
 export const BRAND = {
   zh: ZH,
@@ -20,7 +25,7 @@ export const BRAND = {
   ogImage: '/og/brand-1200x630.png?v=2f5027db',
   tabTitle: HOME_TITLE,
   homeTitle: HOME_TITLE,
-  titleTemplate: `%s | ${ZH}`,
+  titleTemplate: pageTitle('%s', ZH),
   description: `${ZH}是面向影视团队的在线审片、版本管理与素材收录平台`,
   icpNumber: '桂ICP备2026022852号-1',
   /**
@@ -66,7 +71,7 @@ export function displayBrand(configured: string | null | undefined, locale: stri
 }
 
 /** 静态分享预览只使用公开品牌信息，避免泄露受保护项目的名称或封面。 */
-const SHARE_TITLE = `${ZH} - 不负每一帧热爱`
+const SHARE_TITLE = pageTitle(ZH, '不负每一帧热爱')
 export const SHARE_METADATA = {
   title: { absolute: SHARE_TITLE },
   description: BRAND.description,

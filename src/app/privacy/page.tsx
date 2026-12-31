@@ -4,9 +4,9 @@ import { BrandLd } from '@/components/marketing/BrandLd'
 
 import type { Metadata } from 'next'
 import { JsonLd } from '@/components/marketing/JsonLd'
-import { BRAND } from '@/lib/marketing/brand'
+import { BRAND, pageTitle } from '@/lib/marketing/brand'
 
-const TITLE = `隐私政策：个人信息收集、使用与保护 | ${BRAND.zh}`
+const TITLE = pageTitle('隐私政策：个人信息收集、使用与保护', BRAND.zh)
 const DESCRIPTION = `${BRAND.zh}隐私政策：说明平台收集的账号信息、上传内容、设备与日志信息，用于登录验证、视频转码与审片协作、安全防护和服务改进；数据存储于中国大陆服务器，您可查询、更正、删除个人信息或申请注销账号，我们会在 30 日内答复。政策同时说明 Cookie 用途、未成年人保护与更新方式。`
 
 export async function generateMetadata(): Promise<Metadata> {

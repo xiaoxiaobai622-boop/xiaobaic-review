@@ -1,15 +1,15 @@
 'use client'
 
 import { useEffect } from 'react'
-import { BRAND } from '@/lib/marketing/brand'
+import { BRAND, pageTitle } from '@/lib/marketing/brand'
 
 // 后台页面是客户端组件，拿不到 Next 的 metadata；标签页标题在这里跟着页面/项目走。
 // 离开时只在标题仍是我们写的那条时才还原，避免把下一页自己的 title 盖回去。
 export function useStudioTitle(title?: string | null) {
   useEffect(() => {
     const name = title?.trim()
-    // 后台标签页用「页面/项目名 - 品牌名」；根 metadata 的 SEO 标题模板不动。
-    const next = name ? `${name} - ${BRAND.zh}` : BRAND.tabTitle
+    // 后台标签页用「页面/项目名_品牌名」；根 metadata 的 SEO 标题模板不动。
+    const next = name ? pageTitle(name, BRAND.zh) : BRAND.tabTitle
     const apply = () => {
       if (document.title !== next) document.title = next
     }

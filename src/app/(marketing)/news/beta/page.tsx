@@ -1,7 +1,7 @@
 import { BrandText } from '@/components/BrandText'
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { BRAND } from '@/lib/marketing/brand'
+import { BRAND, pageTitle } from '@/lib/marketing/brand'
 import { getSiteUrlFromRequest } from '@/lib/marketing/site-url'
 import { JsonLd } from '@/components/marketing/JsonLd'
 import MarketingCta from '@/components/marketing/MarketingCta'
@@ -19,12 +19,12 @@ export async function generateMetadata(): Promise<Metadata> {
   const site = await getSiteUrlFromRequest()
   const url = `${site}/news/beta`
   return {
-    title: { absolute: `${BRAND.zh}套餐说明` },
+    title: { absolute: pageTitle(BRAND.zh, '套餐说明') },
     description: DESCRIPTION,
     alternates: { canonical: url },
     openGraph: {
       type: 'article',
-      title: `${BRAND.zh}套餐说明`,
+      title: pageTitle(BRAND.zh, '套餐说明'),
       description: DESCRIPTION,
       url,
       publishedTime: '2026-10-20',

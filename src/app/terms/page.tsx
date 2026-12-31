@@ -4,9 +4,9 @@ import { BrandLd } from '@/components/marketing/BrandLd'
 
 import type { Metadata } from 'next'
 import { JsonLd } from '@/components/marketing/JsonLd'
-import { BRAND } from '@/lib/marketing/brand'
+import { BRAND, pageTitle } from '@/lib/marketing/brand'
 
-const TITLE = `用户服务协议：账号、内容与服务责任 | ${BRAND.zh}`
+const TITLE = pageTitle('用户服务协议：账号、内容与服务责任', BRAND.zh)
 const DESCRIPTION = `${BRAND.zh}用户服务协议：说明账号注册与登录、上传内容的权利与责任、审片链接与分享权限的使用规则、知识产权归属、服务变更与终止条件。继续使用平台即表示同意本协议与隐私政策；注销请求会在 30 日内处理并答复，重要变更提前公示，并附个人信息保护与免责声明。`
 
 export async function generateMetadata(): Promise<Metadata> {

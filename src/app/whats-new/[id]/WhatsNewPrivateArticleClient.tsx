@@ -20,7 +20,7 @@ import {
   WHATS_NEW_READ_EVENT,
   type WhatsNewReadEventDetail,
 } from '@/lib/announcements/whats-new-events'
-import { BRAND } from '@/lib/marketing/brand'
+import { BRAND, pageTitle } from '@/lib/marketing/brand'
 import { cn } from '@/lib/utils'
 import styles from '@/components/announcements/rich-text.module.css'
 
@@ -126,7 +126,7 @@ function PrivateArticleInner({ id }: { id: string }) {
     if (view !== 'ready' || !item) return
     setPageUrl(window.location.href)
     previousTitleRef.current = document.title
-    document.title = `${BRAND.zh} · 新增功能 · ${item.title}`
+    document.title = pageTitle(BRAND.zh, '新增功能', item.title)
     return () => {
       if (previousTitleRef.current !== null) document.title = previousTitleRef.current
     }

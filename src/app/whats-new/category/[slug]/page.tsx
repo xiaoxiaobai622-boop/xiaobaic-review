@@ -9,7 +9,7 @@ import {
   isAnnouncementCategorySlug,
 } from '@/lib/announcements/categories'
 import { listPublicReleaseArticles } from '@/lib/announcements/public-whats-new'
-import { BRAND } from '@/lib/marketing/brand'
+import { BRAND, pageTitle } from '@/lib/marketing/brand'
 import { getSiteUrlFromRequest } from '@/lib/marketing/site-url'
 
 type Props = { params: Promise<{ slug: string }> }
@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const site = await getSiteUrlFromRequest()
   const url = `${site}/whats-new/category/${slug}`
   const label = ANNOUNCEMENT_CATEGORY_LABELS[slug]
-  const title = `${label} · 产品更新与版本说明`
+  const title = pageTitle(label, '产品更新与版本说明')
   const description = `${label}分类下的公开产品更新日志汇总，记录在线视频审片、逐帧批注、版本管理与审片交付权限的功能迭代与说明。`
   return {
     metadataBase: new URL(site),

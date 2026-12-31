@@ -67,7 +67,7 @@ const has = (b, re, label) => report(re.test(b), label)
 for (const p of [...PAGES.map(x => ({ ...x, kind: 'page' })), ...HUBS.map(path => ({ path, kind: 'hub' }))]) {
   const { status, body } = await html(p.path)
   if (status !== 200) { report(false, `${p.path} 返回 ${status}（期望 200）`); continue }
-  has(body, /<title>.*\| 一帧一画<\/title>/, `${p.path} title 含品牌后缀`)
+  has(body, /<title>[^<]+_一帧一画<\/title>/, `${p.path} title 含品牌后缀`)
   has(body, /<meta name="description" content="[^"]{20,}"/, `${p.path} description ≥20 字`)
   // React 把 <link> 渲染成自闭合 `/>`，所以收尾两种写法都收。SITE+path 仍是字面量全等。
   has(body, new RegExp(`<link rel="canonical" href="${esc(SITE)}${esc(p.path)}"\\/?>`), `${p.path} canonical 用 SITE 前缀`)
@@ -152,7 +152,7 @@ for (const p of ['/terms', '/privacy']) {
 const home = await html('/')
 report(home.status === 200 && /"@type":"Organization"/.test(home.body), '首页有 Organization 节点')
 const homeTitle = home.body.match(/<title>([^<]*)<\/title>/)?.[1] ?? ''
-report(homeTitle === '一帧一画｜在线视频审片与逐帧批注协作平台', `首页 title 品牌词前置（实测「${homeTitle}」）`)
+report(homeTitle === '一帧一画_在线视频审片与逐帧批注协作平台', `首页 title 品牌词前置（实测「${homeTitle}」）`)
 // 首页此前整页没有 canonical 也没有 og:*（www 与 apex 两份 200 同内容，没有主 URL 信号）。
 // 根路径 canonical 被 Next 归一成**不带尾斜杠**（线上实测 `https://vidx.cn`），断言就按这个形判；
 // sitemap 的首页那条必须跟它一模一样，差一个斜号等于给同一个页面两个地址。
@@ -191,7 +191,7 @@ for (const p of HUBS) {
 for (const p of PAGES) {
   const { body } = await html(p.path)
   report(/"@type":"BreadcrumbList"/.test(body), `${p.path} 有 BreadcrumbList 节点`)
-  // 长标题要带品类词，不能只是导航里那几个字（「逐帧批注 | 一帧一画」）。
+  // 长标题要带品类词，不能只是导航里那几个字（「逐帧批注_一帧一画」）。
   const t = body.match(/<title>([^<]*)<\/title>/)?.[1] ?? ''
   report([...t].length >= 18, `${p.path} title 是带品类词的长标题（实测「${t}」）`)
 }
