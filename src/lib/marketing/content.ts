@@ -1,3 +1,4 @@
+import { BRAND } from './brand'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -281,7 +282,8 @@ export function renderBlocks(body: string, help?: { callouts: Record<'NOTE' | 'T
 
 /** 同步：解析 + 校验 + 渲染一篇。计划里的 async 版本是为了 `await import('marked')`，现在不需要。 */
 function parseDoc(file: string): MarketingDoc {
-  const raw = readFileSync(join(DIR, file), 'utf8')
+  // 仅展开营销文稿中的品牌占位符，正文和前言使用同一名称。
+  const raw = readFileSync(join(DIR, file), 'utf8').replaceAll('{{brand}}', BRAND.zh)
   const { meta, body, lineOffset } = splitFrontmatter(raw, file)
   const doc = validate(meta, file)
   assertSubset(body, lineOffset, file)

@@ -1,5 +1,6 @@
 'use client'
 
+import { useStudioTitle } from '@/lib/use-studio-title'
 import { type TeamGiftInfo, giftedPlanLabel } from '@/lib/beta-gift'
 import { useBetaGiftBoundary } from '@/hooks/useBetaGiftBoundary'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -219,6 +220,7 @@ function PersonalInfoPanel({ team, onSaved }: { team: TeamData; onSaved?: () => 
 }
 
 export default function TeamPage() {
+  useStudioTitle('团队管理')
   const { user } = useAuth()
   const searchParams = useSearchParams()
   const tab = searchParams?.get('tab') || 'overview'

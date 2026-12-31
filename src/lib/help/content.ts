@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/marketing/brand'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { cache } from 'react'
@@ -44,7 +45,7 @@ const readHelp = cache(function readHelp(locale: HelpLocale): Library {
     if (!parsed.success) throw new Error(`${locale}/${file}: invalid help frontmatter\n${parsed.error.message}`)
     const data = parsed.data
     if (file !== `${data.category}--${data.slug}.md`) throw new Error(`${file}: category and slug must match its filename`)
-    if ([data.title, data.seoTitle, data.description, data.h1].some(value => /逐帧审阅|FrameReview|ViTransfer/i.test(value))) throw new Error(`${file}: reserved brand name in search metadata`)
+    if ([data.title, data.seoTitle, data.description, data.h1].some(value => value.includes(BRAND.zh) || value.includes(BRAND.en) || /ViTransfer/i.test(value))) throw new Error(`${file}: reserved brand name in search metadata`)
     assertSubset(body, lineOffset, file, true)
     const sections = toSections(body, data.sections, file).map(({ heading, html }) => ({
       id: markdownHeadingId(heading), heading, text: plainText(html),

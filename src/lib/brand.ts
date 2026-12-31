@@ -1,5 +1,6 @@
+import { BRAND } from '@/lib/marketing/brand'
 /**
- * The 逐帧审阅 mark, drawn (not referenced) so the same bytes serve the favicon
+ * The product mark, drawn (not referenced) so the same bytes serve the favicon
  * routes and the email PNG. `MARK_BODY` is the vector from the owner's chosen logo
  * pack (`01-blue-cyan-icon.svg`, six rounded slabs in blue→cyan) with its gradient
  * ids namespaced, so two marks on one page cannot collide. The palette is fixed by
@@ -23,7 +24,7 @@ export function buildFaviconSvg(size: number): string {
 }
 
 export function buildLogoSvg(size: number): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 256 256" role="img" aria-label="逐帧审阅">${MARK_BODY}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 256 256" role="img" aria-label="${BRAND.zh}">${MARK_BODY}</svg>`
 }
 
 /**

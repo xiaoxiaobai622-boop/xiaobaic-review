@@ -1,5 +1,6 @@
 'use client'
 
+import { displayBrand } from '@/lib/marketing/brand'
 import { appConfirm } from '@/components/AppDialogProvider'
 
 import { useState, useEffect, useCallback } from 'react'
@@ -217,7 +218,7 @@ export default function GlobalSettingsPage() {
     setLanguage(data.language || 'zh')
     setDefaultTheme(data.defaultTheme || 'dark')
     setAccentColor(data.accentColor || 'blue')
-    setCompanyName(data.companyName || '')
+    setCompanyName(data.companyName ? displayBrand(data.companyName, data.language || 'zh') : '')
     setBrandingLogoPath(data.brandingLogoPath || null)
     setBrandingLogoPreview(data.brandingLogoPath ? `/api/branding/logo?ts=${Date.now()}` : null)
     setPendingLogoFile(null)
@@ -731,7 +732,7 @@ export default function GlobalSettingsPage() {
         smtpPassword: smtpPassword || null,
         smtpFromAddress: smtpFromAddress || null,
         smtpSecure: smtpSecure || 'STARTTLS',
-        companyName: companyName || 'FrameReview',
+        companyName: displayBrand(companyName, language),
         accentColor: accentColor || 'blue',
       }
 

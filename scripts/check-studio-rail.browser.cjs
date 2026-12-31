@@ -19,7 +19,7 @@ async (host) => {
     await page.addInitScript(() => localStorage.setItem('vitransfer_active_team_id', 'nav-team'))
     await page.goto(`${origin}/studio/desktop`)
     await page.getByRole('heading', { level: 1 }).waitFor()
-    check(await page.locator('#main-content').evaluate(e => e.textContent.includes('逐帧审阅桌面客户端')), 'desktop page must render for the fixture user')
+    check(await page.locator('#main-content').evaluate(e => e.textContent.includes('一帧一画桌面客户端')), 'desktop page must render for the fixture user')
 
     const bell = page.getByRole('button', { name: /通知/ })
     await bell.click()

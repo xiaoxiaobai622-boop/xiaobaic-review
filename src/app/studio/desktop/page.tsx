@@ -1,3 +1,4 @@
+import { BRAND } from '@/lib/marketing/brand'
 import { Apple, Globe, MonitorDown, ShieldCheck } from 'lucide-react'
 import Link from 'next/link'
 import BrandLogo from '@/components/BrandLogo'
@@ -37,7 +38,7 @@ export default async function DesktopClientPage() {
             <span className="flex h-[64px] w-[64px] items-center justify-center overflow-hidden rounded-[16px] border border-border bg-card px-3 shadow-elevation-sm">
               <BrandLogo size={38} className="max-w-full object-contain" ariaHidden />
             </span>
-            <h1 className="mt-4 text-[28px] font-semibold leading-tight tracking-tight text-foreground">逐帧审阅桌面客户端</h1>
+            <h1 className="mt-4 text-[28px] font-semibold leading-tight tracking-tight text-foreground">{BRAND.zh}桌面客户端</h1>
             <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
               和浏览器里打开的是同一个站点，装到 Windows 或 macOS 上常驻：关窗口不退出，批注回复弹系统通知；Windows 版发新版可自己更新。
             </p>
@@ -118,7 +119,7 @@ export default async function DesktopClientPage() {
               <p className="mt-1 text-xs text-muted-foreground">这四件事和浏览器里不一样，装完值得知道。</p>
               <div className="mt-4 grid gap-x-8 gap-y-5 sm:grid-cols-2">
                 {[
-                  ['关窗口不是退出', '窗口收进系统托盘（macOS 收进菜单栏）；要真退出走托盘或菜单里的「退出逐帧审阅」。'],
+                  ['关窗口不是退出', `窗口收进系统托盘（macOS 收进菜单栏）；要真退出走托盘或菜单里的「退出${BRAND.zh}」。`],
                   ['开机自启', '在应用菜单里勾上，之后开机自动在托盘待着。'],
                   ['批注回复提醒', '同事回复你的批注时弹系统通知，不用开着窗口。'],
                   ['自动更新', 'Windows 下客户端会自己检查并安装新版本；macOS 未签名版暂需重新下载安装包。'],

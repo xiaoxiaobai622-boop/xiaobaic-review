@@ -1,3 +1,4 @@
+import { displayBrand } from '@/lib/marketing/brand'
 import nodemailer from 'nodemailer'
 import { prisma } from './db'
 import { decrypt } from './encryption'
@@ -675,7 +676,7 @@ export async function sendEmail({
     const transporter = await createTransporter()
 
     const fromAddress = settings.smtpFromAddress || settings.smtpUsername || 'noreply@vidx.cn'
-    const companyName = sanitizeEmailHeader(settings.companyName || 'FrameReview')
+    const companyName = sanitizeEmailHeader(displayBrand(settings.companyName, settings.language))
 
     const info = await transporter.sendMail({
       from: `"${companyName}" <${fromAddress}>`,
@@ -755,7 +756,7 @@ export async function sendNewVersionEmail({
   locale?: string
 }) {
   const settings = await getEmailSettings()
-  const companyName = settings.companyName || 'FrameReview'
+  const companyName = displayBrand(settings.companyName, localeOverride || settings.language || 'en')
   const brand = getEmailBrand(settings.accentColor)
   const brandingLogoUrl = buildBrandingLogoUrl(settings)
 
@@ -840,7 +841,7 @@ export async function sendProjectApprovedEmail({
   locale?: string
 }) {
   const settings = await getEmailSettings()
-  const companyName = settings.companyName || 'FrameReview'
+  const companyName = displayBrand(settings.companyName, localeOverride || settings.language || 'en')
   const brand = getEmailBrand(settings.accentColor)
   const brandingLogoUrl = buildBrandingLogoUrl(settings)
 
@@ -950,7 +951,7 @@ export async function sendCommentNotificationEmail({
   locale?: string
 }) {
   const settings = await getEmailSettings()
-  const companyName = settings.companyName || 'FrameReview'
+  const companyName = displayBrand(settings.companyName, localeOverride || settings.language || 'en')
   const brand = getEmailBrand(settings.accentColor)
   const brandingLogoUrl = buildBrandingLogoUrl(settings)
 
@@ -1045,7 +1046,7 @@ export async function sendAdminCommentNotificationEmail({
   attachmentNames?: string[]
 }) {
   const settings = await getEmailSettings()
-  const companyName = settings.companyName || 'FrameReview'
+  const companyName = displayBrand(settings.companyName, settings.language || 'en')
   const brand = getEmailBrand(settings.accentColor)
   const brandingLogoUrl = buildBrandingLogoUrl(settings)
 
@@ -1118,7 +1119,7 @@ export async function sendAdminProjectApprovedEmail({
   isApproval?: boolean
 }) {
   const settings = await getEmailSettings()
-  const companyName = settings.companyName || 'FrameReview'
+  const companyName = displayBrand(settings.companyName, settings.language || 'en')
   const appDomain = settings.appDomain
   const brand = getEmailBrand(settings.accentColor)
   const brandingLogoUrl = buildBrandingLogoUrl(settings)
@@ -1208,7 +1209,7 @@ export async function sendProjectGeneralNotificationEmail({
   locale?: string
 }) {
   const settings = await getEmailSettings()
-  const companyName = settings.companyName || 'FrameReview'
+  const companyName = displayBrand(settings.companyName, localeOverride || settings.language || 'en')
   const brand = getEmailBrand(settings.accentColor)
   const brandingLogoUrl = buildBrandingLogoUrl(settings)
 
@@ -1295,7 +1296,7 @@ export async function sendPasswordEmail({
   locale?: string
 }) {
   const settings = await getEmailSettings()
-  const companyName = settings.companyName || 'FrameReview'
+  const companyName = displayBrand(settings.companyName, localeOverride || settings.language || 'en')
   const brand = getEmailBrand(settings.accentColor)
   const brandingLogoUrl = buildBrandingLogoUrl(settings)
 
@@ -1353,7 +1354,7 @@ export async function sendPasswordResetEmail({
   resetUrl: string
 }) {
   const settings = await getEmailSettings()
-  const companyName = settings.companyName || 'FrameReview'
+  const companyName = displayBrand(settings.companyName, settings.language || 'en')
   const brand = getEmailBrand(settings.accentColor)
   const brandingLogoUrl = buildBrandingLogoUrl(settings)
 
@@ -1409,7 +1410,7 @@ export async function sendDueDateReminderEmail({
   reminderType: string
 }) {
   const settings = await getEmailSettings()
-  const companyName = settings.companyName || 'FrameReview'
+  const companyName = displayBrand(settings.companyName, settings.language || 'en')
   const brand = getEmailBrand(settings.accentColor)
   const brandingLogoUrl = buildBrandingLogoUrl(settings)
 
@@ -1465,7 +1466,7 @@ export async function testEmailConnection(testEmail: string, customConfig?: any)
     await transporter.verify()
 
     const html = renderEmailShell({
-      companyName: settings.companyName || 'FrameReview',
+      companyName: displayBrand(settings.companyName, locale),
       title: smtpTestMessages.title || 'SMTP Test Succeeded',
       subtitle: smtpTestMessages.subtitle || 'Email sending is working',
       preheader: smtpTestMessages.preheader || 'SMTP configuration is working',
@@ -1529,7 +1530,7 @@ export async function sendAdminClientUploadEmail({
   fileNames: string[]
 }) {
   const settings = await getEmailSettings()
-  const companyName = settings.companyName || 'FrameReview'
+  const companyName = displayBrand(settings.companyName, settings.language || 'en')
   const appDomain = settings.appDomain
   const brand = getEmailBrand(settings.accentColor)
   const brandingLogoUrl = buildBrandingLogoUrl(settings)

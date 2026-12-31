@@ -58,7 +58,7 @@ export async function BrandLd() {
           inLanguage: 'zh-CN',
           keywords: BRAND.keywords.join(', '),
           featureList: [...BRAND_FEATURES],
-          image: `${site}/og/brand-1200x630.png`,
+          image: `${site}${BRAND.ogImage}`,
           publisher: { '@id': orgId },
         }}
       />

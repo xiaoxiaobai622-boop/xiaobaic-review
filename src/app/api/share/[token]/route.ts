@@ -1,3 +1,4 @@
+import { displayBrand } from '@/lib/marketing/brand'
 import { photoScopeWhere } from '@/lib/photo-policy'
 import { isLocal1080AllowedForDimensions } from '@/lib/playback-quality'
 import { NextRequest, NextResponse } from 'next/server'
@@ -454,7 +455,7 @@ export async function GET(
       ...(isGuest ? {} : { smtpConfigured }),
 
       settings: {
-        companyName: globalSettings?.companyName || 'Studio',
+        companyName: globalSettings?.companyName ? displayBrand(globalSettings.companyName) : 'Studio',
         defaultPreviewResolution: globalSettings?.defaultPreviewResolution || '720p',
         maxCommentAttachments: globalSettings?.maxCommentAttachments ?? 10,
         maxReverseShareFiles: globalSettings?.maxReverseShareFiles ?? 10,

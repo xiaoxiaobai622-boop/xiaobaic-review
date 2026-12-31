@@ -5,7 +5,7 @@ import { getSiteUrlFromRequest } from '@/lib/marketing/site-url'
 import { JsonLd } from '@/components/marketing/JsonLd'
 import MarketingCta from '@/components/marketing/MarketingCta'
 
-const DESCRIPTION = '逐帧审阅按团队提供免费版和企业版。免费版支持 720P 逐帧审阅、分享和公开批注。企业版支持 1080P、原画质、下载和内部评论。'
+const DESCRIPTION = `${BRAND.zh}按团队提供免费版和企业版。免费版支持 720P 逐帧审阅、分享和公开批注。企业版支持 1080P、原画质、下载和内部评论。`
 const INTRO = '新建团队默认使用免费版。需要高清审阅、原画质、下载或内部评论时，请在团队管理的「套餐与权益」中联系客服开通企业版。'
 const UPDATED_ON = '2026-12-27'
 const FAQ = [
@@ -18,17 +18,17 @@ export async function generateMetadata(): Promise<Metadata> {
   const site = await getSiteUrlFromRequest()
   const url = `${site}/news/beta`
   return {
-    title: '逐帧审阅套餐说明',
+    title: { absolute: `${BRAND.zh}套餐说明` },
     description: DESCRIPTION,
     alternates: { canonical: url },
     openGraph: {
       type: 'article',
-      title: '逐帧审阅套餐说明',
+      title: `${BRAND.zh}套餐说明`,
       description: DESCRIPTION,
       url,
       publishedTime: '2026-10-20',
       modifiedTime: UPDATED_ON,
-      images: [{ url: '/og/brand-1200x630.png', width: 1200, height: 630, alt: BRAND.zh }],
+      images: [{ url: BRAND.ogImage, width: 1200, height: 630, alt: BRAND.zh }],
     },
     robots: { index: true, follow: true },
   }
@@ -50,11 +50,11 @@ export default async function BetaAnnouncementPage() {
           </div>
 
           <h1 className="mt-5 text-balance text-3xl font-bold leading-snug text-[#171a20] sm:text-4xl">
-            <span className="whitespace-nowrap">逐帧审阅</span>免费版与企业版
+            <span className="whitespace-nowrap">{BRAND.zh}</span>免费版与企业版
           </h1>
 
           <p className="mt-5 max-w-2xl text-base leading-8 text-[#3f4550] sm:text-[17px]">
-            {INTRO} 感谢每一位参与和支持逐帧审阅的用户，欢迎你和我们已有团队的权益。
+            {INTRO} 感谢每一位参与和支持{BRAND.zh}的用户，欢迎你和我们已有团队的权益。
           </p>
 
           <div className="mt-5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-[#6f7580]">
@@ -102,8 +102,8 @@ export default async function BetaAnnouncementPage() {
           <p className="text-sm text-[#6f7580]">更新于 <time dateTime={UPDATED_ON}>{UPDATED_ON}</time>。</p>
 
           <p className="border-t border-[#eef0f3] pt-6">
-            感谢每一位参与和支持逐帧审阅的用户。<br />
-            <strong className="font-semibold text-[#171a20]">逐帧审阅，与每一帧共同进步。</strong>
+            感谢每一位参与和支持{BRAND.zh}的用户。<br />
+            <strong className="font-semibold text-[#171a20]">{BRAND.zh}，与每一帧共同进步。</strong>
           </p>
         </div>
 
@@ -119,8 +119,8 @@ export default async function BetaAnnouncementPage() {
             '@context': 'https://schema.org',
             '@type': 'Article',
             '@id': `${url}#article`,
-            headline: '逐帧审阅免费版与企业版',
-            name: '逐帧审阅套餐说明',
+            headline: `${BRAND.zh}免费版与企业版`,
+            name: `${BRAND.zh}套餐说明`,
             description: DESCRIPTION,
             inLanguage: 'zh-CN',
             datePublished: '2026-10-20',

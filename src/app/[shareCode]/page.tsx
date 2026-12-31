@@ -1,3 +1,4 @@
+import { getShareMetadata } from '@/lib/marketing/site-url'
 import type { Metadata } from 'next'
 import { headers } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
@@ -10,8 +11,8 @@ export const dynamic = 'force-dynamic'
 // robots metadata is replaced wholesale per level, so `follow` has to be
 // restated next to `index`. A share code is a visitor's front door, not a page
 // to rank, and no robots.txt prefix can cover a one-segment path.
-export const metadata: Metadata = {
-  robots: { index: false, follow: true },
+export async function generateMetadata(): Promise<Metadata> {
+  return getShareMetadata(true)
 }
 
 /**

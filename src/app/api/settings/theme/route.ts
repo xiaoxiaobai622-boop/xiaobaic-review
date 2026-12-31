@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { displayBrand } from '@/lib/marketing/brand'
 import { prisma } from '@/lib/db'
 
 export const runtime = 'nodejs'
@@ -19,7 +20,7 @@ export async function GET() {
       defaultTheme: settings?.defaultTheme || 'dark',
       accentColor: settings?.accentColor || 'blue',
       brandingLogoPath: settings?.brandingLogoPath || null,
-      companyName: settings?.companyName || '工作室',
+      companyName: settings?.companyName ? displayBrand(settings.companyName) : '工作室',
     })
   } catch {
     // Default values on error

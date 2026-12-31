@@ -40,7 +40,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     ? article.imageUrl.startsWith('http')
       ? article.imageUrl
       : `${site}${article.imageUrl}`
-    : `${site}/og/brand-1200x630.png`
+    : `${site}${BRAND.ogImage}`
 
   return {
     metadataBase: new URL(site),
@@ -224,7 +224,7 @@ export default async function WhatsNewArticlePage({ params }: Props) {
             ? article.imageUrl.startsWith('http')
               ? article.imageUrl
               : `${site}${article.imageUrl}`
-            : `${site}/og/brand-1200x630.png`,
+            : `${site}${BRAND.ogImage}`,
           url,
         }}
       />

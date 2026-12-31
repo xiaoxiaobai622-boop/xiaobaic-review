@@ -1,7 +1,7 @@
 {
-  "name": "逐帧审阅 运营",
-  "short_name": "运营",
-  "description": "逐帧审阅的单人运营后台：客服、团队、项目、公告与反馈",
+  "name": "一帧一画运营后台",
+  "short_name": "一帧一画运营",
+  "description": "一帧一画的单人运营后台：客服、团队、项目、公告与反馈",
   "start_url": "/platform/support",
   "scope": "/platform/",
   "display": "standalone",

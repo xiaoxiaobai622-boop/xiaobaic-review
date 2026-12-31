@@ -1,11 +1,12 @@
 'use client'
 
+import { BRAND } from '@/lib/marketing/brand'
 import type { ReactNode } from 'react'
 import { useTranslations } from 'next-intl'
 import BrandLogo from '@/components/BrandLogo'
 import { AnimatedCharacters } from '@/components/ui/animated-characters'
 
-export const BRAND_NAME = '逐帧审阅'
+export const BRAND_NAME = BRAND.zh
 
 type CharacterState = {
   isTyping?: boolean
