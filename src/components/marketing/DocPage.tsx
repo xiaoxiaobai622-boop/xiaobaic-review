@@ -53,7 +53,7 @@ const PROSE =
   + '[&_code]:rounded-[3px] [&_code]:bg-[#eef0f4] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[13px] [&_code]:text-[#171a20] '
   + '[&_h2]:mt-10 [&_h2]:text-lg [&_h2]:font-semibold [&_h2]:text-[#171a20] '
   + '[&_h3]:mt-7 [&_h3]:text-base [&_h3]:font-semibold [&_h3]:text-[#171a20] '
-  + '[&_li]:mt-1 [&_ol]:my-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mt-4 '
+  + '[&_li]:mt-1 [&_ol]:my-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mt-4 [&_p]:[overflow-wrap:anywhere] '
   + '[&_table]:my-6 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-[#dfe2e7] [&_td]:px-3 [&_td]:py-2 [&_td]:align-top '
   + '[&_th]:border [&_th]:border-[#dfe2e7] [&_th]:bg-white [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:font-semibold '
   + '[&_ul]:my-4 [&_ul]:list-disc [&_ul]:pl-5'
