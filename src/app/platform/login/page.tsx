@@ -2,7 +2,7 @@
 
 import { BrandText } from '@/components/BrandText'
 import { BRAND } from '@/lib/marketing/brand'
-import { FormEvent, useState } from 'react'
+import { FormEvent, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Fingerprint, ShieldCheck } from 'lucide-react'
 import { startAuthentication } from '@simplewebauthn/browser'
@@ -13,9 +13,15 @@ export default function PlatformLoginPage() {
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const [ready, setReady] = useState(false)
   const [loading, setLoading] = useState(false)
   const [twoFactorToken, setTwoFactorToken] = useState('')
   const [passkeyLoading, setPasskeyLoading] = useState(false)
+
+  // SSR 已显示表单时，React 可能还未接管提交事件。
+  useEffect(() => {
+    setReady(true)
+  }, [])
 
   const finishLogin = (tokens: { accessToken?: string; refreshToken?: string } | undefined, pwa: boolean) => {
     if (!tokens?.accessToken) throw new Error('登录响应缺少令牌')
@@ -118,11 +124,12 @@ export default function PlatformLoginPage() {
           </button>
         </div>
       ) : (
-        <form onSubmit={submit} className="space-y-3 rounded-lg border border-border bg-card p-5 shadow-sm">
+        <form method="post" onSubmit={submit} className="space-y-3 rounded-lg border border-border bg-card p-5 shadow-sm">
           <label htmlFor="platform-identifier" className="block text-sm font-medium text-foreground">平台账号</label>
           <input
             id="platform-identifier"
             name="identifier"
+            disabled={!ready}
             value={identifier}
             onChange={(event) => setIdentifier(event.target.value)}
             placeholder="平台账号"
@@ -135,6 +142,7 @@ export default function PlatformLoginPage() {
           <input
             id="platform-password"
             name="password"
+            disabled={!ready}
             type="password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
@@ -146,7 +154,7 @@ export default function PlatformLoginPage() {
           {error && <p id="platform-login-error" role="alert" className="text-sm text-destructive">{error}</p>}
           <button
             type="submit"
-            disabled={loading}
+            disabled={!ready || loading}
             className="h-10 w-full rounded-md bg-primary text-sm font-medium text-primary-foreground disabled:opacity-60"
           >
             {loading ? '登录中...' : '登录平台'}
