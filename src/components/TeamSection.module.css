@@ -335,6 +335,12 @@
   background: #e9a43d;
 }
 .page [data-source='3'] {
+  background: #a26dd0;
+}
+.page [data-source='4'] {
+  background: #4679ad;
+}
+.page [data-source='5'] {
   background: var(--quiet);
 }
 .sourceRow {
@@ -350,7 +356,7 @@
   margin-left: auto;
 }
 .storageList th:first-child {
-  width: 52%;
+  width: 36%;
 }
 .storageList :is(th, td):last-child {
   text-align: right;

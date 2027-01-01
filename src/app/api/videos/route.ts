@@ -6,7 +6,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { sanitizeDisplayFilename, sanitizeFilename, validateUploadedFile } from '@/lib/file-validation'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import { logError } from '@/lib/logging'
-import { checkTeamStorageQuota } from '@/lib/platform-access'
+import { uploadDenial } from '@/lib/team-upload-quota'
 import { teamProjectStorageKey } from '@/lib/storage-keys'
 import { latestAllocatedVideoVersion } from '@/lib/video-versions'
 
@@ -75,12 +75,9 @@ export async function POST(request: NextRequest) {
 
     const projectForQuota = await prisma.project.findUnique({ where: { id: projectId }, select: { teamId: true } })
     if (!projectForQuota) return NextResponse.json({ error: 'Project not found' }, { status: 404 })
-    const storageCheck = await checkTeamStorageQuota(projectForQuota.teamId, BigInt(originalFileSize))
-    if (!storageCheck.allowed) {
-      return NextResponse.json({ error: '当前团队存储空间不足，请彻底删除旧素材（回收站里的文件仍占空间）' }, { status: 413 })
-    }
-
     const result = await prisma.$transaction(async (tx) => {
+      const denied = await uploadDenial(tx, projectForQuota.teamId, originalFileSize)
+      if (denied) return { kind: 'denied' as const, denied }
       // Serialize version allocation for this project/name pair. The database
       // unique constraint remains the final guard against duplicate versions.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${projectId}:${videoName}`}))`
@@ -109,7 +106,7 @@ export async function POST(request: NextRequest) {
           versionLabel: `v${nextVersion}`,
           originalFileName: displayOriginalFileName,
           originalFileSize: BigInt(originalFileSize),
-          originalStoragePath: teamProjectStorageKey(projectForQuota.teamId, projectId, 'videos', `original-${Date.now()}-${sanitizedOriginalFileName}`),
+          originalStoragePath: teamProjectStorageKey(projectForQuota.teamId, projectId, 'videos', `original-${crypto.randomUUID()}-${sanitizedOriginalFileName}`),
           fileType: mimeType || 'video/mp4',
           uploadedBy: authResult.id,
           uploadedByName: authResult.name || authResult.email,
@@ -122,6 +119,7 @@ export async function POST(request: NextRequest) {
       return { kind: 'created' as const, video }
     })
 
+    if (result.kind === 'denied') return result.denied
     if (result.kind === 'missing') {
       return NextResponse.json({ error: videoMessages.projectNotFoundApi || 'Project not found' }, { status: 404 })
     }

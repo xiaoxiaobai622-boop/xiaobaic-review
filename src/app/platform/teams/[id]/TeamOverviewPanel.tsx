@@ -153,6 +153,8 @@ export default function TeamOverviewPanel({ teamId, onOpenMembers }: { teamId: s
               limitText={storageLimit}
             />
             <p className="text-xs text-muted-foreground">已用 {formatFileSize(storage.totalBytes)} / 配额 {storageLimit}</p>
+            {storage.reservedBytes > 0 && <p className="text-xs text-muted-foreground">已用空间含上传预留 {formatFileSize(storage.reservedBytes)}</p>}
+            {storage.availableBytes !== null && <p className="text-xs text-muted-foreground">可新增 {storage.availableBytes.toLocaleString('zh-CN')} 字节</p>}
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="rounded-md bg-muted/50 p-2"><p className="text-muted-foreground">使用中</p><p className="mt-0.5 font-medium tabular-nums">{formatFileSize(storage.liveBytes)}</p></div>
               <div className="rounded-md bg-muted/50 p-2"><p className="text-muted-foreground">回收站</p><p className="mt-0.5 font-medium tabular-nums">{formatFileSize(storage.recycleBinBytes)}</p></div>

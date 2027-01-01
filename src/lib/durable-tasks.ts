@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from '@prisma/client'
 import { prisma } from './db'
+import { removeUnreferencedStorage } from './storage-references'
 import { deleteDirectory, deleteFile } from './storage'
 import { getAssetQueue, getPhotoQueue, getProjectUploadQueue, getVideoQueue } from './queue'
 import { logError } from './logging'
@@ -50,8 +51,17 @@ export async function dispatchDurableTask(taskId: string): Promise<boolean> {
       // Paths that already promise permanence purge versions instead (see purgeFile).
       const paths = Array.isArray(payload.paths) ? payload.paths.filter((value): value is string => typeof value === 'string') : []
       const directories = Array.isArray(payload.directories) ? payload.directories.filter((value): value is string => typeof value === 'string') : []
-      for (const path of paths) await deleteFile(path)
-      for (const directory of directories) await deleteDirectory(directory)
+      await prisma.$transaction(async tx => {
+        // Immediate dispatch and the recovery sweep can race for one task.
+        const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "DurableTask" WHERE id = ${task.id} FOR UPDATE`
+        if (locked.length === 0) return
+        if (typeof payload.teamId === 'string') {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('team-storage'), hashtext(${payload.teamId}))`
+        }
+        await removeUnreferencedStorage(tx, paths, directories, deleteFile, deleteDirectory)
+        await tx.durableTask.delete({ where: { id: task.id } })
+      }, { timeout: 120_000 })
+      return true
     } else {
       throw new Error(`Unsupported durable task kind: ${task.kind}`)
     }

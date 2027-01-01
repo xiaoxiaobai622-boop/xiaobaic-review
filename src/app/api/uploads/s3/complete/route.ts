@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
-import { isS3Mode } from '@/lib/storage'
+import { validateUploadTarget } from '@/lib/team-upload-quota'
+import { getStoredFileSize, isS3Mode } from '@/lib/storage'
 import { s3CompleteMultipartUpload, s3FileExists } from '@/lib/s3-storage'
 import { sanitizeContentType } from '@/lib/file-validation'
 import { verifyS3UploadAccess } from '@/lib/s3-upload-auth'
@@ -145,6 +146,9 @@ export async function POST(request: NextRequest) {
       if (pu.uploadCompletedAt) return NextResponse.json({ ok: true, alreadyCompleted: true })
     }
 
+    const denied = await validateUploadTarget({ videoId, assetId, projectUploadId, photoId }, fileSize)
+    if (denied) return denied
+
     // ── Complete the multipart upload on S3 ────────────────────────────────────
     // ETags must be quoted per HTTP/S3 spec. The browser client strips quotes
     // from the ETag header value, so re-add them if missing.
@@ -167,11 +171,16 @@ export async function POST(request: NextRequest) {
       await s3CompleteMultipartUpload(s3Key, uploadId, completedParts)
     }
 
+    if (await getStoredFileSize(s3Key) !== fileSize) {
+      return NextResponse.json({ error: '实际文件大小与申报大小不符' }, { status: 400 })
+    }
     logMessage(`[S3 COMPLETE] Multipart upload complete for key: ${s3Key}`)
 
     // ── Update DB and trigger worker (mirrors TUS onUploadFinish) ─────────────
     if (dbVideo) {
       const task = await prisma.$transaction(async (tx) => {
+        const denied = await validateUploadTarget({ videoId, assetId, projectUploadId, photoId }, fileSize, tx)
+        if (denied) return denied
         await tx.video.update({
           where: { id: dbVideo.id },
           data: { status: 'PROCESSING', processingProgress: 0 },
@@ -182,6 +191,7 @@ export async function POST(request: NextRequest) {
           projectId: dbVideo.projectId,
         })
       })
+      if (task instanceof Response) return task
       await dispatchDurableTask(task.id)
 
       logMessage(`[S3 COMPLETE] Video ${dbVideo.id} queued for default 720p processing`)
@@ -189,6 +199,8 @@ export async function POST(request: NextRequest) {
       const actualFileType = sanitizeContentType(contentType)
 
       const task = await prisma.$transaction(async (tx) => {
+        const denied = await validateUploadTarget({ videoId, assetId, projectUploadId, photoId }, fileSize, tx)
+        if (denied) return denied
         await tx.videoAsset.update({
           where: { id: dbAsset.id },
           data: { fileType: actualFileType, fileSize: BigInt(fileSize), uploadCompletedAt: new Date() },
@@ -199,6 +211,7 @@ export async function POST(request: NextRequest) {
           ...(dbAsset.category ? { expectedCategory: dbAsset.category } : {}),
         })
       })
+      if (task instanceof Response) return task
       await dispatchDurableTask(task.id)
 
       logMessage(`[S3 COMPLETE] Asset ${dbAsset.id} queued for processing`)
@@ -206,6 +219,8 @@ export async function POST(request: NextRequest) {
       const actualFileType = sanitizeContentType(contentType)
 
       const task = await prisma.$transaction(async (tx) => {
+        const denied = await validateUploadTarget({ videoId, assetId, projectUploadId, photoId }, fileSize, tx)
+        if (denied) return denied
         await tx.photo.update({
           where: { id: dbPhoto.id },
           data: { fileType: actualFileType, fileSize: BigInt(fileSize), uploadCompletedAt: new Date(), status: 'PROCESSING', uploadProgress: 100 },
@@ -215,6 +230,7 @@ export async function POST(request: NextRequest) {
           storagePath: dbPhoto.storagePath,
         })
       })
+      if (task instanceof Response) return task
       await dispatchDurableTask(task.id)
 
       logMessage(`[S3 COMPLETE] Photo ${dbPhoto.id} queued for processing`)
@@ -222,6 +238,8 @@ export async function POST(request: NextRequest) {
       const actualFileType = sanitizeContentType(contentType)
 
       const task = await prisma.$transaction(async (tx) => {
+        const denied = await validateUploadTarget({ videoId, assetId, projectUploadId, photoId }, fileSize, tx)
+        if (denied) return denied
         await tx.projectUpload.update({
           where: { id: dbProjectUpload.id },
           data: { fileType: actualFileType, fileSize: BigInt(fileSize), uploadCompletedAt: new Date() },
@@ -232,6 +250,7 @@ export async function POST(request: NextRequest) {
           projectId: dbProjectUpload.projectId,
         })
       })
+      if (task instanceof Response) return task
       await dispatchDurableTask(task.id)
 
       logMessage(`[S3 COMPLETE] ProjectUpload ${dbProjectUpload.id} complete`)

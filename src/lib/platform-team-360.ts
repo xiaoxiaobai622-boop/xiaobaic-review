@@ -1,5 +1,5 @@
 import { prisma } from './db'
-import { BETA_QUOTA, getTeamQuota, getTeamStorageBreakdown, getTeamStorageSummaries, getTeamUsage, isUnlimitedQuota } from './platform-access'
+import { availableStorageBytes, type TeamStorageBreakdown, emptyStorageBreakdown, effectiveQuota, BETA_QUOTA, getTeamQuota, getTeamStorageBreakdown, getTeamStorageSummaries, getTeamUsage, isUnlimitedQuota } from './platform-access'
 import { getTeamEntitlements, getTeamEntitlementsBatch, toTeamEntitlementSummary } from './team-entitlements'
 import { formatShareLinkUrl } from './share-links'
 import { maskPhone } from './phone-field'
@@ -17,6 +17,9 @@ export type LastActiveSource = 'member' | 'content' | 'client'
 export interface Risk { key: string; label: string; tone: RiskTone }
 export interface LastActiveValue { at: string | null; source: LastActiveSource | 'heartbeat' | null }
 export interface StorageSummaryView {
+  unresolvedObjects: number
+  reservedBytes: number
+  availableBytes: number | null
   liveBytes: number
   recycleBinBytes: number
   totalBytes: number
@@ -187,7 +190,7 @@ const DATA_QUALITY: DataQuality = {
   projectsIncludeArchived: true,
   videosExcludeRecycleBin: true,
   storageIncludesRecycleBin: true,
-  storageNote: '按路径去重，回收站仍占桶且计入配额；转码切片、HLS 分片、封面和缩略图不计入，对象存储实际占用更高。',
+  storageNote: '按路径去重，回收站和未完成上传预留计入配额。转码切片、HLS 分片、视频封面和缩略图不计入。',
   activityNote: '内容/客户活跃来自现有事件，标“自上线起”；成员后台心跳自采集上线起，历史不伪造。',
 }
 
@@ -265,13 +268,17 @@ function quotaView(row: { maxMembers: number; maxProjects: number; maxVideos: nu
   }
 }
 
-function storageSummaryView(breakdown: { liveBytes: bigint; recycleBinBytes: bigint; totalBytes: bigint; bySource: Record<'video' | 'asset' | 'upload' | 'photo', bigint> }): StorageSummaryView {
+function storageSummaryView(breakdown: TeamStorageBreakdown, maxStorageGB: number, active: boolean): StorageSummaryView {
+  const available = active ? availableStorageBytes(maxStorageGB, breakdown) : BigInt(0)
   return {
+    unresolvedObjects: breakdown.unresolvedObjects,
+    reservedBytes: Number(breakdown.reservedBytes),
+    availableBytes: available === null ? null : Number(available),
     liveBytes: Number(breakdown.liveBytes),
     recycleBinBytes: Number(breakdown.recycleBinBytes),
     totalBytes: Number(breakdown.totalBytes),
     bySource: {
-      video: Number(breakdown.bySource.video),
+      video: Number(breakdown.bySource.video + breakdown.bySource.history),
       asset: Number(breakdown.bySource.asset),
       upload: Number(breakdown.bySource.upload),
       photo: Number(breakdown.bySource.photo),
@@ -699,11 +706,10 @@ export async function getPlatformTeamsList(options: { sort?: PlatformTeamSort; o
 
   const rows = teams.map(team => {
     const usage = usageMap.get(team.id) || { members: 0, projects: 0, videos: 0 }
-    const quota = quotaMap.get(team.id) || quotaView(null)
-    const storage = storageSummaryView(storageMap.get(team.id) || {
-      liveBytes: BigInt(0), recycleBinBytes: BigInt(0), totalBytes: BigInt(0),
-      bySource: { video: BigInt(0), asset: BigInt(0), upload: BigInt(0), photo: BigInt(0) },
-    } as any)
+    const baseQuota = quotaMap.get(team.id) || quotaView(null)
+    const plan = entitlementsMap.get(team.id)
+    const quota = effectiveQuota(baseQuota, plan ?? { displayPlan: 'FREE', creatorGift: null, hasLegacyEntitlement: false })
+    const storage = storageSummaryView(storageMap.get(team.id) ?? emptyStorageBreakdown(), quota.maxStorageGB, team.status === 'ACTIVE')
     const links = linkSummary(linksByTeam.get(team.id) || [])
     const lastActive = teamLastActive(activityMap.get(team.id)).team
     const membersNeverActive = neverActiveByTeam.get(team.id) || 0
@@ -725,13 +731,18 @@ export async function getPlatformTeamsList(options: { sort?: PlatformTeamSort; o
             entitlementTier: 'FREE',
             isEnterprise: false,
             hasDirectEnterprise: false,
+            hasDirectCreator: false,
+            effectiveExpiresAt: null,
+            evaluatedAt: new Date().toISOString(),
             betaGift: null,
+            creatorGift: null,
             afterGift: null,
             hasLegacyEntitlement: false,
             canPlay1080p: false,
             canPlaySourceQuality: false,
             canDownloadAssets: false,
             canUseInternalComments: false,
+            canCollectExternalFiles: false,
           },
       manualGrantCount: resolvedEntitlements?.manualGrants.length ?? 0,
       createdBy: team.createdBy,
@@ -777,7 +788,7 @@ export async function getTeamOverview(teamId: string): Promise<TeamOverview | nu
     getTeamEntitlements(teamId),
   ])
   const quotaValue = quotaView(quota)
-  const storageValue = storageSummaryView(storage)
+  const storageValue = storageSummaryView(storage, quotaValue.maxStorageGB, team.status === 'ACTIVE')
   const links = linkSummary(linkViews(linkRows))
   const lastActive = teamLastActive(activityMap.get(teamId))
   const membersNeverActive = memberRows.filter(row => !row.heartbeatAt && !row.contentAt).length

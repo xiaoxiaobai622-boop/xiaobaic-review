@@ -1,12 +1,12 @@
 import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, posix } from 'node:path'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { fileExists, getStoredFileSize, getVideoProbeSource, moveFile } from './storage'
 import { resolvePreviewLutPath } from './ffmpeg'
 import { previewMatches } from './plan-media-probe'
+import { derivedPreviewPath } from './video-storage-paths'
 import { tutorialPreview, within720 } from './plan-preview'
 
 const exec = promisify(execFile)
@@ -93,8 +93,7 @@ async function selectPreview(video: Preview, quality: Tier, mint: boolean): Prom
     if (sample) path = sample
     else {
       if (video.status !== 'READY') return null
-      const rev = createHash('sha256').update(JSON.stringify([video.id, path, String(video.originalFileSize), video.project.applyPreviewLut, quality])).digest('hex')
-      const target = posix.join(posix.dirname(path), 'playback', 'preview-' + rev + '.mp4')
+      const target = derivedPreviewPath(video, video.project.applyPreviewLut, quality)
       if (!mint) return target
       const peer = jobs.get(target)
       if (peer) return await peer ? target : null

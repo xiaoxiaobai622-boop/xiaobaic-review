@@ -4,9 +4,13 @@ const BEIJING_OFFSET = 8 * 60 * 60 * 1000
 
 /** Advance by two civil months in Beijing. Clamp the day, keep the wall clock. */
 export function betaGiftEnd(start: Date): Date {
+  return addBeijingMonths(start, 2)
+}
+
+export function addBeijingMonths(start: Date, months: number): Date {
   const wall = new Date(start.getTime() + BEIJING_OFFSET)
   if (!Number.isFinite(wall.getTime())) throw new Error('赠期开始时间无效')
-  const month = wall.getUTCMonth() + 2
+  const month = wall.getUTCMonth() + months
   const last = new Date(Date.UTC(wall.getUTCFullYear(), month + 1, 0)).getUTCDate()
   wall.setUTCMonth(month, Math.min(wall.getUTCDate(), last))
   return new Date(wall.getTime() - BEIJING_OFFSET)
@@ -21,8 +25,13 @@ export type BetaGiftSummary = {
 }
 
 export type TeamGiftInfo = {
+  creatorGift?: BetaGiftSummary | null
+  displayPlan?: 'CREATOR' | 'ENTERPRISE' | 'FREE'
   betaGift?: BetaGiftSummary | null
   hasDirectEnterprise?: boolean
+  hasDirectCreator?: boolean
+  effectiveExpiresAt?: string | null
+  evaluatedAt?: string
   afterGift?: {
     isEnterprise: boolean
     hasLegacyEntitlement: boolean
@@ -31,9 +40,22 @@ export type TeamGiftInfo = {
   } | null
 }
 
+export function planPeriod(info?: TeamGiftInfo) {
+  if (info?.effectiveExpiresAt) return '有效期至 ' + giftBeijingTime(info.effectiveExpiresAt).slice(0, 10)
+  return '长期有效'
+}
+
 export function giftedPlanLabel(info?: TeamGiftInfo): string | null {
-  if (!info?.betaGift || info.betaGift.status !== 'ACTIVE' || info.hasDirectEnterprise) return null
-  return '企业版 · 内测赠送至 ' + giftBeijingTime(info.betaGift.expiresAt).slice(0,10)
+  if (info?.displayPlan === 'CREATOR') {
+    if (info.hasDirectCreator) return '创作者版 · ' + planPeriod(info)
+    if (info.creatorGift?.status === 'ACTIVE') {
+      return '创作者版 · 限时赠送至 ' + giftBeijingTime(info.creatorGift.expiresAt).slice(0, 10)
+    }
+    return '创作者版'
+  }
+  if (info?.hasDirectEnterprise) return '企业版 · ' + planPeriod(info)
+  if (info?.betaGift?.status !== 'ACTIVE') return null
+  return '企业版 · 内测赠送至 ' + giftBeijingTime(info.betaGift.expiresAt).slice(0, 10)
 }
 
 export type BetaGiftRecord = {

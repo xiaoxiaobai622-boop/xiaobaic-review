@@ -5,7 +5,7 @@ import * as path from 'path'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 import { mkdir } from 'fs/promises'
-import { s3UploadFile, s3DownloadFile, s3DeleteFile, s3DeleteDirectory, s3PurgeObject, s3PurgeDirectory, s3MoveFile, s3CopyFile, s3ListKeys, s3GetPresignedOriginStreamUrl, s3FileExists, s3GetObjectSize } from './s3-storage'
+import { s3UploadFile, s3DownloadFile, s3DeleteFile, s3DeleteDirectory, s3PurgeObject, s3PurgeDirectory, s3MoveFile, s3CopyFile, s3ListKeys, s3GetPresignedOriginStreamUrl, s3FileExists, s3GetObjectSize, measureFailedS3Upload } from './s3-storage'
 
 const STORAGE_ROOT = process.env.STORAGE_ROOT || '/app/uploads'
 
@@ -224,10 +224,41 @@ export async function getStoredFileSize(filePath: string): Promise<number | null
     return s3GetObjectSize(filePath)
   }
   try {
-    return fs.statSync(validatePath(filePath)).size
+    const stat = fs.statSync(validatePath(filePath))
+    return stat.isFile() ? stat.size : null
   } catch {
     return null
   }
+}
+
+// Keep the declaration if the storage provider cannot establish the size.
+export async function measureFailedUpload(key: string, videoId: string): Promise<number | undefined> {
+  if (isProtectedStorageDeletion(key)) return undefined
+  if (isS3Mode()) return measureFailedS3Upload(key)
+  const full = validatePath(key)
+  const size = async () => {
+    try {
+      const stat = await fs.promises.stat(full)
+      return stat.isFile() ? stat.size : undefined
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw error
+    }
+  }
+  const first = await size()
+  if (first !== null) return first
+  // A resumable transfer can exist before its final path has been created.
+  const sessions = await fs.promises.readdir(TUS_TMP_DIR).catch(error => {
+    if (error.code === 'ENOENT') return []
+    throw error
+  })
+  for (const name of sessions) {
+    if (!name.endsWith('.info')) continue
+    const info = JSON.parse(await fs.promises.readFile(path.join(TUS_TMP_DIR, name), 'utf8'))
+    if (info.metadata?.videoId === videoId) return undefined
+  }
+  const second = await size()
+  return second === null ? 0 : second
 }
 
 function skipProtectedDeletion(key: string): boolean {

@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma, INCLUDE_DELETED, LIVE_VIDEO } from '@/lib/db'
 import { requireProjectAction } from '@/lib/project-authorization'
 import type { ProjectAction } from '@/lib/project-policy'
+import { retainSharedPreviews } from '@/lib/project-deletion'
+import { lockTeamStorage } from '@/lib/team-upload-quota'
+import { derivedPreviewPaths, parentDirectory } from '@/lib/video-storage-paths'
 import { createRecycleBinItem } from '@/lib/recycle-bin'
 
 export const runtime = 'nodejs'
@@ -109,11 +112,25 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   }
 
   await prisma.$transaction(async (tx) => {
+    const project = await tx.project.findUniqueOrThrow({
+      where: { id }, select: { teamId: true, applyPreviewLut: true, watermarkEnabled: true },
+    })
+    await lockTeamStorage(tx, project.teamId)
+    await retainSharedPreviews(tx, project, folder.videos)
     await createRecycleBinItem(tx, id, {
       itemType: 'FOLDER',
       itemName: folder.name,
-      metadata: { folderId: folder.id, videoCount: folder.videos.length },
-      paths,
+      metadata: {
+        folderId: folder.id, videoCount: folder.videos.length,
+        storageObjects: folder.videos.flatMap(video => [
+          { path: video.originalStoragePath, bytes: video.originalFileSize.toString() },
+          ...video.assets.filter(asset => asset.uploadCompletedAt).map(asset => ({
+            path: asset.storagePath, bytes: asset.fileSize.toString(),
+          })),
+        ]).filter(object => paths.includes(object.path)),
+      },
+      paths: [...paths, ...folder.videos.flatMap(derivedPreviewPaths)],
+      directories: folder.videos.map(video => parentDirectory(video.hlsPath)).filter((path): path is string => !!path),
     })
     if (videoIds.length > 0) await tx.video.deleteMany({ where: { id: { in: videoIds } } })
     await tx.projectFolder.delete({ where: { id: folder.id } })

@@ -51,6 +51,10 @@ export async function apiFetch(
       }
     }
 
+    if (response.ok && typeof window !== 'undefined' && /^(POST|DELETE|PATCH)$/i.test(init?.method ?? '') &&
+        typeof input === 'string' && /^\/api\/(projects|videos|photos|uploads)\b/.test(input)) {
+      window.dispatchEvent(new Event('team-storage-changed'))
+    }
     return response
   } catch (error) {
     logError('[API] Request failed:', error)
@@ -179,7 +183,7 @@ function withAuthHeader(input: RequestInfo | URL, init?: RequestInit): RequestIn
     }
   }
   const teamId = getActiveTeamId()
-  if (teamId) headers.set('X-Team-Id', teamId)
+  if (teamId && !headers.has('X-Team-Id')) headers.set('X-Team-Id', teamId)
   return { ...init, headers }
 }
 

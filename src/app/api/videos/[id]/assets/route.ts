@@ -9,7 +9,7 @@ import { validateAssetFile, sanitizeDisplayFilename, isInvalidFileType } from '@
 import { z } from 'zod'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import { logError } from '@/lib/logging'
-import { checkTeamStorageQuota } from '@/lib/platform-access'
+import { reserveUpload } from '@/lib/team-upload-quota'
 import { teamProjectStorageKey } from '@/lib/storage-keys'
 
 export const runtime = 'nodejs'
@@ -186,11 +186,6 @@ export async function POST(
       )
     }
 
-    const storageCheck = await checkTeamStorageQuota(video.project.teamId, BigInt(fileSize))
-    if (!storageCheck.allowed) {
-      return NextResponse.json({ error: '当前团队存储空间不足，请彻底删除旧素材（回收站里的文件仍占空间）' }, { status: 413 })
-    }
-
     // Validate asset file
     const assetValidation = validateAssetFile(fileName, mimeType || 'application/octet-stream', normalizedCategory)
 
@@ -202,7 +197,7 @@ export async function POST(
     }
 
     // Create storage path (use sanitized filename from validation)
-    const timestamp = Date.now()
+    const timestamp = crypto.randomUUID()
     const sanitizedFileName = assetValidation.sanitizedFilename || fileName.replace(/[^a-zA-Z0-9._-]/g, '_').substring(0, 255)
     const storagePath = teamProjectStorageKey(video.project.teamId, video.projectId, 'videos', 'assets', videoId, `asset-${timestamp}-${sanitizedFileName}`)
 
@@ -210,7 +205,7 @@ export async function POST(
     const finalCategory = normalizedCategory || assetValidation.detectedCategory || 'other'
 
     // Create database record (TUS will upload the file later)
-    const asset = await prisma.videoAsset.create({
+    const asset = await reserveUpload(video.project.teamId, fileSize, tx => tx.videoAsset.create({
       data: {
         videoId,
         fileName: sanitizedFileName,
@@ -222,7 +217,8 @@ export async function POST(
         uploadedBy: currentUser.id,
         uploadedByName: currentUser.name || currentUser.email,
       },
-    })
+    }))
+    if (asset instanceof Response) return asset
 
     // Return assetId for TUS upload
     return NextResponse.json({

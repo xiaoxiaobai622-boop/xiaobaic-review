@@ -1,5 +1,5 @@
 /**
- * 建团入口的正式版断言：新建团队必须是 FREE 套餐、永不过期、额度 5 人 / 10 GB（项目和视频不限），
+ * 建团入口的正式版断言：新建团队必须是 FREE 套餐、永不过期、额度 5 人 / 5 GB（项目和视频不限），
  * 且 TeamQuota 行跟着一起建出来（否则 getTeamQuota 会走 upsert 兜底，测试就测不到建团那一段）。
  * 这条挡住「有人在 POST /api/teams 里把首团试用/月卡分支加回来」——改动点 2 的回归面。
  *
@@ -59,13 +59,13 @@ try {
   check(row?.subscriptionPlan === 'FREE', '新建团队 subscriptionPlan = FREE', row?.subscriptionPlan)
   check(row?.subscriptionExpiresAt === null, '新建团队 subscriptionExpiresAt = null（不过期）', row?.subscriptionExpiresAt)
   check(
-    !!row?.quota && row.quota.maxMembers === 5 && row.quota.maxProjects === 0 && row.quota.maxVideos === 0 && row.quota.maxStorageGB === 10,
-    'TeamQuota 行 = 5 人 / 不限项目 / 不限视频 / 10 GB',
+    !!row?.quota && row.quota.maxMembers === 5 && row.quota.maxProjects === 0 && row.quota.maxVideos === 0 && row.quota.maxStorageGB === 5,
+    'TeamQuota 行 = 5 人 / 不限项目 / 不限视频 / 5 GB',
     row?.quota && { maxMembers: row.quota.maxMembers, maxProjects: row.quota.maxProjects, maxVideos: row.quota.maxVideos, maxStorageGB: row.quota.maxStorageGB },
   )
   check(row?.quota?.source === 'PLAN', '额度行 source = PLAN（套餐给的，不是手工改的）', row?.quota?.source)
 
-  // 额度真被读到：getTeamQuota 对这条新团队必须原样返回 5/10，而不是 upsert 兜底
+  // 额度真被读到：getTeamQuota 对这条新团队必须原样返回 5/5，而不是 upsert 兜底
   const quotaCount = await prisma.teamQuota.count({ where: { teamId } })
   check(quotaCount === 1, 'TeamQuota 只有一行（建团事务里就建好了）', quotaCount)
 

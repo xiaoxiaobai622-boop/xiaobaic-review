@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { lockTeamStorage, resetStorageNotices } from '@/lib/team-upload-quota'
 import { prisma } from '@/lib/db'
 import { requirePlatformAuth } from '@/lib/auth'
 import { getTeamQuota, getTeamUsage, BETA_QUOTA } from '@/lib/platform-access'
@@ -15,7 +16,6 @@ const QUOTA_MINIMUMS: Record<string, number> = {
   maxMembers: 1,
   maxProjects: 0,
   maxVideos: 0,
-  maxStorageGB: 1,
 }
 
 export async function GET(
@@ -39,6 +39,9 @@ export async function PATCH(
   const { id } = await params
   const body = await request.json().catch(() => null)
 
+  if (body && Object.hasOwn(body, 'maxStorageGB')) {
+    return NextResponse.json({ error: '存储上限由有效套餐决定，请仅提交成员、项目和视频配额。' }, { status: 400 })
+  }
   const data: Record<string, number> = {}
   for (const [key, minimum] of Object.entries(QUOTA_MINIMUMS)) {
     const value = body?.[key]
@@ -47,14 +50,15 @@ export async function PATCH(
   if (Object.keys(data).length === 0) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 })
 
   const before = await prisma.teamQuota.findUnique({ where: { teamId: id } })
-  const quota = await prisma.teamQuota.upsert({
-    where: { teamId: id },
-    // A partial edit must not mint the rest of the row from schema defaults (20 GB etc.);
-    // an omitted key means "whatever the team's baseline is", not "50 videos".
-    // This IS a hand-edit by definition: source=MANUAL is what makes the next
-    // fulfilment confirmation warn that it is about to overwrite these numbers.
-    create: { teamId: id, ...BETA_QUOTA, ...data, source: 'MANUAL' },
-    update: { ...data, source: 'MANUAL', sourceOrderId: null },
+  const quota = await prisma.$transaction(async tx => {
+    await lockTeamStorage(tx, id)
+    const row = await tx.teamQuota.upsert({
+      where: { teamId: id },
+      create: { teamId: id, ...BETA_QUOTA, ...data, source: 'MANUAL' },
+      update: { ...data, source: 'MANUAL', sourceOrderId: null },
+    })
+    await resetStorageNotices(tx, id)
+    return row
   })
 
   await logPlatformAudit({
@@ -77,5 +81,5 @@ export async function PATCH(
   }).catch(error => logError('[PLATFORM] Failed to audit team quota change:', error))
 
   // GET 那侧的 `recorded` 是说「这一行真的存在」：保存之后当然存在，界面采纳响应时才有真话可说。
-  return NextResponse.json({ quota: { ...quota, recorded: true } })
+  return NextResponse.json({ quota: await getTeamQuota(id) })
 }

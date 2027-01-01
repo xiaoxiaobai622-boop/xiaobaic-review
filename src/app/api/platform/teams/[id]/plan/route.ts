@@ -3,6 +3,7 @@ import { prisma } from '@/lib/db'
 import { requirePlatformAuth } from '@/lib/auth'
 import { logPlatformAudit } from '@/lib/platform-audit'
 import { logError } from '@/lib/logging'
+import { creatorGiftSelect } from '@/lib/creator-gift'
 import { betaGiftSelect, legacyGrantSelect } from '@/lib/beta-gift'
 import {
   ENTERPRISE_PLAN,
@@ -128,6 +129,7 @@ export async function PATCH(
           status: true,
           createdAt: true,
           betaGift: { select: betaGiftSelect },
+          creatorGift: { select: creatorGiftSelect },
           subscriptionPlan: true,
           subscriptionStartedAt: true,
           subscriptionExpiresAt: true,

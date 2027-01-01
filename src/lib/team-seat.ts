@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client'
-import { BETA_QUOTA } from './platform-access'
+import { getTeamQuota } from './platform-access'
 
 export class SeatLimitError extends Error {
   readonly code = 'SEAT_LIMIT_REACHED'
@@ -17,13 +17,7 @@ export async function lockTeamSeats(tx: Prisma.TransactionClient, teamId: string
 }
 
 export async function assertSeatAvailable(tx: Prisma.TransactionClient, teamId: string) {
-  // Match getTeamQuota's fallback: a missing row means the beta allowance, not
-  // the schema default of 10.
-  const quota = await tx.teamQuota.findUnique({
-    where: { teamId },
-    select: { maxMembers: true },
-  })
-  const maxMembers = quota?.maxMembers ?? BETA_QUOTA.maxMembers
+  const { maxMembers } = await getTeamQuota(teamId, tx)
   if (maxMembers <= 0) return
 
   const active = await tx.teamMember.count({ where: { teamId, status: 'ACTIVE' } })

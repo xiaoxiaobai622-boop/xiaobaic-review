@@ -8,7 +8,7 @@ import { ALLOWED_ASSET_TYPES, sanitizeDisplayFilename } from './file-validation'
 import { getStoredFileSize, isS3Mode, moveStorageFile, purgeFile, uploadFile } from './storage'
 import { s3AbortMultipartUpload, s3CompleteMultipartUpload, s3GetPresignedPartUrl, s3GetPresignedPutUrl, s3InitiateMultipartUpload } from './s3-storage'
 import { getRedis } from './redis'
-import { checkTeamStorageQuota } from './platform-access'
+import { reserveUpload, resetStorageNotices, uploadDenial } from './team-upload-quota'
 import { teamProjectStorageKey } from './storage-keys'
 import { photoAccess, photoForbidden } from './photo-policy'
 import { requireProjectAction } from './project-authorization'
@@ -70,25 +70,18 @@ export async function startPhotoAssetUpload(request: NextRequest, id: string, cl
   const category = formats.find(([, extensions]) => extensions.includes(ext))?.[0]
   if (!category) return NextResponse.json({ error: 'Unsupported attachment format' }, { status: 400 })
 
-  const [settings, teamSettings] = await Promise.all([
-    prisma.settings.findUnique({ where: { id: 'default' }, select: { maxUploadSizeGB: true } }),
-    prisma.teamSettings.findUnique({ where: { teamId: project.teamId }, select: { maxUploadSizeGB: true } }),
-  ])
-  const limit = Math.min(settings?.maxUploadSizeGB ?? 1, teamSettings?.maxUploadSizeGB ?? Infinity)
-  if (fileSize > limit * 1024 ** 3 || (client && isCommentAttachmentTooLarge(fileSize))) {
-    return NextResponse.json({ error: 'Asset exceeds upload limit' }, { status: 413 })
-  }
-  if (!(await checkTeamStorageQuota(project.teamId, fileSize)).allowed) return NextResponse.json({ error: 'Storage quota exceeded' }, { status: 403 })
+  if (client && isCommentAttachmentTooLarge(fileSize)) return NextResponse.json({ error: 'Asset exceeds upload limit' }, { status: 413 })
   const displayName = sanitizeDisplayFilename(fileName)
   const storageName = `${randomUUID()}${ext}`
   const storagePath = teamProjectStorageKey(project.teamId, project.id, 'photos', 'assets', id, storageName)
-  const asset = await prisma.photoAsset.create({
+  const asset = await reserveUpload(project.teamId, fileSize, tx => tx.photoAsset.create({
     data: {
       photoId: id, fileName: storageName, originalFileName: displayName, fileSize: BigInt(fileSize),
       fileType: contentType, category, storagePath, uploadedBy: user.id, uploadedByName: user.name,
       uploadedBySessionId: client ? auth.access.shareTokenSessionId ?? user.id : null,
     },
-  })
+  }))
+  if (asset instanceof Response) return asset
   const multipart = isS3Mode() && fileSize > multipartThreshold
   if (multipart) {
     const uploadId = await s3InitiateMultipartUpload(storagePath, contentType)
@@ -128,7 +121,8 @@ export async function finishPhotoAssetUpload(request: NextRequest, id: string, c
     if (!asset) return photoForbidden()
     if (asset.uploadCompletedAt) return NextResponse.json({ assetId, ok: true })
     const size = Number(asset.fileSize)
-    if (!(await checkTeamStorageQuota(auth.project.teamId, size)).allowed) return NextResponse.json({ error: 'Storage quota exceeded' }, { status: 403 })
+    const denied = await prisma.$transaction(tx => uploadDenial(tx, auth.project.teamId, size, true))
+    if (denied) return denied
 
     const multipartKey = `photo_asset_multipart:${asset.id}`
     const multipart = isS3Mode() && size > multipartThreshold
@@ -172,6 +166,8 @@ export async function finishPhotoAssetUpload(request: NextRequest, id: string, c
     } else if (await getStoredFileSize(asset.storagePath) !== size) {
       return NextResponse.json({ error: 'Uploaded asset size is incorrect' }, { status: 400 })
     }
+    const finalDenial = await uploadDenial(tx, auth.project.teamId, size, true)
+    if (finalDenial) return finalDenial
     await tx.photoAsset.update({ where: { id: assetId }, data: { uploadCompletedAt: new Date() } })
     if (multipart) await getRedis().del(multipartKey).catch(() => {})
     return NextResponse.json({ assetId, ok: true })
@@ -199,6 +195,9 @@ export async function deletePhotoAsset(request: NextRequest, id: string, client:
   }
   await purgeFile(asset.storagePath)
   if (!asset.uploadCompletedAt) await purgeFile(uncommittedPath(asset.storagePath))
-  await prisma.photoAsset.deleteMany({ where: { id: asset.id, commentId: null } })
+  await prisma.$transaction(async tx => {
+    await tx.photoAsset.deleteMany({ where: { id: asset.id, commentId: null } })
+    await resetStorageNotices(tx, auth.project.teamId)
+  })
   return NextResponse.json({ ok: true })
 }

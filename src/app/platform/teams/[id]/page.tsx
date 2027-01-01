@@ -1,7 +1,9 @@
 'use client'
 
-import { type TeamGiftInfo } from '@/lib/beta-gift'
+import { PLAN_STORAGE_GB } from '@/lib/plan-storage'
+import { planPeriod, type TeamGiftInfo } from '@/lib/beta-gift'
 import { useBetaGiftBoundary } from '@/hooks/useBetaGiftBoundary'
+import CreatorGiftNotice from '@/components/CreatorGiftNotice'
 import BetaGiftNotice from '@/components/BetaGiftNotice'
 import { useEffect, useMemo, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
@@ -49,8 +51,8 @@ type PlanInfo = {
     subscriptionExpiresAt: string | null
   }
   entitlements: TeamGiftInfo & {
-    displayPlan: 'FREE' | 'ENTERPRISE'
-    entitlementTier: 'ENTERPRISE' | 'LEGACY_PRESERVED' | 'FREE'
+    displayPlan: 'FREE' | 'ENTERPRISE' | 'CREATOR'
+    entitlementTier: 'ENTERPRISE' | 'LEGACY_PRESERVED' | 'FREE' | 'CREATOR'
     isEnterprise: boolean
     hasLegacyEntitlement: boolean
     canPlay1080p: boolean
@@ -128,7 +130,7 @@ export default function PlatformTeamDetailPage() {
       if (grantsRes.ok) setGrants((await grantsRes.json()).grants || [])
       if (quotaRes.ok) {
         const quotaData = await quotaRes.json()
-        setQuota(quotaData.quota)
+        setQuota(quotaData.quota.base ?? quotaData.quota)
       }
       if (planRes.ok) {
         setPlanInfo(await planRes.json())
@@ -154,8 +156,8 @@ export default function PlatformTeamDetailPage() {
         if (next?.team.id !== id) throw new Error('未能读取当前团队套餐')
         setPlanInfo(current => {
           if (current?.team.id !== id) return current
-          const previous = current.entitlements.betaGift?.evaluatedAt
-          const latest = next.entitlements.betaGift?.evaluatedAt
+          const previous = current.entitlements.evaluatedAt
+          const latest = next.entitlements.evaluatedAt
           return previous && latest && previous > latest ? current : next
         })
         setReadErrors(current => ({ ...current, plan: false }))
@@ -253,12 +255,11 @@ export default function PlatformTeamDetailPage() {
         maxMembers: quota.maxMembers,
         maxProjects: quota.maxProjects,
         maxVideos: quota.maxVideos,
-        maxStorageGB: quota.maxStorageGB,
       }),
     })
     const data = await response.json().catch(() => null)
     if (response.ok) {
-      if (data?.quota) setQuota(data.quota)
+      if (data?.quota) setQuota(data.quota.base ?? data.quota)
       setMessage('配额已保存')
     } else {
       setMessage('保存失败')
@@ -321,7 +322,8 @@ export default function PlatformTeamDetailPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-base font-semibold">套餐与企业版管理</h2>
                     <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${planInfo.entitlements.isEnterprise ? 'bg-primary text-primary-foreground' : 'bg-secondary text-secondary-foreground'}`}>
-                      {planInfo.entitlements.isEnterprise ? '企业版' : '免费版'}
+                      {planInfo.entitlements.isEnterprise ? '企业版' : planInfo.entitlements.displayPlan === 'CREATOR' ? '创作者版' : '免费版'}
+                      {' · '}{planPeriod(planInfo.entitlements)}
                     </span>
                     {planInfo.entitlements.hasLegacyEntitlement ? (
                       <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
@@ -329,7 +331,7 @@ export default function PlatformTeamDetailPage() {
                       </span>
                     ) : (
                       <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">
-                        {planInfo.entitlements.isEnterprise || planInfo.entitlements.betaGift ? '基础版本为免费版' : '新建免费团队'}
+                        {planInfo.team.subscriptionPlan === 'CREATOR' ? '原有创作者版订阅' : planInfo.team.subscriptionPlan === 'ENTERPRISE' ? '原有企业版订阅' : '基础版本为免费版'}
                       </span>
                     )}
                   </div>
@@ -339,6 +341,7 @@ export default function PlatformTeamDetailPage() {
                 </div>
               </div>
 
+              <CreatorGiftNotice info={planInfo.entitlements} />
               <BetaGiftNotice info={planInfo.entitlements} />
               <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
                 <input
@@ -493,18 +496,23 @@ export default function PlatformTeamDetailPage() {
           ) : quota && (
             <div className="rounded-lg border border-border bg-card p-4">
               <h2 className="mb-3 text-sm font-semibold">团队配额</h2>
+              <div className="mb-4 space-y-1 text-sm tabular-nums">
+                <p>当前套餐存储上限 {planInfo && !readErrors.plan ? PLAN_STORAGE_GB[planInfo.entitlements.displayPlan] + ' GB' : '暂无法读取'}</p>
+                {quota.recorded && <p className="text-xs text-muted-foreground">
+                  历史{quota.source === 'MANUAL' ? '人工' : '套餐'}存储记录 {quota.maxStorageGB > 0 ? quota.maxStorageGB + ' GB' : '不限'}，仅供核对。
+                </p>}
+              </div>
               <div className="grid max-w-3xl gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {([
                   ['maxMembers', '最大成员数'],
                   ['maxProjects', '最大项目数（0=不限）'],
                   ['maxVideos', '最大视频数（0=不限）'],
-                  ['maxStorageGB', '存储上限 GB'],
                 ] as const).map(([key, label]) => (
                   <label key={key} className="space-y-1">
                     <span className="text-xs text-muted-foreground">{label}</span>
                     <input
                       type="number"
-                      min={key === 'maxProjects' || key === 'maxVideos' ? 0 : 1}
+                      min={key === 'maxMembers' ? 1 : 0}
                       value={quota[key]}
                       onChange={(event) => {
                         const value = Number(event.target.value)
@@ -517,11 +525,11 @@ export default function PlatformTeamDetailPage() {
               </div>
               <p lang="zh-CN" className="mt-3 text-xs text-muted-foreground">
                 {!quota.recorded
-                  ? '该团队暂无单独的配额记录，当前使用默认配额。保存后将创建人工配额。'
+                  ? '该团队暂无单独的配额记录，保存后将创建人工配额。'
                   : quota.source === 'MANUAL'
-                    ? '该团队的配额由平台管理员手动设置。'
-                    : '当前使用该团队已保存的常规配额。'}
-                开通或取消企业版均保留原有配额。
+                    ? '成员、项目和视频配额由平台管理员手动设置。'
+                    : '成员、项目和视频使用已保存的常规配额。'}
+                存储上限随有效套餐调整。
               </p>
               <button type="button" onClick={saveQuota} disabled={saving} className="mt-4 rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-60 max-sm:min-h-[50px] [@media(any-pointer:coarse)]:min-h-[50px]">
                 保存配额

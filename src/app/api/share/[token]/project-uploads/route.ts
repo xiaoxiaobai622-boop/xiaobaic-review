@@ -7,7 +7,7 @@ import { deleteFile } from '@/lib/storage'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import { logError } from '@/lib/logging'
 import { resolveShareMetadata, isShareLinkActive, shareAllowsUploads } from '@/lib/share-links'
-import { checkTeamStorageQuota } from '@/lib/platform-access'
+import { reserveUpload } from '@/lib/team-upload-quota'
 import { teamProjectStorageKey } from '@/lib/storage-keys'
 import { SHARE_ERROR_CODES } from '@/lib/share-error-codes'
 import { logShareDenial, requestEndpoint } from '@/lib/share-auth'
@@ -101,23 +101,6 @@ export async function POST(
       return NextResponse.json({ error: 'Invalid author email' }, { status: 400 })
     }
 
-    const settings = await prisma.settings.findUnique({
-      where: { id: 'default' },
-      select: { maxUploadSizeGB: true },
-    })
-    const maxBytes = (settings?.maxUploadSizeGB || 1) * 1024 * 1024 * 1024
-    if (fileSize > maxBytes) {
-      return NextResponse.json(
-        { error: `File exceeds maximum upload size of ${settings?.maxUploadSizeGB || 1} GB` },
-        { status: 400 }
-      )
-    }
-
-    const storageCheck = await checkTeamStorageQuota(project.teamId, BigInt(fileSize))
-    if (!storageCheck.allowed) {
-      return NextResponse.json({ error: '当前团队存储空间不足，请联系团队所有者处理' }, { status: 413 })
-    }
-
     if (isSuspiciousFilename(fileName)) {
       return NextResponse.json({ error: 'File type not allowed' }, { status: 400 })
     }
@@ -131,7 +114,7 @@ export async function POST(
     }
 
     const finalFileName = assetValidation.sanitizedFilename || sanitizedFileName
-    const storagePath = teamProjectStorageKey(project.teamId, project.id, 'uploads', `${Date.now()}-${finalFileName}`)
+    const storagePath = teamProjectStorageKey(project.teamId, project.id, 'uploads', `${crypto.randomUUID()}-${finalFileName}`)
     const category = assetValidation.detectedCategory || 'other'
 
     // Resolve uploader identity from OTP-authenticated recipient if not explicitly provided
@@ -151,7 +134,7 @@ export async function POST(
       }
     }
 
-    const upload = await prisma.projectUpload.create({
+    const upload = await reserveUpload(project.teamId, fileSize, tx => tx.projectUpload.create({
       data: {
         projectId: project.id,
         fileName: finalFileName,
@@ -164,7 +147,8 @@ export async function POST(
         uploadedByName: resolvedName,
         uploadedByEmail: resolvedEmail,
       },
-    })
+    }), true)
+    if (upload instanceof Response) return upload
 
     return NextResponse.json({
       uploadId: upload.id,

@@ -1,5 +1,7 @@
 import type { Prisma, PrismaClient, Video, VideoAsset } from '@prisma/client'
-import { INCLUDE_DELETED } from './db'
+import { createHash } from 'node:crypto'
+import { posix } from 'node:path'
+import { storageReferences } from './storage-references'
 
 /**
  * A stored object can be named by more than one row: a promoted 收录 upload keeps
@@ -43,64 +45,21 @@ export async function stillReferencedPaths(
   paths: string[],
   excludingVideoIds: string[] = [],
 ): Promise<Set<string>> {
-  if (paths.length === 0) return new Set()
-  const notThese = excludingVideoIds.length > 0 ? { notIn: excludingVideoIds } : undefined
-  const select: Record<VideoPathColumn, true> = {} as Record<VideoPathColumn, true>
-  for (const column of VIDEO_PATH_COLUMNS) select[column] = true
-
-  const [videos, assets, uploads] = await Promise.all([
-    db.video.findMany({
-      where: {
-        deletedAt: INCLUDE_DELETED,
-        ...(notThese ? { id: notThese } : {}),
-        OR: VIDEO_PATH_COLUMNS.map((column) => ({ [column]: { in: paths } })),
-      },
-      select,
-    }),
-    db.videoAsset.findMany({
-      where: { storagePath: { in: paths }, ...(notThese ? { videoId: notThese } : {}) },
-      select: { storagePath: true },
-    }),
-    // A video delete only unlinks an upload (sourceVideoId is SetNull), so an
-    // upload row always survives and always keeps its file alive.
-    db.projectUpload.findMany({
-      where: { OR: [{ storagePath: { in: paths } }, { thumbnailPath: { in: paths } }] },
-      select: { storagePath: true, thumbnailPath: true },
-    }),
-  ])
-
-  const referenced = new Set<string>()
-  for (const row of videos) {
-    for (const column of VIDEO_PATH_COLUMNS) {
-      const value = row[column]
-      if (value) referenced.add(value)
-    }
-  }
-  for (const row of assets) referenced.add(row.storagePath)
-  for (const row of uploads) {
-    if (row.storagePath) referenced.add(row.storagePath)
-    if (row.thumbnailPath) referenced.add(row.thumbnailPath)
-  }
-  return referenced
+  if (!paths.length) return new Set<string>()
+  const refs = await storageReferences(db, paths, [], { videoIds: excludingVideoIds })
+  return new Set(paths.filter(path => refs.some(ref => ref.directory ? path.startsWith(ref.path + '/') : path === ref.path)))
 }
 
-/**
- * MPS writes the whole HLS package (manifest plus every segment) next to the
- * manifest, so a directory goes only when no other row has a manifest inside it.
- */
-export async function directoryStillUsed(
-  db: PrismaClient | Prisma.TransactionClient,
-  directory: string,
-  excludingVideoId?: string,
-): Promise<boolean> {
-  const count = await db.video.count({
-    where: {
-      deletedAt: INCLUDE_DELETED,
-      ...(excludingVideoId ? { id: { not: excludingVideoId } } : {}),
-      hlsPath: { startsWith: `${directory}/` },
-    },
-  })
-  return count > 0
+export function derivedPreviewPath(
+  video: Pick<Video, 'id' | 'originalStoragePath' | 'originalFileSize'>, lut: boolean, quality: '720p' | '1080p',
+) {
+  const path = video.originalStoragePath
+  const rev = createHash('sha256').update(JSON.stringify([video.id, path, String(video.originalFileSize), lut, quality])).digest('hex')
+  return posix.join(posix.dirname(path), 'playback', 'preview-' + rev + '.mp4')
+}
+
+export function derivedPreviewPaths(video: Pick<Video, 'id' | 'originalStoragePath' | 'originalFileSize'>) {
+  return [true, false].flatMap(lut => [derivedPreviewPath(video, lut, '720p'), derivedPreviewPath(video, lut, '1080p')])
 }
 
 export function parentDirectory(path: string | null | undefined): string | null {

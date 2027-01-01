@@ -153,11 +153,51 @@ model Team {
   orders          Order[]
   auditEvents     TeamAuditEvent[]
   betaGift        TeamBetaGift?
+  creatorGift     TeamCreatorGift?
+  storageNotices  TeamStorageNotice[]
 
   @@index([createdById])
 }
 
 // One durable campaign receipt survives audit retention, team deletion and rollback.
+model CreatorGiftCampaign {
+  id             String   @id
+  batchId        String   @unique
+  startsAt       DateTime
+  expiresAt      DateTime
+  manifestSha256 String
+  issuedCount    Int
+  actor          String
+  reason         String
+  createdAt      DateTime @default(now())
+  rolledBackAt   DateTime?
+  rollbackActor  String?
+  rollbackReason String?
+  gifts          TeamCreatorGift[]
+}
+
+model TeamCreatorGift {
+  teamId        String @id
+  teamCreatedAt DateTime
+  campaignId    String
+  createdAt     DateTime @default(now())
+  team          Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  campaign      CreatorGiftCampaign @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+
+  @@index([campaignId])
+}
+
+model TeamStorageNotice {
+  teamId String
+  userId String
+  shownAt DateTime?
+  leaseId String?
+  leaseUntil DateTime?
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@id([teamId,userId])
+}
+
 model BetaGiftCampaign {
   id             String    @id
   batchId        String    @unique

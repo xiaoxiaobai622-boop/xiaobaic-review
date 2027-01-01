@@ -1,12 +1,13 @@
+import { lockTeamStorage, resetStorageNotices } from './team-upload-quota'
 import { prisma, INCLUDE_DELETED } from './db'
 import { ProjectStatus, type Prisma, type PrismaClient } from '@prisma/client'
 import { purgeDirectory, purgeFile } from './storage'
-import { directoryStillUsed, stillReferencedPaths } from './video-storage-paths'
+import { removeUnreferencedStorage } from './storage-references'
+import { derivedPreviewPaths, parentDirectory, referencedStoragePaths } from './video-storage-paths'
 import { recomputeProjectApprovalStatus } from './project-approval'
-import { isSystemSharedStorageKey } from './storage-keys'
 import { logError } from './logging'
 import { PROJECT_RECYCLE_ITEM } from './project-recycle-policy'
-import { stageProjectDeletion } from './project-deletion'
+import { retainSharedPreviews, stageProjectDeletion } from './project-deletion'
 import { dispatchDurableTask } from './durable-tasks'
 
 export const RECYCLE_BIN_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
@@ -76,17 +77,7 @@ async function photoPurgePaths(tx: Prisma.TransactionClient, ids: string[], proj
   })
   const purgeIds = items.map(photo => photo.id)
   const paths = [...new Set(items.flatMap(photo => [photo.storagePath, photo.thumbnailPath, photo.previewPath, ...photo.assets.map(asset => asset.storagePath)]).filter((path): path is string => !!path))]
-  const [refs, assets] = await Promise.all([
-    tx.photo.findMany({
-      where: { id: { notIn: purgeIds }, deletedAt: INCLUDE_DELETED, OR: [
-        { storagePath: { in: paths } }, { thumbnailPath: { in: paths } }, { previewPath: { in: paths } },
-      ] },
-      select: { storagePath: true, thumbnailPath: true, previewPath: true },
-    }),
-    tx.photoAsset.findMany({ where: { photoId: { notIn: purgeIds }, storagePath: { in: paths } }, select: { storagePath: true } }),
-  ])
-  const kept = new Set([...refs.flatMap(photo => [photo.storagePath, photo.thumbnailPath, photo.previewPath]), ...assets.map(asset => asset.storagePath)])
-  return { items, purgeIds, paths: paths.filter(path => !kept.has(path)) }
+  return { items, purgeIds, paths }
 }
 
 /**
@@ -119,7 +110,9 @@ export async function permanentlyDeleteRecycleBinItem(itemId: string, projectId?
       await tx.$queryRaw`SELECT id FROM "Project" WHERE id = ${item.projectId} FOR UPDATE`
       if (!await tx.recycleBinItem.count({ where: { id: item.id } })) return false
       const { items, purgeIds, paths } = await photoPurgePaths(tx, photo.photoIds, item.projectId)
-      for (const path of paths) if (!isSystemSharedStorageKey(path)) await purgeFile(path)
+      const owner = await tx.project.findUniqueOrThrow({ where: { id: item.projectId }, select: { teamId: true } })
+      await lockTeamStorage(tx, owner.teamId)
+      await removeUnreferencedStorage(tx, paths, [], purgeFile, purgeDirectory, { photoIds: purgeIds, itemId: item.id })
       for (const row of items) {
         const replacement = await tx.photo.findFirst({
           where: { projectId: item.projectId, name: row.name, id: { notIn: purgeIds } },
@@ -133,30 +126,46 @@ export async function permanentlyDeleteRecycleBinItem(itemId: string, projectId?
       await tx.photo.deleteMany({ where: { id: { in: purgeIds } } })
       if (photo.albumId) await tx.photoAlbum.deleteMany({ where: { id: photo.albumId, projectId: item.projectId, deletedAt: { not: null } } })
       await tx.recycleBinItem.delete({ where: { id: item.id } })
+      const project = await tx.project.findUnique({ where: { id: item.projectId }, select: { teamId: true } })
+      if (project) await resetStorageNotices(tx, project.teamId)
       return true
     }, { timeout: 60_000 })
     if (removed) await recomputeProjectApprovalStatus(item.projectId)
     return removed
   }
   const videoId = videoIdOf(item)
-  const paths = stringArray(item.paths).filter(path => !isSystemSharedStorageKey(path))
-  const keptByOthers = videoId ? await stillReferencedPaths(prisma, paths, [videoId]) : new Set<string>()
-  for (const filePath of paths) {
-    if (!keptByOthers.has(filePath)) await purgeFile(filePath)
-  }
-  for (const directory of stringArray(item.directories)) {
-    if (isSystemSharedStorageKey(directory)) continue
-    if (videoId && (await directoryStillUsed(prisma, directory, videoId))) continue
-    await purgeDirectory(directory)
-  }
-  await prisma.$transaction(async (tx) => {
-    // The retention window is over: now the row goes, and with it the comments,
-    // assets and analytics that a recycle-bin delete used to destroy up front.
-    if (videoId) await tx.video.deleteMany({ where: { id: videoId } })
+  const removed = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Project" WHERE id = ${item.projectId} FOR UPDATE`
+    const current = await tx.recycleBinItem.findUnique({
+      where: { id: item.id },
+      include: { project: { select: { teamId: true, applyPreviewLut: true, watermarkEnabled: true } } },
+    })
+    if (!current) return false
+    await lockTeamStorage(tx, current.project.teamId)
+    const paths = stringArray(current.paths)
+    const directories = stringArray(current.directories)
+    if (videoId) {
+      const video = await tx.video.findFirst({
+        where: { id: videoId, projectId: item.projectId, deletedAt: { not: null } },
+        include: { assets: true },
+      })
+      if (video) {
+        await retainSharedPreviews(tx, current.project, [video])
+        paths.push(...referencedStoragePaths(video, video.assets), ...derivedPreviewPaths(video))
+        const hls = parentDirectory(video.hlsPath)
+        if (hls) directories.push(hls)
+      }
+    }
+    await removeUnreferencedStorage(tx, paths, directories, purgeFile, purgeDirectory, {
+      itemId: item.id, videoIds: videoId ? [videoId] : [],
+    })
+    if (videoId) await tx.video.deleteMany({ where: { id: videoId, projectId: item.projectId, deletedAt: { not: null } } })
     await tx.recycleBinItem.delete({ where: { id: item.id } })
-  })
-  if (videoId) await recomputeProjectApprovalStatus(item.projectId)
-  return true
+    await resetStorageNotices(tx, current.project.teamId)
+    return true
+  }, { timeout: 120_000 })
+  if (removed && videoId) await recomputeProjectApprovalStatus(item.projectId)
+  return removed
 }
 
 type RecycleItem = { itemType: string; metadata: Prisma.JsonValue }
@@ -222,6 +231,8 @@ export async function restoreRecycleBinItem(itemId: string, projectId: string): 
       }
       await tx.photo.updateMany({ where: { id: { in: photo.photoIds }, projectId, deletedAt: { not: null } }, data: { deletedAt: null } })
       await tx.recycleBinItem.delete({ where: { id: item.id } })
+      const project = await tx.project.findUnique({ where: { id: item.projectId }, select: { teamId: true } })
+      if (project) await resetStorageNotices(tx, project.teamId)
       return true
     })
     if (!restored) return { ok: false, reason: 'ALREADY_GONE' }
@@ -237,10 +248,15 @@ export async function restoreRecycleBinItem(itemId: string, projectId: string): 
   })
   if (!video || !video.deletedAt) return { ok: false, reason: 'ALREADY_GONE' }
 
-  await prisma.$transaction(async (tx) => {
-    await tx.video.update({ where: { id: videoId }, data: { deletedAt: null } })
+  const restored = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM "Project" WHERE id = ${projectId} FOR UPDATE`
+    if (!await tx.recycleBinItem.count({ where: { id: item.id, projectId, expiresAt: { gt: new Date() } } })) return false
+    const update = await tx.video.updateMany({ where: { id: videoId, projectId, deletedAt: { not: null } }, data: { deletedAt: null } })
+    if (!update.count) return false
     await tx.recycleBinItem.delete({ where: { id: item.id } })
+    return true
   })
+  if (!restored) return { ok: false, reason: 'ALREADY_GONE' }
   // Restoring an approved version can complete a group again, so the project flag
   // moves both ways across the recycle bin, not just on the way in.
   await recomputeProjectApprovalStatus(projectId)

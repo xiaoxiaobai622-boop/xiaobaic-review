@@ -142,7 +142,7 @@ export function DownloadPlanDialog({ selection, audience = 'visitor', teamId, te
         </DialogTitle>
         <DialogDescription className="text-balance text-sm leading-relaxed [overflow-wrap:anywhere]">
           {audience === 'owner' ? (
-            <><bdi>{teamName || '当前团队'}</bdi>使用的是免费版，暂不支持{value?.kind === 'zip' ? '文件夹打包下载' : value && 'count' in value ? '批量下载' : '下载原文件'}。</>
+            <><bdi>{teamName || '当前团队'}</bdi>当前套餐暂不支持{value?.kind === 'zip' ? '文件夹打包下载' : value && 'count' in value ? '批量下载' : '下载原文件'}。</>
           ) : audience === 'member' ? '当前团队尚未开通原文件下载。你可以复制申请，发给团队管理员。'
             : '如需原文件，请联系分享方开放下载或单独发送文件。'}
         </DialogDescription>

@@ -1,7 +1,9 @@
 'use client'
 
-import type { TeamGiftInfo } from '@/lib/beta-gift'
+import { PLAN_STORAGE_GB } from '@/lib/plan-storage'
+import { planPeriod, type TeamGiftInfo } from '@/lib/beta-gift'
 import { useBetaGiftBoundary } from '@/hooks/useBetaGiftBoundary'
+import CreatorGiftNotice from './CreatorGiftNotice'
 import BetaGiftNotice from '@/components/BetaGiftNotice'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
@@ -18,23 +20,30 @@ export type TeamPlanPanelProps = {
   teamId: string
   teamName: string
   entitlements?: TeamGiftInfo & {
-    displayPlan: 'FREE' | 'ENTERPRISE'
-    entitlementTier: 'ENTERPRISE' | 'LEGACY_PRESERVED' | 'FREE'
+    displayPlan: 'FREE' | 'ENTERPRISE' | 'CREATOR'
+    entitlementTier: 'ENTERPRISE' | 'LEGACY_PRESERVED' | 'FREE' | 'CREATOR'
     isEnterprise: boolean
     hasLegacyEntitlement: boolean
     canPlay1080p?: boolean
+    canPlaySourceQuality?: boolean
+    canUseInternalComments?: boolean
+    canCollectExternalFiles?: boolean
+    canDownloadAssets?: boolean
   }
 }
 
 type OverviewStats = {
   team: { id: string }
-  quota: { maxMembers: number; maxProjects: number; maxVideos: number; maxStorageGB: number }
+  retentionDays: number
+  quota: { maxMembers: number; maxProjects: number; maxVideos: number; maxStorageGB: number; baseStorageGB: number; maxUploadSizeGB: number }
   usage: {
     members: number
     projects: number
     videos: number
     usedBytes: string
     recycleBinBytes: string
+    reservedBytes: string
+    availableBytes: string | null
   }
   entitlements?: TeamPlanPanelProps['entitlements']
 }
@@ -91,7 +100,7 @@ type PreviewBenefit = {
 // Draft comparison only. The current usage and limits above come from the team API.
 const previewBenefits: PreviewBenefit[] = [
   { label: '团队席位', values: { free: '2 人', creator: '3 人', team: '10 人', enterprise: '20 人起' } },
-  { label: '存储空间', values: { free: '5 GB', creator: '30 GB', team: '100 GB', enterprise: '1 TB 起' } },
+  { label: '存储空间', values: { free: PLAN_STORAGE_GB.FREE + ' GB', creator: PLAN_STORAGE_GB.CREATOR + ' GB', team: '100 GB', enterprise: '1 TB 起' } },
   {
     label: '单文件上传上限',
     values: { free: '500 MB', creator: '1 GB', team: '1 GB', enterprise: '5 GB' },
@@ -106,7 +115,7 @@ const previewBenefits: PreviewBenefit[] = [
   { label: '外部文件收录', values: { free: false, creator: true, team: true, enterprise: true } },
   { label: '项目排期与甘特图', values: { free: false, creator: false, team: true, enterprise: true } },
   { label: '自定义品牌展示', values: { free: false, creator: false, team: false, enterprise: true } },
-  { label: '回收站保留期', values: { free: '0 天', creator: '0 天', team: '3 天', enterprise: '7 天' } },
+  { label: '回收站保留期', values: { free: '7 天', creator: '7 天', team: '3 天', enterprise: '7 天' } },
 ]
 
 function BenefitValue({ value, compare }: { value: string | boolean; compare: boolean }) {
@@ -149,8 +158,23 @@ const story = {
 function PlanPreview({
   teamId,
   teamName,
-  currentPlan,
-}: Pick<TeamPlanPanelProps, 'teamId' | 'teamName'> & { currentPlan?: Uppercase<PlanId> }) {
+  overview,
+}: Pick<TeamPlanPanelProps, 'teamId' | 'teamName'> & { overview: OverviewStats | null }) {
+  const currentPlan = overview?.entitlements?.displayPlan
+  const quota = overview?.quota
+  const rights = overview?.entitlements
+  const currentValues = quota && rights && [
+    quota.maxMembers > 0 ? quota.maxMembers + ' 人' : '不限',
+    quota.maxStorageGB > 0 ? quota.maxStorageGB + ' GB' : '不限',
+    quota.maxUploadSizeGB + ' GB',
+    quota.maxProjects > 0 ? quota.maxProjects + ' 个' : '不限',
+    rights.canPlaySourceQuality ? '原画' : rights.canPlay1080p ? '1080P' : '720P',
+    !!rights.canDownloadAssets, !!rights.canUseInternalComments, !!rights.canCollectExternalFiles,
+    previewBenefits[8].values[rights.displayPlan.toLowerCase() as PlanId],
+    previewBenefits[9].values[rights.displayPlan.toLowerCase() as PlanId], overview.retentionDays + ' 天',
+  ]
+  const value = (plan: PlanId, index: number) => plan.toUpperCase() === currentPlan && currentValues
+    ? currentValues[index] : previewBenefits[index].values[plan]
   const [display, setDisplay] = useState<'summary' | 'compare'>('summary')
   const [single, setSingle] = useState<PreviewPlan | null>(null)
   const actionPlan = single ?? recommended
@@ -182,7 +206,7 @@ function PlanPreview({
           <h2 id="plan-preview-title" tabIndex={-1}>
             {single ? single.name + '权益' : '套餐预览'}
           </h2>
-          <p>{display === 'summary' && '按年付费，价格折算至每月。'}价格和权益仅供预览，不影响当前团队。</p>
+          <p>{display === 'summary' && '按年付费，价格折算至每月。'}当前套餐按团队实际权益展示，其他套餐为预览。</p>
         </div>
         <div role="group" aria-label="查看方式" className={styles.segment}>
           <button
@@ -230,15 +254,17 @@ function PlanPreview({
                   <dl>
                     <div>
                       <dt>团队席位</dt>
-                      <dd>{previewBenefits[0].values[plan.id]}</dd>
+                      <dd>{value(plan.id, 0)}</dd>
                     </div>
                     <div>
                       <dt>存储空间</dt>
-                      <dd>{previewBenefits[1].values[plan.id]}</dd>
+                      <dd>{value(plan.id, 1)}</dd>
                     </div>
                   </dl>
                   <ul>
-                    {data.highlights.map((item) => (
+                    {(current && currentValues ? [
+                      '项目数量' + currentValues[3], '单文件上传 ' + currentValues[2], currentValues[4] + ' 审阅',
+                    ] : data.highlights).map((item) => (
                       <li key={item}>
                         <Check aria-hidden="true" />
                         {item}
@@ -299,12 +325,12 @@ function PlanPreview({
                   ))}
                 </tr>
               ))}
-              {previewBenefits.map((benefit) => (
+              {previewBenefits.map((benefit, index) => (
                 <tr key={benefit.label}>
                   <th scope="row">{benefit.label}</th>
                   {columns.map((plan) => (
                     <td key={plan.id} className={plan.id === 'team' ? styles.reco : undefined}>
-                      <BenefitValue value={benefit.values[plan.id]} compare={compare} />
+                      <BenefitValue value={value(plan.id, index)} compare={compare} />
                     </td>
                   ))}
                 </tr>
@@ -374,7 +400,8 @@ function Usage({ overview }: { overview: OverviewStats }) {
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
           <span className="flex items-center gap-1.5"><span className={cn('size-2 rounded-sm', liveColor)} />使用中 {formatBytes(live)}</span>
           <span className="flex items-center gap-1.5"><span className="size-2 rounded-sm bg-foreground/50" />回收站 {formatBytes(recycle)}</span>
-          {storageWarning && <span className="font-medium text-foreground">{total >= limit ? '空间已满' : '剩余 ' + formatBytes(limit - total)}</span>}
+          {Number(usage.reservedBytes) > 0 && <span>含上传预留 {formatBytes(Number(usage.reservedBytes))}</span>}
+          {storageWarning && <span className="font-medium text-foreground">{total >= limit ? '空间已满' : '剩余 ' + formatBytes(Number(usage.availableBytes))}</span>}
         </div>
       </Link>
       <Link className={linkClass} href="/studio/team/members" prefetch={false}>
@@ -443,6 +470,9 @@ export default function TeamPlanPanel({ teamId, teamName, entitlements: initialE
   }, [teamId, retry, giftRevision, initialEntitlements?.entitlementTier, initialEntitlements?.canPlay1080p])
 
   const info = overview?.entitlements ?? initialEntitlements
+  const base = overview?.quota.baseStorageGB ?? 0
+  const overLimit = !!overview && base > 0 &&
+    BigInt(overview.usage.usedBytes) + BigInt(overview.usage.recycleBinBytes) >= BigInt(base) * BigInt(1024 ** 3)
 
   return (
     <div lang="zh-CN" className="min-w-0">
@@ -459,10 +489,13 @@ export default function TeamPlanPanel({ teamId, teamName, entitlements: initialE
             <Button type="button" variant="outline" className={touch} onClick={() => setRetry(value => value + 1)}>重试</Button>
           </div>
         )}
+        {info?.hasDirectCreator && info.displayPlan === 'CREATOR' && !['EXPIRED', 'ACTIVE', 'SCHEDULED'].includes(info.creatorGift?.status ?? '') &&
+          <p className="text-sm text-muted-foreground">创作者版{planPeriod(info)}</p>}
+        <CreatorGiftNotice info={info} overLimit={overLimit} />
         <BetaGiftNotice info={info} compact />
       </section>
       <div className="pt-5">
-        <PlanPreview teamId={teamId} teamName={teamName} currentPlan={info?.displayPlan} />
+        <PlanPreview teamId={teamId} teamName={teamName} overview={overview} />
       </div>
     </div>
   )

@@ -1,7 +1,7 @@
 'use client'
 
 import { useStudioTitle } from '@/lib/use-studio-title'
-import { type TeamGiftInfo, giftedPlanLabel } from '@/lib/beta-gift'
+import { type TeamGiftInfo, giftedPlanLabel, planPeriod } from '@/lib/beta-gift'
 import { useBetaGiftBoundary } from '@/hooks/useBetaGiftBoundary'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
@@ -48,8 +48,8 @@ type TeamData = TeamCenterItem['team'] & {
   members: TeamMemberProfile[]
   quota?: { maxMembers: number; maxProjects: number; maxVideos: number; maxStorageGB: number } | null
   entitlements?: TeamGiftInfo & {
-    displayPlan: 'FREE' | 'ENTERPRISE'
-    entitlementTier: 'ENTERPRISE' | 'LEGACY_PRESERVED' | 'FREE'
+    displayPlan: 'FREE' | 'ENTERPRISE' | 'CREATOR'
+    entitlementTier: 'ENTERPRISE' | 'LEGACY_PRESERVED' | 'FREE' | 'CREATOR'
     isEnterprise: boolean
     hasLegacyEntitlement: boolean
   }
@@ -67,9 +67,7 @@ type TeamMemberProfile = {
 
 function formatTeamExpiry(team: Pick<TeamData, 'status' | 'entitlements'>) {
   if (team.status !== 'ACTIVE') return '已停用'
-  const gift = giftedPlanLabel(team.entitlements)
-  if (gift) return gift
-  return '长期有效'
+  return planPeriod(team.entitlements)
 }
 
 /** 额度说明：数字一律从团队真实 quota 读，「不限」按 0/负数口径判。 */

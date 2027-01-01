@@ -8,7 +8,7 @@ import { detectAssetCategory } from '@/lib/asset-validation'
 import { initStorage, deleteFile } from '@/lib/storage'
 import { getConfiguredLocale, loadLocaleMessages } from '@/i18n/locale'
 import { logError } from '@/lib/logging'
-import { checkTeamStorageQuota } from '@/lib/platform-access'
+import { reserveUpload } from '@/lib/team-upload-quota'
 import { teamProjectStorageKey } from '@/lib/storage-keys'
 import { isCommentAttachmentTooLarge, MAX_COMMENT_ATTACHMENT_LABEL } from '@/lib/comment-attachment-limits'
 import { SHARE_ERROR_CODES } from '@/lib/share-error-codes'
@@ -117,24 +117,6 @@ export async function POST(
       )
     }
 
-    const storageCheck = await checkTeamStorageQuota(project.teamId, BigInt(fileSize))
-    if (!storageCheck.allowed) {
-      return NextResponse.json({ error: '当前团队存储空间不足，请联系团队所有者处理' }, { status: 413 })
-    }
-
-    // Enforce global maxUploadSizeGB limit
-    const settings = await prisma.settings.findUnique({
-      where: { id: 'default' },
-      select: { maxUploadSizeGB: true },
-    })
-    const maxBytes = (settings?.maxUploadSizeGB || 1) * 1024 * 1024 * 1024
-    if (fileSize > maxBytes) {
-      return NextResponse.json(
-        { error: (videosMessages.fileExceedsMaximumUploadSizeGb || 'File exceeds maximum upload size of {size} GB').replace('{size}', String(settings?.maxUploadSizeGB || 1)) },
-        { status: 400 }
-      )
-    }
-
     // Check for suspicious filename
     if (isSuspiciousFilename(fileName)) {
       return NextResponse.json(
@@ -167,13 +149,13 @@ export async function POST(
     }
 
     // Generate storage path
-    const timestamp = Date.now()
+    const timestamp = crypto.randomUUID()
     const finalFileName = assetValidation.sanitizedFilename || sanitizedFileName
     const storagePath = teamProjectStorageKey(project.teamId, project.id, 'videos', 'assets', videoId, `client-${timestamp}-${finalFileName}`)
     const category = assetValidation.detectedCategory || 'other'
 
     // Create database record (file will be uploaded via TUS)
-    const asset = await prisma.videoAsset.create({
+    const asset = await reserveUpload(project.teamId, fileSize, tx => tx.videoAsset.create({
       data: {
         videoId,
         fileName: finalFileName,
@@ -186,7 +168,8 @@ export async function POST(
         uploadedByName: authorName || authorEmail || null,
         uploadedBySessionId: uploaderSessionId,
       },
-    })
+    }))
+    if (asset instanceof Response) return asset
 
     return NextResponse.json({
       assetId: asset.id,

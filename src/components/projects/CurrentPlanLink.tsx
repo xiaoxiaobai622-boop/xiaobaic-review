@@ -22,7 +22,6 @@ export default function CurrentPlanLink({ teamId }: { teamId: string }) {
 
   useEffect(() => {
     let request: AbortController | undefined
-    let expiry: ReturnType<typeof setTimeout>
     let resume: ReturnType<typeof setTimeout>
     const refresh = async () => {
       request?.abort()
@@ -36,13 +35,6 @@ export default function CurrentPlanLink({ teamId }: { teamId: string }) {
         const team = data.teams.find(item => item.team.id === teamId)?.team
         setCurrent(team)
 
-        // Only the server decides the effective plan, including renewals.
-        clearTimeout(expiry)
-        const now = Date.parse(response.headers.get('date') || '') || Date.now()
-        const remaining = Date.parse(team?.subscriptionExpiresAt || '') - now
-        if (remaining > 0 && team?.entitlements?.displayPlan === 'ENTERPRISE') {
-          expiry = setTimeout(refresh, Math.min(remaining + 100, 2_000_000_000))
-        }
       } catch {
         if (!controller.signal.aborted) setCurrent(undefined)
       }
@@ -58,7 +50,6 @@ export default function CurrentPlanLink({ teamId }: { teamId: string }) {
     document.addEventListener('visibilitychange', onResume)
     return () => {
       request?.abort()
-      clearTimeout(expiry)
       clearTimeout(resume)
       window.removeEventListener('focus', onResume)
       window.removeEventListener('pageshow', onResume)
@@ -67,13 +58,9 @@ export default function CurrentPlanLink({ teamId }: { teamId: string }) {
   }, [teamId, giftRevision])
 
   const enterprise = info?.displayPlan === 'ENTERPRISE'
-  const label = enterprise ? t('enterprisePlan') : info?.displayPlan === 'FREE' ? t('freePlan') : t('planLink')
-  const gift = info?.betaGift?.status === 'ACTIVE' ? info.betaGift : null
-  const paidEnd = Date.parse(current?.subscriptionExpiresAt || '')
-  const giftEnd = Date.parse(gift?.expiresAt || '')
-  const end = gift && !info?.hasDirectEnterprise ? giftEnd
-    : gift && Number.isFinite(giftEnd) ? Math.max(paidEnd, giftEnd) : paidEnd
-  const status = !info ? '' : enterprise && Number.isFinite(end)
+  const label = info?.displayPlan === 'CREATOR' ? '创作者版' : enterprise ? t('enterprisePlan') : info?.displayPlan === 'FREE' ? t('freePlan') : t('planLink')
+  const end = Date.parse(info?.effectiveExpiresAt ?? '')
+  const status = !info ? '' : (enterprise || info.displayPlan === 'CREATOR') && Number.isFinite(end)
     ? t('planUntil', { date: giftBeijingTime(new Date(end).toISOString()).slice(0, 10) })
     : !enterprise && info.hasLegacyEntitlement ? t('planLegacy') : t('planOngoing')
 
