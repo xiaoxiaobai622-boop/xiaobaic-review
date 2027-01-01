@@ -1,5 +1,6 @@
 'use client'
 
+import ProjectDeleteDialog from './projects/ProjectDeleteDialog'
 import OverlayMenu from '@/components/OverlayMenu'
 import { SharedHover } from '@/components/ui/SharedHover'
 import { appAlert, appConfirm } from '@/components/AppDialogProvider'
@@ -13,7 +14,7 @@ import { Trash2, Link2, Archive, ArchiveRestore, RotateCcw, CheckCircle, BarChar
 import type { ProjectSettingsSection } from './ProjectSettingsPanel'
 import { UnapproveModal } from './UnapproveModal'
 import { FeishuPushButton } from './FeishuPushButton'
-import { apiPost, apiPatch, apiDelete, apiFetch } from '@/lib/api-client'
+import { apiPost, apiPatch, apiFetch } from '@/lib/api-client'
 import { groupBy } from '@/lib/array-compat'
 import { cardArtFor, ONBOARDING_PROJECT_COVER, projectCoverFor } from '@/lib/project-art'
 import { cn } from '@/lib/utils'
@@ -62,7 +63,7 @@ export default function ProjectActions({ project, videos, onRefresh, bare = fals
   const tc = useTranslations('common')
   const locale = useLocale()
   const router = useRouter()
-  const [isDeleting, setIsDeleting] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<Project | null>(null)
   const [isTogglingApproval, setIsTogglingApproval] = useState(false)
   const [isArchiving, setIsArchiving] = useState(false)
 
@@ -183,37 +184,6 @@ export default function ProjectActions({ project, videos, onRefresh, bare = fals
 
   const handleCancelUnapprove = () => {
     setShowUnapproveModal(false)
-  }
-
-  const handleDelete = async () => {
-    // Prevent double-clicks during deletion
-    if (isDeleting) return
-
-    if (!await appConfirm(project.isSystemSample ? {
-      title: trash('move'),
-      message: trash('moveConfirm', { title: project.title }),
-      confirmLabel: trash('move'),
-      tone: 'destructive',
-    } : t('deleteConfirm'))) {
-      return
-    }
-
-    // Double confirmation for safety
-    if (!project.isSystemSample && !await appConfirm(t('deleteLastWarning'))) {
-      return
-    }
-
-    setIsDeleting(true)
-
-    apiDelete(`/api/projects/${project.id}`)
-      .then(() => {
-        router.push('/studio/projects')
-        router.refresh()
-      })
-      .catch(() => {
-        appAlert(t('failedToDelete'))
-        setIsDeleting(false)
-      })
   }
 
   const handleToggleArchive = async () => {
@@ -527,17 +497,26 @@ export default function ProjectActions({ project, videos, onRefresh, bare = fals
 
             <button
               type="button"
-              onClick={handleDelete}
-              disabled={isDeleting}
+              onClick={() => setDeleteTarget(project)}
               className={ACTION_ROW_DESTRUCTIVE}
             >
               <Trash2 className="h-4 w-4 shrink-0" strokeWidth={2.5} />
-              {isDeleting ? tc('deleting') : project.isSystemSample ? trash('move') : t('deleteProject')}
+              {project.isSystemSample ? trash('move') : t('deleteProject')}
             </button>
             </>)}
           </SharedHover>
         </ShellContent>
       </Shell>
+
+      <ProjectDeleteDialog
+        target={canDeleteProject && deleteTarget?.id === project.id ? deleteTarget : null}
+        doubleConfirm
+        onClose={() => setDeleteTarget(null)}
+        onDeleted={() => {
+          router.push('/studio/projects')
+          router.refresh()
+        }}
+      />
 
       {/* Unapprove Modal */}
       <UnapproveModal

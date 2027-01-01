@@ -332,33 +332,56 @@ export default function ProjectsFolderTree({
     return () => window.clearTimeout(timer)
   }, [hoverToExpand])
 
-  const dropHandlers = (key: string, folderId: string | null) => ({
-    onDragOver: (e: React.DragEvent) => {
+  // Escape can end a native drag without a final dragleave on the folder.
+  useEffect(() => {
+    if (!isAdmin) return
+    const resetDrop = () => {
+      setHoverToExpand(null)
+      setDropKey(null)
+    }
+    window.addEventListener('dragend', resetDrop, true)
+    window.addEventListener('blur', resetDrop)
+    return () => {
+      window.removeEventListener('dragend', resetDrop, true)
+      window.removeEventListener('blur', resetDrop)
+    }
+  }, [isAdmin])
+
+  // Include each row's padding in the drop target. A quick release can follow
+  // dragenter before the browser sends another dragover.
+  const dropHandlers = (key: string, folderId: string | null) => {
+    const highlight = (e: React.DragEvent) => {
       if (!isAdmin || !e.dataTransfer.types.includes(PROJECT_DND_MIME)) return
       e.preventDefault()
       e.dataTransfer.dropEffect = 'move'
+      if (dropKey === key) return
       const closedBranch = folderId && collapsed.has(folderId) && (childrenByParent.get(folderId)?.length ?? 0) > 0
       setHoverToExpand(closedBranch ? folderId : null)
-      if (dropKey !== key) setDropKey(key)
-    },
-    onDragLeave: (e: React.DragEvent) => {
-      if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
-      setHoverToExpand(null)
-      if (dropKey === key) setDropKey(null)
-    },
-    onDrop: (e: React.DragEvent) => {
-      e.preventDefault()
-      setHoverToExpand(null)
-      setDropKey(null)
-      const ids = parseProjectDragPayload(e.dataTransfer.getData(PROJECT_DND_MIME))
-      if (!ids.length) return
-      setActionError('')
-      setBusy(true)
-      void onDropProjects(ids, folderId)
-        .catch((err) => setActionError(err instanceof Error ? err.message : t('operationFailed')))
-        .finally(() => setBusy(false))
-    },
-  })
+      setDropKey(key)
+    }
+    return {
+      onDragEnter: highlight,
+      onDragOver: highlight,
+      onDragLeave: (e: React.DragEvent) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
+        setHoverToExpand(prev => prev === folderId ? null : prev)
+        setDropKey(prev => prev === key ? null : prev)
+      },
+      onDrop: (e: React.DragEvent) => {
+        if (!isAdmin || !e.dataTransfer.types.includes(PROJECT_DND_MIME)) return
+        e.preventDefault()
+        setHoverToExpand(null)
+        setDropKey(null)
+        const ids = parseProjectDragPayload(e.dataTransfer.getData(PROJECT_DND_MIME))
+        if (!ids.length) return
+        setActionError('')
+        setBusy(true)
+        void onDropProjects(ids, folderId)
+          .catch((err) => setActionError(err instanceof Error ? err.message : t('operationFailed')))
+          .finally(() => setBusy(false))
+      },
+    }
+  }
 
   const folderById = new Map(folders.map((folder) => [folder.id, folder]))
   const restrictedByAncestor = (folderId: string): boolean => {
@@ -373,12 +396,13 @@ export default function ProjectsFolderTree({
 
   const rowClass = (active: boolean, isDropTarget: boolean, contextActive = false) => [
     'group/row w-full flex items-center gap-1 pr-1.5 h-9 rounded-lg text-sm transition-colors',
-    active || contextActive ? 'bg-primary-visible text-foreground border-2 border-primary-visible font-semibold' : 'border-2 border-transparent text-foreground',
-    isDropTarget ? 'ring-2 ring-primary ring-offset-1 ring-offset-background' : '',
+    'border-2 text-foreground',
+    isDropTarget ? 'bg-primary/15 border-primary font-semibold duration-75'
+      : active || contextActive ? 'bg-primary-visible border-primary-visible font-semibold' : 'border-transparent',
   ].join(' ')
 
   return (
-    <nav aria-label={t('folder')} className="min-w-0">
+    <nav data-project-folders="" aria-label={t('folder')} className="min-w-0">
       <SharedHover className="flex items-center gap-1.5 px-1 pb-1.5" radius={6} graceMs={80}>
         <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('folder')}</span>
         {isAdmin && (
@@ -409,8 +433,8 @@ export default function ProjectsFolderTree({
       </SharedHover>
 
       <SharedHover radius={8} graceMs={90}>
-        <ul className="space-y-0.5">
-          <li>
+        <ul>
+          <li className="pb-0.5">
             <button
               type="button"
               data-hover-item
@@ -438,12 +462,12 @@ export default function ProjectsFolderTree({
             const active = openFolderId === folder.id
             const contextActive = menu?.id === folder.id && menu.point !== null
             return (
-              <li key={folder.id} className="py-0.5">
+              <li key={folder.id} className="py-[0.1875rem]" data-project-destination={folder.name} {...dropHandlers(folder.id, folder.id)}>
                 <div
                   data-folder-row=""
                   className={rowClass(active, dropKey === folder.id, contextActive)}
                   data-hover-item
-                  data-hover-active={(active || contextActive) ? 'true' : undefined}
+                  data-hover-active={(active || contextActive || dropKey === folder.id) ? 'true' : undefined}
                   data-card-context
                   data-context-active={contextActive || undefined}
                   style={{ paddingLeft: indentOf(depth) }}
@@ -452,7 +476,6 @@ export default function ProjectsFolderTree({
                     if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
                     openFolderContextMenu(folder, event, event.currentTarget)
                   } : undefined}
-                  {...dropHandlers(folder.id, folder.id)}
                 >
                   {kids.length > 0 ? (
                     <button
@@ -475,7 +498,7 @@ export default function ProjectsFolderTree({
                     <span className="w-4 flex-shrink-0" aria-hidden />
                   )}
                   <button type="button" onClick={() => onOpen(folder.id)} className="flex-1 min-w-0 flex items-center gap-1.5 text-left h-full rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                    {active ? <FolderOpen className="w-4 h-4 flex-shrink-0" aria-hidden /> : <Folder className="w-4 h-4 flex-shrink-0" aria-hidden />}
+                    {active || dropKey === folder.id ? <FolderOpen className="w-4 h-4 flex-shrink-0" aria-hidden /> : <Folder className="w-4 h-4 flex-shrink-0" aria-hidden />}
                     <span className="truncate">{folder.name}</span>
                     {(folder.restricted || restrictedByAncestor(folder.id)) && (
                       <span className="flex-shrink-0 text-warning" title={t('folderRestricted')} aria-label={t('folderRestricted')}>
@@ -503,18 +526,19 @@ export default function ProjectsFolderTree({
             )
           })}
 
-          <li className="py-0.5">
+          <li className="py-[0.1875rem]" data-project-destination={t('folderUnfiled')} {...dropHandlers(NO_GROUP_KEY, null)}>
             <div
               data-folder-row=""
               className={rowClass(openFolderId === NO_GROUP_KEY, dropKey === NO_GROUP_KEY)}
               data-hover-item
-              data-hover-active={openFolderId === NO_GROUP_KEY ? 'true' : undefined}
+              data-hover-active={openFolderId === NO_GROUP_KEY || dropKey === NO_GROUP_KEY ? 'true' : undefined}
               style={{ paddingLeft: indentOf(0) }}
-              {...dropHandlers(NO_GROUP_KEY, null)}
             >
               <span className="w-4 flex-shrink-0" aria-hidden />
               <button type="button" onClick={() => onOpen(NO_GROUP_KEY)} className="flex-1 min-w-0 flex items-center gap-1.5 text-left h-full rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <Folder className="w-4 h-4 flex-shrink-0 text-muted-foreground" aria-hidden />
+                {dropKey === NO_GROUP_KEY
+                  ? <FolderOpen className="w-4 h-4 flex-shrink-0" aria-hidden />
+                  : <Folder className="w-4 h-4 flex-shrink-0 text-muted-foreground" aria-hidden />}
                 <span className="truncate">{t('folderUnfiled')}</span>
                 <CountBadge value={counts.get(NO_GROUP_KEY) ?? 0} className="ml-auto" onActive={openFolderId === NO_GROUP_KEY} />
               </button>

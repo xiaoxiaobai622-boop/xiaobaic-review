@@ -1034,7 +1034,7 @@ export default function AdminPage() {
                 emptyMessage={folderEmptyMessage}
                 folderBreadcrumb={renderFolderBreadcrumb(true)}
                 onMoveProjects={handleMoveProjects}
-                onMutated={() => void loadProjects()}
+                onMutated={loadProjects}
                 onCreateProject={openNewProjectModal}
                 unreadProjectIds={unreadProjectIds}
                 cardSize={cardSize}

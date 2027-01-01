@@ -802,6 +802,13 @@
       "restored": "Voorbeeldproject hersteld.",
       "error": "De actie is niet voltooid. Open de prullenbak opnieuw en probeer het nog eens."
     },
+    "deletePending": "Project verwijderen…",
+    "deleteMoving": "Verplaatsen naar de prullenbak…",
+    "deleteRefreshing": "Projectlijst vernieuwen…",
+    "deleteWaiting": "Even geduld. Je hoeft niets te doen.",
+    "deleteCheckList": "Projectlijst in een nieuw tabblad bekijken",
+    "deleteElapsed": "{seconds} s",
+    "deleteUnconfirmed": "Het resultaat is niet bevestigd. Vernieuw de projectlijst ter controle.",
     "deleteConfirmTitle": "Project verwijderen",
     "dueOn": "Verloopt op {date}",
     "linkCopied": "Deellink gekopieerd",

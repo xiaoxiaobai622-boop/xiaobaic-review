@@ -7,10 +7,10 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import Link from 'next/link'
 import { useTranslations, useLocale } from 'next-intl'
 import { Card, CardContent } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose } from '@/components/ui/dialog'
+import { useProjectDragPreview } from './useProjectDragPreview'
+import ProjectDeleteDialog from './ProjectDeleteDialog'
 import { Video, MessageSquare, Pin, PinOff, Check, Archive, ArchiveRestore, Trash2, MoreHorizontal, AlertTriangle, Layers, CheckCircle2, FolderInput, Plus, Calendar, Clock, Lock, Play, Settings2, ChevronLeft, ChevronRight } from 'lucide-react'
-import { apiDelete, apiPatch } from '@/lib/api-client'
+import { apiPatch } from '@/lib/api-client'
 import { logError } from '@/lib/logging'
 import { clientKeyFor, clientLabelFor, NO_CLIENT_KEY, type ProjectListItem } from '@/lib/projects-filter'
 import { PROJECT_DND_MIME, folderOptions, folderPathLabels, type FolderNode } from '@/lib/project-folders'
@@ -259,7 +259,6 @@ interface ProjectCardProps {
   hasUnread: boolean
   folderLabel: string | null
   folderOptions: { id: string; name: string; depth: number }[]
-  dragging: boolean
   contextMenuPoint: ContextMenuPoint | null
   onToggleSelect: (id: string) => void
   onToggleMenu: (id: string | null) => void
@@ -269,15 +268,14 @@ interface ProjectCardProps {
   onSetStatus: (project: ProjectListItem, status: string) => void
   onMove: (project: ProjectListItem, folderId: string | null) => void
   onDragStart: (project: ProjectListItem, e: React.DragEvent) => void
-  onDragEnd: () => void
   onDeleteRequest: (project: ProjectListItem) => void
   onOpenSettings: (project: ProjectListItem) => void
 }
 
 function ProjectCard({
   project, href, isAdmin, pinned, batchMode, selected, menuOpen,
-  hasUnread, folderOptions, dragging, contextMenuPoint,
-  onToggleSelect, onToggleMenu, onOpenContextMenu, onCloseContextMenu, onTogglePin, onSetStatus, onMove, onDragStart, onDragEnd, onDeleteRequest, onOpenSettings,
+  hasUnread, folderOptions, contextMenuPoint,
+  onToggleSelect, onToggleMenu, onOpenContextMenu, onCloseContextMenu, onTogglePin, onSetStatus, onMove, onDragStart, onDeleteRequest, onOpenSettings,
 }: ProjectCardProps) {
   const t = useTranslations('projects')
   const tc = useTranslations('common')
@@ -461,7 +459,6 @@ function ProjectCard({
       data-project-card
       data-card-root
       data-card-context
-      data-dragging={dragging ? 'true' : undefined}
       aria-selected={selected}
       onClick={(event) => {
         // The 6px tray rim sits outside the Link; a click there is still a card click.
@@ -483,7 +480,6 @@ function ProjectCard({
         onClick={(e) => { if (batchMode) { e.preventDefault(); onToggleSelect(project.id) } }}
         draggable={isAdmin}
         onDragStart={(e) => onDragStart(project, e)}
-        onDragEnd={onDragEnd}
         className="block"
       >
         <div data-project-cover>
@@ -650,7 +646,7 @@ interface ProjectsDashboardProps {
   emptyMessage?: string
   folderBreadcrumb?: ReactNode
   onMoveProjects: (projectIds: string[], folderId: string | null) => Promise<void>
-  onMutated: () => void
+  onMutated: () => void | Promise<void>
   onCreateProject?: () => void
   unreadProjectIds?: Set<string>
   cardSize: 'large' | 'compact'
@@ -668,7 +664,7 @@ export default function ProjectsDashboard({
   const [cardContextMenu, setCardContextMenu] = useState<{ id: string; point: ContextMenuPoint } | null>(null)
   const [emptyGridMenuPoint, setEmptyGridMenuPoint] = useState<ContextMenuPoint | null>(null)
   const [emptyGridMenuOpen, setEmptyGridMenuOpen] = useState(false)
-  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const dragPreview = useProjectDragPreview()
   const [batchFolderMenu, setBatchFolderMenu] = useState(false)
   const batchFolderTriggerRef = useRef<HTMLButtonElement>(null)
   const batchBarRef = useRef<HTMLDivElement>(null)
@@ -681,8 +677,6 @@ export default function ProjectsDashboard({
   const batchBarPresence = usePresence(isAdmin && batchMode, 145)
   const archPresence = usePresence(archOpen, 210)
   const retainedSettingsProject = useRetainedValue(settingsProject, 150)
-  const retainedDeleteTarget = useRetainedValue(deleteTarget, 150)
-  const recyclingSample = retainedDeleteTarget.value?.isSystemSample
 
   useEffect(() => {
     if (!batchBarPresence.mounted) return
@@ -859,13 +853,8 @@ export default function ProjectsDashboard({
     }
   }
 
-  // The card is the drag source; the sidebar tree is the only drop target, so the
-  // payload travels as JSON instead of relying on shared component state.
-  //
-  // The browser's default drag image is a full-size snapshot, so a pick-up looks like
-  // a photocopy instead of something lifted off the grid. Handing setDragImage a
-  // scaled clone is the fix; the snapshot is taken synchronously, so the clone can be
-  // torn off the DOM on the next tick.
+  // Only the sidebar tree can move projects. The selection
+  // travels as JSON instead of relying on shared component state.
   function startDrag(project: ProjectListItem, e: React.DragEvent) {
     const ids = batchMode && selected.has(project.id) ? [...selected] : [project.id]
     const payload = JSON.stringify(ids)
@@ -873,43 +862,12 @@ export default function ProjectsDashboard({
     e.dataTransfer.setData(PROJECT_DND_MIME, payload)
     e.dataTransfer.setData('text/plain', payload)
     e.dataTransfer.effectAllowed = 'move'
-    setDraggingId(project.id)
 
-    const card = (e.currentTarget as HTMLElement).closest<HTMLElement>('[data-card-root]')
-    if (!card) return
-    const rect = card.getBoundingClientRect()
-    const ghost = card.cloneNode(true) as HTMLElement
-    ghost.removeAttribute('data-card-root')
-    ghost.style.cssText = `position:fixed;top:0;left:0;width:${rect.width}px;margin:0;`
-      + 'transform:scale(0.85);transform-origin:top left;opacity:0.95;pointer-events:none;z-index:-1;'
-    document.body.appendChild(ghost)
-    e.dataTransfer.setDragImage(
-      ghost,
-      (e.clientX - rect.left) * 0.85,
-      (e.clientY - rect.top) * 0.85,
-    )
-    window.setTimeout(() => ghost.remove(), 0)
-  }
-
-  async function handleDelete() {
-    if (!deleteTarget) return
-    setBusy(true)
-    setActionError('')
-    try {
-      await apiDelete(`/api/projects/${deleteTarget.id}`)
-      setPinned((prev) => {
-        const next = new Set(prev)
-        next.delete(deleteTarget.id)
-        return next
-      })
-      setDeleteTarget(null)
-      onMutated()
-    } catch (err) {
-      logError('Failed to delete project:', err)
-      setActionError(err instanceof Error ? err.message : t('operationFailed'))
-    } finally {
-      setBusy(false)
-    }
+    dragPreview.start(e, rootRef.current, {
+      title: project.title,
+      batch: ids.length > 1 ? `${ids.length} ${t('projectsCount')}` : '',
+      moveTo: t('folderMoveFolder'),
+    })
   }
 
   async function runBatch(status: string) {
@@ -961,7 +919,6 @@ export default function ProjectsDashboard({
     hasUnread: unreadProjectIds?.has(p.id) ?? false,
     folderLabel: p.groupId ? (folderLabelsById.get(p.groupId) ?? null) : null,
     folderOptions: folderOpts,
-    dragging: draggingId === p.id,
     contextMenuPoint: cardContextMenu?.id === p.id ? cardContextMenu.point : null,
     onToggleSelect: toggleSelect,
     onToggleMenu: toggleCardMenu,
@@ -971,7 +928,6 @@ export default function ProjectsDashboard({
     onSetStatus: applyStatus,
     onMove: (project: ProjectListItem, folderId: string | null) => moveProjects([project.id], folderId),
     onDragStart: startDrag,
-    onDragEnd: () => setDraggingId(null),
     onDeleteRequest: setDeleteTarget,
     onOpenSettings: setSettingsProject,
   })
@@ -1020,6 +976,7 @@ export default function ProjectsDashboard({
   return (
     <div
       ref={rootRef}
+      onPointerDownCapture={isAdmin ? dragPreview.prepare : undefined}
       className={batchMode ? 'batch-on' : ''}
       onContextMenu={isAdmin && !batchMode && onCreateProject ? (event) => {
         const target = event.target as HTMLElement
@@ -1300,25 +1257,19 @@ export default function ProjectsDashboard({
         />
       )}
 
-      {/* Delete confirm */}
-      <Dialog open={retainedDeleteTarget.open} onOpenChange={(open) => !open && setDeleteTarget(null)}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>{t(recyclingSample ? 'projectRecycle.move' : 'deleteConfirmTitle')}</DialogTitle>
-            <DialogDescription>
-              {t(recyclingSample ? 'projectRecycle.moveConfirm' : 'deleteConfirmBody', { title: retainedDeleteTarget.value?.title || '' })}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button variant="ghost" disabled={busy}>{tc('cancel')}</Button>
-            </DialogClose>
-            <Button variant="destructive" onClick={handleDelete} disabled={busy}>
-              {recyclingSample ? t('projectRecycle.move') : tc('delete')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ProjectDeleteDialog
+        target={deleteTarget}
+        disabled={busy}
+        onClose={() => setDeleteTarget(null)}
+        onDeleted={id => {
+          setPinned(prev => {
+            const next = new Set(prev)
+            next.delete(id)
+            return next
+          })
+          return onMutated()
+        }}
+      />
     </div>
   )
 }

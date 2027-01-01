@@ -802,6 +802,13 @@
       "restored": "Beispielprojekt wiederhergestellt.",
       "error": "Die Aktion konnte nicht abgeschlossen werden. Öffnen Sie den Papierkorb erneut und versuchen Sie es noch einmal."
     },
+    "deletePending": "Projekt wird gelöscht…",
+    "deleteMoving": "Wird in den Papierkorb verschoben…",
+    "deleteRefreshing": "Projektliste wird aktualisiert…",
+    "deleteWaiting": "Bitte warten. Keine weitere Aktion nötig.",
+    "deleteCheckList": "Projektliste in neuem Tab ansehen",
+    "deleteElapsed": "{seconds} s",
+    "deleteUnconfirmed": "Das Ergebnis ist unklar. Aktualisiere die Projektliste zur Überprüfung.",
     "deleteConfirmTitle": "Projekt löschen",
     "dueOn": "Fällig am {date}",
     "linkCopied": "Freigabelink kopiert",

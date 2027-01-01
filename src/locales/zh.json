@@ -819,6 +819,13 @@
       "restored": "示例项目已恢复。",
       "error": "操作未完成。请关闭回收站后重新打开并重试。"
     },
+    "deletePending": "正在删除项目…",
+    "deleteMoving": "正在移入回收站…",
+    "deleteRefreshing": "正在刷新项目列表…",
+    "deleteWaiting": "请稍候，无需重复操作",
+    "deleteCheckList": "在新标签页查看项目列表",
+    "deleteElapsed": "已用时 {seconds} 秒",
+    "deleteUnconfirmed": "暂时无法确认结果，请刷新项目列表查看。",
     "deleteConfirmTitle": "确认删除项目",
     "deleteConfirmBody": "将永久删除「{title}」及其全部视频、评论数据，此操作不可恢复。"
   },

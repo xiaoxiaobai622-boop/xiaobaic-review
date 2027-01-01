@@ -847,6 +847,13 @@
       "restored": "Sample project restored.",
       "error": "The action could not be completed. Reopen the recycle bin and try again."
     },
+    "deletePending": "Deleting project…",
+    "deleteMoving": "Moving to the recycle bin…",
+    "deleteRefreshing": "Refreshing projects…",
+    "deleteWaiting": "Please wait. No further action needed.",
+    "deleteCheckList": "Check projects in a new tab",
+    "deleteElapsed": "{seconds} s",
+    "deleteUnconfirmed": "Could not confirm the result. Refresh the project list to check.",
     "deleteConfirmTitle": "Delete project",
     "deleteConfirmBody": "This will permanently delete \"{title}\" with all its videos and comments. This cannot be undone."
   },

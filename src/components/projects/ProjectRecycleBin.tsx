@@ -3,10 +3,10 @@
 import { useEffect, useState } from 'react'
 import { RotateCcw, Trash2 } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
-import { appConfirm } from '@/components/AppDialogProvider'
+import ProjectDeleteDialog from './ProjectDeleteDialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { apiDelete, apiFetch, apiPost } from '@/lib/api-client'
+import { apiFetch, apiPost } from '@/lib/api-client'
 
 type Item = { id: string; itemName: string; expiresAt: string; canRestore: boolean }
 const endpoint = '/api/projects/recycle-bin'
@@ -18,6 +18,7 @@ export default function ProjectRecycleBin({ teamId, onRestored, compact = false 
   const [items, setItems] = useState<Item[] | null>(null)
   const [error, setError] = useState(false)
   const [notice, setNotice] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -33,23 +34,16 @@ export default function ProjectRecycleBin({ teamId, onRestored, compact = false 
     return () => controller.abort()
   }, [open, teamId])
 
-  async function act(item: Item, permanent: boolean) {
-    if (permanent && !await appConfirm({
-      title: t('deleteTitle'),
-      message: t('deleteConfirm', { title: item.itemName }),
-      confirmLabel: t('delete'),
-      tone: 'destructive',
-    })) return
+  async function restore(item: Item) {
     setBusy(true)
     setError(false)
     setNotice('')
     const init = { headers: { 'x-team-id': teamId } }
     try {
-      if (permanent) await apiDelete(`${endpoint}?itemId=${encodeURIComponent(item.id)}`, init)
-      else await apiPost(endpoint, { itemId: item.id }, init)
+      await apiPost(endpoint, { itemId: item.id }, init)
       setItems(current => current?.filter(row => row.id !== item.id) ?? [])
-      setNotice(t(permanent ? 'deleted' : 'restored'))
-      if (!permanent) onRestored()
+      setNotice(t('restored'))
+      onRestored()
     } catch {
       setError(true)
     } finally {
@@ -97,16 +91,26 @@ export default function ProjectRecycleBin({ teamId, onRestored, compact = false 
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" disabled={busy || !item.canRestore} onClick={() => void act(item, false)}>
+              <Button variant="outline" size="sm" disabled={busy || !item.canRestore} onClick={() => void restore(item)}>
                 <RotateCcw aria-hidden="true" />{t('restore')}
               </Button>
-              <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" disabled={busy} onClick={() => void act(item, true)}>
+              <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" disabled={busy} onClick={() => setDeleteTarget({ id: item.id, title: item.itemName })}>
                 {t('delete')}
               </Button>
             </div>
           </li>
         ))}
       </ul>}
+      <ProjectDeleteDialog
+        target={deleteTarget}
+        recycleBinTeamId={teamId}
+        onClose={() => setDeleteTarget(null)}
+        onDeleted={id => {
+          setError(false)
+          setItems(current => current?.filter(row => row.id !== id) ?? [])
+          setNotice(t('deleted'))
+        }}
+      />
     </DialogContent>
   </Dialog>
 }
