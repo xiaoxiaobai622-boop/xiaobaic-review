@@ -10,7 +10,14 @@ export function useBetaGiftBoundary(...items: (TeamGiftInfo | undefined | null)[
   let next = Infinity
   let serverTime = 0
   for (const info of items) {
-    const gift = info?.betaGift
+    if (!info?.effectiveExpiresAt || !info.evaluatedAt) continue
+    const boundary = Date.parse(info.effectiveExpiresAt)
+    if (boundary < next) {
+      next = boundary
+      serverTime = Date.parse(info.evaluatedAt)
+    }
+  }
+  for (const gift of items.flatMap(info => [info?.betaGift, info?.creatorGift])) {
     if (!gift || (gift.status !== 'ACTIVE' && gift.status !== 'SCHEDULED')) continue
     const boundary = Date.parse(gift.status === 'ACTIVE' ? gift.expiresAt : gift.startsAt)
     if (boundary < next) {

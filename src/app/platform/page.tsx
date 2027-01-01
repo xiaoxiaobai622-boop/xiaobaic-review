@@ -313,6 +313,7 @@ export default function PlatformDashboardPage() {
           ) : (
             <>
               <p className="mt-2 text-2xl font-semibold tabular-nums">{formatFileSize(totalBytes)}</p>
+              {storage.reservedBytes > 0 && <p className="text-xs text-muted-foreground">含上传预留 {formatFileSize(storage.reservedBytes)}</p>}
               <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label={`使用中 ${livePercent.toFixed(0)}%，回收站 ${binPercent.toFixed(0)}%`}>
                 <span className="h-full bg-primary" style={{ width: `${livePercent}%` }} />
                 <span className="h-full bg-muted-foreground" style={{ width: `${binPercent}%` }} />

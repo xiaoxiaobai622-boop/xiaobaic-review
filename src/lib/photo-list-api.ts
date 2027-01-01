@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { prisma, INCLUDE_DELETED } from '@/lib/db'
 import { latestReadyPhotoIds, photoForbidden, photoProjectAccess } from '@/lib/photo-policy'
 import { requireProjectAction } from '@/lib/project-authorization'
-import { checkTeamStorageQuota } from '@/lib/platform-access'
+import { uploadDenial } from '@/lib/team-upload-quota'
 import { isInvalidFileType, sanitizeDisplayFilename, validatePhotoFile } from '@/lib/file-validation'
 import { generatePhotoAccessToken } from '@/lib/photo-access'
 import { teamProjectStorageKey } from '@/lib/storage-keys'
@@ -80,18 +80,12 @@ export async function createPhoto(request: NextRequest, projectId: string, fixed
   const validation = validatePhotoFile(fileName, type)
   if (!validation.valid) return NextResponse.json({ error: validation.error }, { status: 400 })
   const { teamId } = access.project
-  const [project, settings, teamSettings] = await Promise.all([
-    prisma.project.findUnique({ where: { id: projectId }, select: { status: true } }),
-    prisma.settings.findUnique({ where: { id: 'default' }, select: { maxUploadSizeGB: true } }),
-    prisma.teamSettings.findUnique({ where: { teamId }, select: { maxUploadSizeGB: true } }),
-  ])
-  if (project?.status === 'APPROVED') return NextResponse.json({ error: 'Project is approved' }, { status: 409 })
-  if (fileSize > Math.min(settings?.maxUploadSizeGB ?? 1, teamSettings?.maxUploadSizeGB ?? Infinity) * 1024 ** 3) return NextResponse.json({ error: 'File exceeds upload limit' }, { status: 413 })
-  if (!(await checkTeamStorageQuota(teamId, fileSize)).allowed) return NextResponse.json({ error: 'Storage quota exceeded' }, { status: 403 })
   const originalFileName = sanitizeDisplayFilename(fileName)
   const baseName = originalFileName.replace(/\.[^.]+$/, '') || originalFileName
   const sanitizedFileName = validation.sanitizedFilename || 'photo'
   return prisma.$transaction(async tx => {
+    const denied = await uploadDenial(tx, teamId, fileSize)
+    if (denied) return denied
     await lockPhotoProject(tx, projectId)
     const settings = await tx.project.findUniqueOrThrow({ where: { id: projectId }, select: { status: true, enableRevisions: true, maxRevisions: true } })
     if (settings.status === 'APPROVED') return NextResponse.json({ error: 'Project is approved' }, { status: 409 })

@@ -572,7 +572,7 @@ try {
       const saved = await prisma.teamFeatureGrant.findUnique({ where: { id: grant.id } })
       assert(data.team?.subscriptionPlan === plan && data.team.subscriptionStartedAt === baseline.subscriptionStartedAt.toISOString() &&
         data.team.subscriptionExpiresAt === (baseline.subscriptionExpiresAt?.toISOString() ?? null) &&
-        data.entitlements?.hasLegacyEntitlement && data.quota.maxMembers === 37 && data.quota.maxStorageGB === 217 &&
+        data.entitlements?.hasLegacyEntitlement && data.quota.maxMembers === 37 && data.quota.maxStorageGB === 5 && data.quota.base.maxStorageGB === 217 &&
         saved?.enabled && saved.updatedAt.valueOf() === grant.updatedAt.valueOf(), `${plan} ${round} exact baseline after login`)
     }
   }

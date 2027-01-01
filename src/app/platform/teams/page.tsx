@@ -1,6 +1,6 @@
 'use client'
 
-import { type TeamGiftInfo, giftedPlanLabel } from '@/lib/beta-gift'
+import { type TeamGiftInfo, giftedPlanLabel, planPeriod } from '@/lib/beta-gift'
 import { useBetaGiftBoundary } from '@/hooks/useBetaGiftBoundary'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
@@ -24,8 +24,8 @@ type Team = {
   subscriptionPlan: string
   subscriptionExpiresAt: string | null
   entitlements?: TeamGiftInfo & {
-    displayPlan: 'FREE' | 'ENTERPRISE'
-    entitlementTier: 'ENTERPRISE' | 'LEGACY_PRESERVED' | 'FREE'
+    displayPlan: 'FREE' | 'ENTERPRISE' | 'CREATOR'
+    entitlementTier: 'ENTERPRISE' | 'LEGACY_PRESERVED' | 'FREE' | 'CREATOR'
     isEnterprise: boolean
     hasLegacyEntitlement: boolean
   }
@@ -51,6 +51,7 @@ const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
 ]
 
 function formatPlanBadge(team: Team) {
+  if (team.entitlements?.displayPlan === 'CREATOR') return { label: giftedPlanLabel(team.entitlements) ?? '创作者版', className: 'bg-primary text-primary-foreground' }
   if (team.entitlements?.isEnterprise) {
     return { label: giftedPlanLabel(team.entitlements) ?? '企业版', className: 'bg-primary text-primary-foreground' }
   }
@@ -64,8 +65,7 @@ function formatPlanBadge(team: Team) {
 
 function formatExpiry(team: Pick<Team, 'status' | 'entitlements'>) {
   if (team.status === 'DISABLED') return '已停用'
-  if (giftedPlanLabel(team.entitlements)) return '内测赠期内'
-  return '长期有效'
+  return planPeriod(team.entitlements)
 }
 
 function sourceLabel(source: string | null) {

@@ -3,73 +3,107 @@
 import { writePreference } from '@/lib/optional-preferences'
 import { useEffect, useRef } from 'react'
 import { apiFetch } from '@/lib/api-client'
-import { getRefreshToken } from '@/lib/token-store'
+import { getAccessToken, getRefreshToken } from '@/lib/token-store'
+import { getActiveTeamId } from '@/lib/team-store'
+import { logError } from '@/lib/logging'
+import { useAuth } from './AuthProvider'
 
 const LAST_ACTIVITY_KEY = 'vitransfer_admin_last_activity'
 const WRITE_INTERVAL = 30 * 1000
 const HEARTBEAT_INTERVAL = 5 * 60 * 1000
+const RETRY_INTERVAL = 30 * 1000
 
 function writeNow() {
   if (typeof window === 'undefined') return
   writePreference(LAST_ACTIVITY_KEY, String(Date.now()))
 }
 
-function heartbeatEligible() {
-  return typeof window !== 'undefined'
-    && window.location.pathname.startsWith('/studio')
-    && !!getRefreshToken()
+const activityEvents = ['mousedown', 'mousemove', 'keypress', 'scroll', 'touchstart', 'click']
+
+function listenForActivity(listener: () => void) {
+  for (const event of activityEvents) document.addEventListener(event, listener, { passive: true, capture: true })
+  window.addEventListener('focus', listener)
+  window.addEventListener('pageshow', listener)
+  document.addEventListener('visibilitychange', listener)
+  return () => {
+    for (const event of activityEvents) document.removeEventListener(event, listener, true)
+    window.removeEventListener('focus', listener)
+    window.removeEventListener('pageshow', listener)
+    document.removeEventListener('visibilitychange', listener)
+  }
 }
 
+// The global inactivity clock also runs outside the studio.
 export default function GlobalActivityTracker() {
-  const lastHeartbeatRef = useRef(0)
-
   useEffect(() => {
     let lastWrite = 0
-
-    const sendHeartbeat = () => {
-      if (!heartbeatEligible()) return
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-      const now = Date.now()
-      if (now - lastHeartbeatRef.current < HEARTBEAT_INTERVAL) return
-      lastHeartbeatRef.current = now
-      // Server-side lastActiveAt is the only source of truth for team activity;
-      // localStorage above is just the session-timeout clock.
-      void apiFetch('/api/studio/heartbeat', { method: 'POST', cache: 'no-store' }).catch(() => {})
-    }
-
     const recordActivity = () => {
       const now = Date.now()
-      if (now - lastWrite >= WRITE_INTERVAL) {
-        lastWrite = now
-        writeNow()
-      }
-      sendHeartbeat()
+      if (now - lastWrite < WRITE_INTERVAL) return
+      lastWrite = now
+      writeNow()
     }
-
-    writeNow()
-    sendHeartbeat()
-
-    const activityEvents = ['mousedown', 'mousemove', 'keypress', 'scroll', 'touchstart', 'click']
-    activityEvents.forEach((event) => {
-      document.addEventListener(event, recordActivity, { passive: true, capture: true })
-    })
-    window.addEventListener('focus', recordActivity)
-    window.addEventListener('pageshow', recordActivity)
-    document.addEventListener('visibilitychange', recordActivity)
-    // A tab can stay open without input; still date the member at most once
-    // per five minutes while it remains visible.
-    const heartbeatTimer = window.setInterval(sendHeartbeat, HEARTBEAT_INTERVAL)
-
-    return () => {
-      activityEvents.forEach((event) => {
-        document.removeEventListener(event, recordActivity, { capture: true } as any)
-      })
-      window.removeEventListener('focus', recordActivity)
-      window.removeEventListener('pageshow', recordActivity)
-      document.removeEventListener('visibilitychange', recordActivity)
-      window.clearInterval(heartbeatTimer)
-    }
+    recordActivity()
+    return listenForActivity(recordActivity)
   }, [])
+  return null
+}
 
+// The studio shell mounts inside AuthProvider. Wait for session bootstrap and
+// explicit team selection before sending a request with the current bearer.
+export function StudioHeartbeat() {
+  const { user, canAccessProtectedContent } = useAuth()
+  const userId = user?.id
+  const teamId = getActiveTeamId()
+  const ready = canAccessProtectedContent && !!user?.phone &&
+    user.teams?.some(({ team }) => team.id === teamId && team.status === 'ACTIVE')
+  const sent = useRef(new Map<string, number>())
+  const pending = useRef(new Set<string>())
+
+  useEffect(() => {
+    if (!ready || !userId || !teamId) return
+    const key = userId + ':' + teamId
+    let retry: number | undefined
+    let stopped = false
+    const send = async () => {
+      if (stopped || document.visibilityState === 'hidden' || getActiveTeamId() !== teamId ||
+          !getAccessToken() || !getRefreshToken() || pending.current.has(key)) return
+      if (Date.now() - (sent.current.get(key) ?? 0) < HEARTBEAT_INTERVAL) return
+
+      pending.current.add(key)
+      try {
+        const response = await apiFetch('/api/studio/heartbeat', {
+          method: 'POST', cache: 'no-store', headers: { 'X-Team-Id': teamId },
+        })
+        if (response.ok) {
+          sent.current.set(key, Date.now())
+          return
+        }
+        logError('[Studio] Heartbeat failed', response.status)
+        if (response.status < 500 && response.status !== 429) return
+      } catch {
+        // apiFetch already logs transport errors.
+      } finally {
+        pending.current.delete(key)
+      }
+      if (!stopped) retry = window.setTimeout(() => {
+        retry = undefined
+        void send()
+      }, RETRY_INTERVAL)
+    }
+
+    const onActivity = () => {
+      if (retry === undefined) void send()
+    }
+    const stop = listenForActivity(onActivity)
+    const timer = window.setInterval(onActivity, HEARTBEAT_INTERVAL)
+    onActivity()
+    return () => {
+      stopped = true
+      stop()
+      window.clearInterval(timer)
+      window.clearTimeout(retry)
+    }
+  }, [ready, teamId, userId])
   return null
 }

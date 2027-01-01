@@ -3,7 +3,9 @@
 import { AuthProvider, useAuth } from '@/components/AuthProvider'
 import { InitialPending } from '@/components/InitialPending'
 import StudioRail from '@/components/StudioRail'
+import TeamStorageNotice from '@/components/TeamStorageNotice'
 import SessionMonitor from '@/components/SessionMonitor'
+import { StudioHeartbeat } from '@/components/GlobalActivityTracker'
 import AnnouncementHost from '@/components/announcements/AnnouncementHost'
 import { usePathname } from 'next/navigation'
 import { useEffect } from 'react'
@@ -69,7 +71,9 @@ function StudioShell({ isInvitePage, children }: { isInvitePage: boolean; childr
         {canAccessProtectedContent || isInvitePage || ownsPendingSurface ? children : <InitialPending />}
       </main>
       {canAccessProtectedContent && !isInvitePage && <AnnouncementHost />}
+      {!isInvitePage && <StudioHeartbeat />}
       {canAccessProtectedContent && !isInvitePage && <SessionMonitor />}
+      {canAccessProtectedContent && !isInvitePage && !isReview && <TeamStorageNotice />}
     </div>
   )
 }

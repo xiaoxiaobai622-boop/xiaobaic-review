@@ -7,6 +7,8 @@ export function getActiveTeamId(): string | null {
 
 export function setActiveTeamId(teamId: string | null) {
   if (typeof window === 'undefined') return
+  if (getActiveTeamId() === teamId) return
   if (teamId) window.localStorage.setItem(ACTIVE_TEAM_KEY, teamId)
   else window.localStorage.removeItem(ACTIVE_TEAM_KEY)
+  window.dispatchEvent(new Event('active-team-changed'))
 }

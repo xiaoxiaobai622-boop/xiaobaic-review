@@ -13,8 +13,8 @@ import { useSmoothLoading } from '@/hooks/useSmoothLoading'
 type OverviewData = {
   team: { name: string; avatarUrl: string | null; status: string; createdAt: string; subscriptionPlan: string; subscriptionExpiresAt: string | null }
   entitlements?: TeamGiftInfo & {
-    displayPlan: 'FREE' | 'ENTERPRISE'
-    entitlementTier: 'ENTERPRISE' | 'LEGACY_PRESERVED' | 'FREE'
+    displayPlan: 'FREE' | 'ENTERPRISE' | 'CREATOR'
+    entitlementTier: 'ENTERPRISE' | 'LEGACY_PRESERVED' | 'FREE' | 'CREATOR'
     isEnterprise: boolean
     hasLegacyEntitlement: boolean
   }
@@ -25,6 +25,8 @@ type OverviewData = {
     videos: number
     usedBytes: string
     recycleBinBytes: string
+    reservedBytes: string
+    availableBytes: string | null
     bySource: { videos: string; assets: string; uploads: string; photos: string }
   }
   projects: Array<{
@@ -245,11 +247,12 @@ export default function TeamOverview({
             {capacityBytes > 0 && (
               <div>
                 <dt>{usedBytes > capacityBytes ? '超出额度' : '剩余可用'}</dt>
-                <dd>{formatBytes(Math.abs(capacityBytes - usedBytes))}</dd>
+                <dd>{formatBytes(usedBytes > capacityBytes ? usedBytes - capacityBytes : Number(data.usage.availableBytes))}</dd>
               </div>
             )}
           </dl>
-          <p className={styles.caption}>回收站中的文件仍占空间，转码切片和封面不计入用量。</p>
+          <p className={styles.caption}>回收站中的文件仍占空间，转码切片和封面不计入用量。
+            {Number(data.usage.reservedBytes) > 0 && <>已用空间含上传预留 {formatBytes(data.usage.reservedBytes)}。</>}</p>
         </aside>
       </div>
     </section>

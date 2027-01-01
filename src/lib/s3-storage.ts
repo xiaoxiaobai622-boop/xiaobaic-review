@@ -598,6 +598,33 @@ export async function s3GetObjectSize(key: string): Promise<number | null> {
   return (await readObjectHead(key))?.ContentLength ?? null
 }
 
+// A failed upload may still have an object or an unfinished multipart session.
+// Require independent, complete listings between two explicit missing responses.
+export async function measureFailedS3Upload(key: string): Promise<number | undefined> {
+  const client = getS3Client(true)
+  const Bucket = getS3Bucket()
+  const options = { abortSignal: AbortSignal.timeout(2500) }
+  const head = async () => {
+    try {
+      const object = await client.send(new HeadObjectCommand({ Bucket, Key: key }), options)
+      if (!Number.isSafeInteger(object.ContentLength) || object.ContentLength! < 0) throw new Error('Unknown size')
+      return object.ContentLength
+    } catch (error) {
+      if (isS3NotFoundError(error)) return null
+      throw error
+    }
+  }
+  const first = await head()
+  if (first !== null) return first
+  const [objects, uploads] = await Promise.all([
+    client.send(new ListObjectsV2Command({ Bucket, Prefix: key }), options),
+    client.send(new ListMultipartUploadsCommand({ Bucket, Prefix: key }), options),
+  ])
+  if (objects.IsTruncated !== false || uploads.IsTruncated !== false || objects.Contents?.some(row => row.Key === key) ||
+      uploads.Uploads?.some(row => row.Key === key)) return undefined
+  return (await head()) ?? 0
+}
+
 // Explicit build-time enrollment only. Never trust x-amz-meta-*, an ETag,
 // a multipart composite or a client-supplied digest as a full file hash.
 export function playbackChecksumScope(key: string) {

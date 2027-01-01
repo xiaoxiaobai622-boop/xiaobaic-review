@@ -28,8 +28,8 @@ type TeamItem = {
     subscriptionPlan?: string
     subscriptionExpiresAt?: string | null
     entitlements?: TeamGiftInfo & {
-      displayPlan: 'FREE' | 'ENTERPRISE'
-      entitlementTier: 'ENTERPRISE' | 'LEGACY_PRESERVED' | 'FREE'
+      displayPlan: 'FREE' | 'ENTERPRISE' | 'CREATOR'
+      entitlementTier: 'ENTERPRISE' | 'LEGACY_PRESERVED' | 'FREE' | 'CREATOR'
       isEnterprise: boolean
       hasLegacyEntitlement: boolean
     }

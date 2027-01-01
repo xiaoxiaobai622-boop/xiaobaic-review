@@ -7,7 +7,7 @@ import { allocateTeamId } from '../src/lib/team-id'
  * 额度读取不该落库（整改 D1）。判据钉三件事：
  *  1 只读一次额度（lib 与 HTTP 两条路各一次）都不给缺行团队补写 quota 行 —— 之前是 `upsert`，
  *    所以「线上 6 个团队只有 4 行 quota」这件事本身会被一次查看抹掉一行差异；
- *  2 缺行团队读到的必须是内测口径（5 人 / 10 GB / 项目与视频 0＝不限），不是 schema 默认（10 / 20 / 5 / 50）；
+ *  2 缺行团队读到的必须是内测口径（5 人 / 5 GB / 项目与视频 0＝不限），不是 schema 默认（10 / 20 / 5 / 50）；
  *  3 唯一该落行的口子是后台手动改额度（PATCH），且部分修改不许让其余键落到 schema 默认上。
  * 键全部由 stamp 派生，finally 清场并读回。
  */
@@ -53,7 +53,7 @@ try {
   const quota = await getTeamQuota(team.id)
   check(quota.maxMembers === BETA_QUOTA.maxMembers && quota.maxStorageGB === BETA_QUOTA.maxStorageGB
     && quota.maxProjects === BETA_QUOTA.maxProjects && quota.maxVideos === BETA_QUOTA.maxVideos,
-    '行为：缺行团队读到内测口径（5 人 / 10 GB / 0 不限）',
+    '行为：缺行团队读到内测口径（5 人 / 5 GB / 0 不限）',
     `→ ${quota.maxMembers}/${quota.maxStorageGB}GB/${quota.maxProjects}/${quota.maxVideos}`)
   check(await quotaRowCount(team.id) === 0, '行为：lib 读一次额度后仍不许落行', `→ ${await quotaRowCount(team.id)} 行`)
 

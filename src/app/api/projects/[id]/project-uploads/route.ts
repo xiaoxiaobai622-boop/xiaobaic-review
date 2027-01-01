@@ -3,6 +3,9 @@ import { prisma, INCLUDE_DELETED } from '@/lib/db'
 import { requireProjectAction } from '@/lib/project-authorization'
 import { rateLimit } from '@/lib/rate-limit'
 import { logError } from '@/lib/logging'
+import { derivedPreviewPaths, parentDirectory } from '@/lib/video-storage-paths'
+import { retainSharedPreviews } from '@/lib/project-deletion'
+import { lockTeamStorage } from '@/lib/team-upload-quota'
 import { createRecycleBinItem } from '@/lib/recycle-bin'
 
 export const runtime = 'nodejs'
@@ -87,6 +90,7 @@ export async function DELETE(
         fileName: true,
         originalFileName: true,
         storagePath: true,
+        fileSize: true,
         thumbnailPath: true,
         sourceVideo: {
           include: { assets: true },
@@ -101,6 +105,7 @@ export async function DELETE(
     // Deleting a rolled-back collection item is the explicit hard-delete
     // action. Until this point, both the original and previews are retained so
     // the version can be restored without transcoding.
+    const storageObjects = [{ path: upload.storagePath, bytes: upload.fileSize.toString() }]
     if (upload.sourceVideo) {
       if (upload.sourceVideo.status !== 'ROLLED_BACK') {
         return NextResponse.json({ error: 'This retained video version is still active.' }, { status: 409 })
@@ -123,7 +128,10 @@ export async function DELETE(
         const sharedCount = await prisma.videoAsset.count({
           where: { storagePath: asset.storagePath, id: { not: asset.id } },
         })
-        if (sharedCount === 0) cleanupPaths.push(asset.storagePath)
+        if (sharedCount === 0) {
+          cleanupPaths.push(asset.storagePath)
+          if (asset.uploadCompletedAt) storageObjects.push({ path: asset.storagePath, bytes: asset.fileSize.toString() })
+        }
       }
 
       if (video.thumbnailPath) {
@@ -138,11 +146,18 @@ export async function DELETE(
       }
 
       await prisma.$transaction(async (tx) => {
+        const owner = await tx.project.findUniqueOrThrow({
+          where: { id: projectId }, select: { teamId: true, applyPreviewLut: true, watermarkEnabled: true },
+        })
+        await lockTeamStorage(tx, owner.teamId)
+        await retainSharedPreviews(tx, owner, [video])
+        const hls = parentDirectory(video.hlsPath)
         await createRecycleBinItem(tx, projectId, {
           itemType: 'PROJECT_UPLOAD',
           itemName: video.originalFileName || upload.id,
-          metadata: { uploadId: upload.id, videoId: video.id },
-          paths: [...new Set(cleanupPaths)],
+          metadata: { storageObjects, uploadId: upload.id, videoId: video.id },
+          paths: [...new Set([...cleanupPaths, ...derivedPreviewPaths(video)])],
+          directories: hls ? [hls] : [],
         })
         await tx.projectUpload.delete({ where: { id: upload.id } })
         await tx.video.delete({ where: { id: video.id } })
@@ -165,7 +180,7 @@ export async function DELETE(
       await createRecycleBinItem(tx, projectId, {
         itemType: 'PROJECT_UPLOAD',
         itemName: upload.originalFileName || upload.fileName,
-        metadata: { uploadId: upload.id },
+        metadata: { storageObjects, uploadId: upload.id },
         paths: [upload.storagePath, upload.thumbnailPath].filter((value): value is string => Boolean(value)),
       })
       await tx.projectUpload.delete({ where: { id: upload.id } })

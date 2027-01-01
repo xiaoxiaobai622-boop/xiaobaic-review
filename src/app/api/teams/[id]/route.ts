@@ -114,12 +114,9 @@ export async function GET(
   // 成员名单是批量展示：所有手机号都只给掩码，自己的那行也不留明文。
   const members = team.members.map((member: any) =>
     ({ ...member, user: withMaskedPhone(member.user) }))
-  // 团队页那句「几名成员、几 GB」读的是这里的 team.quota：额度可以被运营逐团改，
-  // 页面写死一组数字，改一次就变假话。缺行回落到内测口径（getTeamQuota 不落行）。
-  const [quota, entitlements] = await Promise.all([
-    getTeamQuota(team.id),
-    getTeamEntitlements(team.id),
-  ])
+  // 存储按有效套餐计算，其他额度保留团队记录。读取缺行的团队时不写入配额。
+  const entitlements = await getTeamEntitlements(team.id)
+  const quota = await getTeamQuota(team.id, prisma, entitlements)
   const response = NextResponse.json({
     team: { ...team, members, quota, entitlements: toTeamEntitlementSummary(entitlements) },
     currentRole: membership.role,

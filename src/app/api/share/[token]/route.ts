@@ -444,7 +444,7 @@ export async function GET(
       },
       photoScope: policy?.scopeType,
       hasPhotos: photoAlbumCount > 0,
-      allowReverseShare: shareAllowsUploads(policy, resolvedProject),
+      allowReverseShare: !!teamEntitlements?.canCollectExternalFiles && shareAllowsUploads(policy, resolvedProject),
       clientCanApprove: !isGuest && project.clientCanApprove,
       showClientTutorial: false,
 

@@ -1,0 +1,5 @@
+ALTER TABLE "TeamStorageNotice"
+  ALTER COLUMN "shownAt" DROP DEFAULT,
+  ALTER COLUMN "shownAt" DROP NOT NULL,
+  ADD COLUMN "leaseId" TEXT,
+  ADD COLUMN "leaseUntil" TIMESTAMP(3);

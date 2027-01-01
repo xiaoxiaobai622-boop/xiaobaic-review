@@ -1,3 +1,4 @@
+import { creatorGiftSelect, resolveCreatorGift, type CreatorGift } from './creator-gift'
 import { PLAN_ENTITLEMENT_ERROR_CODE } from './plan-errors'
 import { SHARE_ERROR_CODES } from './share-error-codes'
 import { NextResponse } from 'next/server'
@@ -12,8 +13,8 @@ export const LEGACY_PLANS: ReadonlySet<string> = new Set(['BETA', 'TRIAL', 'MONT
 export const LEGACY_ENTITLEMENT_FEATURE_KEY = LEGACY_GIFT_KEY
 export { PLAN_ENTITLEMENT_ERROR_CODE }
 
-export type DisplayPlan = typeof FREE_PLAN | typeof ENTERPRISE_PLAN
-export type EntitlementTier = 'ENTERPRISE' | 'LEGACY_PRESERVED' | 'FREE'
+export type DisplayPlan = typeof FREE_PLAN | typeof ENTERPRISE_PLAN | 'CREATOR'
+export type EntitlementTier = 'CREATOR' | 'ENTERPRISE' | 'LEGACY_PRESERVED' | 'FREE'
 
 export type PlanCapability =
   | 'hd_1080_playback'
@@ -25,6 +26,7 @@ export interface TeamEntitlementInput {
   id?: string
   createdAt?: Date
   status?: string
+  creatorGift?: CreatorGift | null
   betaGift?: BetaGiftRecord | null
   subscriptionPlan: string
   subscriptionExpiresAt: Date | null
@@ -46,8 +48,13 @@ export interface TeamEntitlements {
   entitlementTier: EntitlementTier
   isEnterprise: boolean
   hasDirectEnterprise: boolean
+  hasDirectCreator: boolean
+  effectiveExpiresAt: string | null
+  evaluatedAt: string
+  creatorGift: BetaGiftSummary | null
   betaGift: BetaGiftSummary | null
   afterGift: TeamGiftInfo['afterGift']
+  afterCreatorPlan: DisplayPlan
   hasLegacyEntitlement: boolean
   canPlay720p: true
   canPlay1080p: boolean
@@ -57,6 +64,7 @@ export interface TeamEntitlements {
   canUsePublicComments: true
   canUseFrameReview: true
   canUseShareReview: true
+  canCollectExternalFiles: boolean
   manualGrants: Array<{ featureKey: string; enabled: boolean; expiresAt: string | null }>
 }
 
@@ -88,7 +96,12 @@ export function resolveTeamEntitlements(
   grants: TeamGrantInput[],
   now = new Date(),
 ): TeamEntitlements {
-  return evaluateTeam(team, grants, now, false)
+  const current = evaluateTeam(team, grants, now, false)
+  const gift = current.creatorGift
+  if (gift?.status === 'ACTIVE' || gift?.status === 'SCHEDULED') {
+    current.afterCreatorPlan = evaluateTeam(team, grants, new Date(gift.expiresAt), false).displayPlan
+  }
+  return current
 }
 
 function evaluateTeam(team: TeamEntitlementInput, grants: TeamGrantInput[], now: Date, projection: boolean): TeamEntitlements {
@@ -118,12 +131,23 @@ function evaluateTeam(team: TeamEntitlementInput, grants: TeamGrantInput[], now:
     ? source === 'EXPLICIT' || (paidTerm && explicitLegacy !== false)
     : explicitLegacy ?? LEGACY_PLANS.has(team.subscriptionPlan)
 
-  const displayPlan: DisplayPlan = isEnterprise ? ENTERPRISE_PLAN : FREE_PLAN
+  const creatorGift = resolveCreatorGift(team, now)
+  const hasDirectCreator = team.subscriptionPlan === 'CREATOR' &&
+    (!team.subscriptionExpiresAt || team.subscriptionExpiresAt > now)
+  const isCreator = creatorGift?.status === 'ACTIVE' || hasDirectCreator
+  const displayPlan: DisplayPlan = isEnterprise ? ENTERPRISE_PLAN : isCreator ? 'CREATOR' : FREE_PLAN
+  // Combine only terms within the effective tier. A lower-tier gift cannot
+  // extend enterprise access or shorten a longer or perpetual subscription.
+  const direct = isEnterprise ? hasDirectEnterprise : hasDirectCreator
+  const gift = isEnterprise ? betaGift : creatorGift
+  const giftEnd = gift?.status === 'ACTIVE' ? Date.parse(gift.expiresAt) : 0
+  const directEnd = direct ? team.subscriptionExpiresAt?.getTime() : 0
+  const end = directEnd === undefined ? 0 : Math.max(directEnd, giftEnd)
   const entitlementTier: EntitlementTier = isEnterprise
     ? 'ENTERPRISE'
     : hasLegacyEntitlement
       ? 'LEGACY_PRESERVED'
-      : 'FREE'
+      : displayPlan === 'CREATOR' ? 'CREATOR' : 'FREE'
 
   const baseFull = isEnterprise || hasLegacyEntitlement
   const canPlay1080p = baseFull && grantMap.get('video_1080p') !== false
@@ -139,10 +163,15 @@ function evaluateTeam(team: TeamEntitlementInput, grants: TeamGrantInput[], now:
     teamId: team.id ?? '',
     rawSubscriptionPlan: team.subscriptionPlan,
     displayPlan,
+    afterCreatorPlan: displayPlan,
     entitlementTier,
     isEnterprise,
     hasDirectEnterprise,
+    hasDirectCreator,
+    effectiveExpiresAt: end ? new Date(end).toISOString() : null,
+    evaluatedAt: now.toISOString(),
     betaGift,
+    creatorGift,
     afterGift: after && {
       isEnterprise: after.isEnterprise, hasLegacyEntitlement: after.hasLegacyEntitlement,
       canPlay1080p: after.canPlay1080p, canDownloadAssets: after.canDownloadAssets,
@@ -156,6 +185,7 @@ function evaluateTeam(team: TeamEntitlementInput, grants: TeamGrantInput[], now:
     canUsePublicComments: true,
     canUseFrameReview: true,
     canUseShareReview: true,
+    canCollectExternalFiles: isCreator || baseFull,
     manualGrants: activeGrants.filter(grant => !enrolled || grant.featureKey !== LEGACY_ENTITLEMENT_FEATURE_KEY ||
       source === 'EXPLICIT' || source === 'DISABLED').map((grant) => ({
       featureKey: grant.featureKey,
@@ -191,6 +221,7 @@ export function toPublicEntitlementSummary(entitlements: TeamEntitlements) {
     canPlaySourceQuality: entitlements.canPlaySourceQuality,
     canDownloadAssets: entitlements.canDownloadAssets,
     canUseInternalComments: entitlements.canUseInternalComments,
+    canCollectExternalFiles: entitlements.canCollectExternalFiles,
   }
 }
 
@@ -199,20 +230,25 @@ export function toTeamEntitlementSummary(entitlements: TeamEntitlements) {
   return {
     ...toPublicEntitlementSummary(entitlements),
     hasDirectEnterprise: entitlements.hasDirectEnterprise,
+    hasDirectCreator: entitlements.hasDirectCreator,
+    effectiveExpiresAt: entitlements.effectiveExpiresAt,
+    evaluatedAt: entitlements.evaluatedAt,
     betaGift: entitlements.betaGift,
+    creatorGift: entitlements.creatorGift,
     afterGift: entitlements.afterGift,
   }
 }
 
-export async function getTeamEntitlements(teamId: string): Promise<TeamEntitlements> {
+export async function getTeamEntitlements(teamId: string, db: Prisma.TransactionClient = prisma): Promise<TeamEntitlements> {
   // Authoritative reads avoid stale grants during a downgrade or expiry.
-  const team = await prisma.team.findUnique({
+  const team = await db.team.findUnique({
     where: { id: teamId },
     select: {
       id: true,
       status: true,
       createdAt: true,
       betaGift: { select: betaGiftSelect },
+      creatorGift: { select: creatorGiftSelect },
       subscriptionPlan: true,
       subscriptionExpiresAt: true,
       featureGrants: {
@@ -242,6 +278,7 @@ export async function getTeamEntitlementsBatch(teamIds: string[]): Promise<Map<s
       status: true,
       createdAt: true,
       betaGift: { select: betaGiftSelect },
+      creatorGift: { select: creatorGiftSelect },
       subscriptionPlan: true,
       subscriptionExpiresAt: true,
       featureGrants: {

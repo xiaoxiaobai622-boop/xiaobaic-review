@@ -1,4 +1,4 @@
-import { checkTeamStorageQuota } from '@/lib/platform-access'
+import { validateUploadTarget, type UploadTarget } from '@/lib/team-upload-quota'
 import { Server } from '@tus/server'
 import { FileStore } from '@tus/file-store'
 import { prisma } from '@/lib/db'
@@ -38,15 +38,29 @@ function tusShareError(status: number, code: string, message: string) {
   return tusError(status, JSON.stringify({ error: message, code }))
 }
 
+const datastore = new FileStore({ directory: TUS_TMP_DIR })
+
+async function checkTransfer(upload: { metadata?: Record<string, string | null>; size?: number }) {
+  const { videoId, assetId, projectUploadId, photoId } = upload.metadata ?? {}
+  const denied = await validateUploadTarget({
+    videoId: videoId ?? undefined, assetId: assetId ?? undefined,
+    projectUploadId: projectUploadId ?? undefined, photoId: photoId ?? undefined,
+  }, Number(upload.size))
+  if (denied) throw tusError(denied.status, 'Invalid upload target, file size or quota')
+}
+
 const tusServer: Server = new Server({
   path: '/api/uploads',
-  datastore: new FileStore({
-    directory: TUS_TMP_DIR,
-  }),
+  datastore,
 
   maxSize: ABSOLUTE_MAX_UPLOAD_SIZE_BYTES,
   respectForwardedHeaders: true,
   relativeLocation: true,
+
+  async onIncomingRequest(req, id) {
+    // PATCH carries no trusted target metadata. Use the server-side TUS record.
+    if (req.method === 'PATCH') await checkTransfer(await datastore.getUpload(id))
+  },
 
   async onUploadCreate(req, upload) {
     try {
@@ -171,20 +185,13 @@ const tusServer: Server = new Server({
         throw tusError(400, 'Missing required metadata: videoId, assetId, projectUploadId, or photoId')
       }
 
-      const appSettings = await prisma.settings.findUnique({
-        where: { id: 'default' },
-        select: { maxUploadSizeGB: true },
-      })
-      const maxUploadSizeGB = appSettings?.maxUploadSizeGB ?? 1
-      const maxUploadSizeBytes = maxUploadSizeGB * 1024 * 1024 * 1024
       const requestedSize = Number(upload.size || 0)
 
       if (!Number.isFinite(requestedSize) || requestedSize <= 0) {
         throw tusError(400, 'Invalid upload size metadata')
       }
-      if (requestedSize > maxUploadSizeBytes) {
-        throw tusError(413, `Upload exceeds maximum allowed size of ${maxUploadSizeGB} GB`)
-      }
+      const denied = await validateUploadTarget({ videoId, assetId, projectUploadId, photoId }, requestedSize)
+      if (denied) throw tusError(denied.status, 'Invalid upload target, file size or quota')
       if (assetId && isCommentAttachmentTooLarge(requestedSize)) {
         throw tusError(413, `Comment attachments can be at most ${MAX_COMMENT_ATTACHMENT_LABEL} each`)
       }
@@ -239,7 +246,6 @@ const tusServer: Server = new Server({
         if (!photo) throw tusError(404, 'Photo record not found')
         if (photo.status !== 'UPLOADING' || BigInt(upload.size ?? 0) !== photo.fileSize) throw tusError(400, 'Invalid photo upload')
         if (photo.project.status === 'APPROVED') throw tusError(409, 'Project is approved')
-        if (!(await checkTeamStorageQuota(photo.project.teamId, photo.fileSize)).allowed) throw tusError(403, 'Storage quota exceeded')
       }
 
       return { metadata: upload.metadata }
@@ -250,6 +256,9 @@ const tusServer: Server = new Server({
   },
 
   async onUploadFinish(_req, upload) {
+    // The plan can change during the last chunk. Keep the resumable staging
+    // file and sidecar on denial, before moving anything into final storage.
+    await checkTransfer(upload)
     const tusFilePath = path.join(TUS_TMP_DIR, upload.id)
     const videoId = upload.metadata?.videoId as string
     const assetId = upload.metadata?.assetId as string
@@ -270,6 +279,7 @@ const tusServer: Server = new Server({
         return {}
       }
     } catch (error) {
+      if (error && typeof error === 'object' && 'status_code' in error) throw error
       logError('[UPLOAD] Error in onUploadFinish:', error)
       await cleanupTUSFile(tusFilePath)
 
@@ -281,6 +291,20 @@ const tusServer: Server = new Server({
     }
   }
 })
+
+async function finalizeUpload(
+  target: UploadTarget, size: number, storedPath: string, temporaryPath: string,
+  commit: (tx: import('@prisma/client').Prisma.TransactionClient) => Promise<{ id: string }>,
+) {
+  const result = await prisma.$transaction(async tx => {
+    const denied = await validateUploadTarget(target, size, tx)
+    return denied ?? commit(tx)
+  })
+  if (!(result instanceof Response)) return result
+  // A downgrade during storage transfer must leave the same session retryable.
+  if (!isS3Mode() && !fs.existsSync(temporaryPath)) await fs.promises.rename(getFilePath(storedPath), temporaryPath)
+  throw tusError(result.status, 'Upload quota changed during transfer')
+}
 
 async function handleVideoUploadFinish(tusFilePath: string, upload: any, videoId: string) {
   const video = await prisma.video.findUnique({
@@ -302,7 +326,7 @@ async function handleVideoUploadFinish(tusFilePath: string, upload: any, videoId
     upload.metadata?.filetype as string || 'video/mp4',
   )
 
-  const task = await prisma.$transaction(async (tx) => {
+  const task = await finalizeUpload({ videoId }, Number(upload.size), video.originalStoragePath, tusFilePath, async tx => {
     await tx.video.update({
       where: { id: videoId },
       data: { status: 'PROCESSING', processingProgress: 0 },
@@ -342,7 +366,7 @@ async function handleAssetUploadFinish(tusFilePath: string, upload: any, assetId
   const actualFileType = upload.metadata?.filetype as string || 'application/octet-stream'
   const fileSize = await ensureTusFileStored(tusFilePath, asset.storagePath, upload, validateUploadedAssetFile, actualFileType)
 
-  const task = await prisma.$transaction(async (tx) => {
+  const task = await finalizeUpload({ assetId }, Number(upload.size), asset.storagePath, tusFilePath, async tx => {
     await tx.videoAsset.update({
       where: { id: assetId },
       data: { fileType: actualFileType, fileSize: BigInt(fileSize), uploadCompletedAt: new Date() },
@@ -378,7 +402,7 @@ async function handleProjectUploadFinish(tusFilePath: string, upload: any, proje
   const actualFileType = upload.metadata?.filetype as string || 'application/octet-stream'
   const fileSize = await ensureTusFileStored(tusFilePath, projectUpload.storagePath, upload, validateUploadedAssetFile, actualFileType)
 
-  const task = await prisma.$transaction(async (tx) => {
+  const task = await finalizeUpload({ projectUploadId }, Number(upload.size), projectUpload.storagePath, tusFilePath, async tx => {
     await tx.projectUpload.update({
       where: { id: projectUploadId },
       data: { fileType: actualFileType, fileSize: BigInt(fileSize), uploadCompletedAt: new Date() },
@@ -423,7 +447,7 @@ async function handlePhotoUploadFinish(tusFilePath: string, upload: any, photoId
   const actualFileType = upload.metadata?.filetype as string || 'application/octet-stream'
   const fileSize = await ensureTusFileStored(tusFilePath, photo.storagePath, upload, validateUploadedPhotoFile, actualFileType)
 
-  const task = await prisma.$transaction(async (tx) => {
+  const task = await finalizeUpload({ photoId }, Number(upload.size), photo.storagePath, tusFilePath, async tx => {
     await tx.photo.update({
       where: { id: photoId },
       data: { fileType: actualFileType, fileSize: BigInt(fileSize), uploadCompletedAt: new Date(), status: 'PROCESSING', uploadProgress: 100 },

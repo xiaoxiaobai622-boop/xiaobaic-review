@@ -1,6 +1,7 @@
 import { visibleVideoAssets } from '@/lib/comment-asset-policy'
 import { requireProjectCapability } from '@/lib/team-entitlements'
 import { NextRequest, NextResponse } from 'next/server'
+import { resetStorageNotices } from '@/lib/team-upload-quota'
 import { prisma } from '@/lib/db'
 import { requireProjectAction } from '@/lib/project-authorization'
 import { rateLimit } from '@/lib/rate-limit'
@@ -209,13 +210,14 @@ export async function DELETE(
     }
 
     // Do not revert a different editor's selection while deleting a file.
-    await prisma.$transaction([
-      ...(isCurrentThumbnail ? [prisma.video.updateMany({
+    await prisma.$transaction(async tx => {
+      if (isCurrentThumbnail) await tx.video.updateMany({
         where: { id: videoId, thumbnailPath: asset.video.thumbnailPath },
         data: { thumbnailPath: systemCover(asset.video) },
-      })] : []),
-      prisma.videoAsset.delete({ where: { id: assetId } }),
-    ])
+      })
+      await tx.videoAsset.delete({ where: { id: assetId } })
+      await resetStorageNotices(tx, asset.video.project.teamId)
+    })
     if (isCurrentThumbnail) await releaseVideoCover(asset.video)
 
     return NextResponse.json({ success: true })

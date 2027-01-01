@@ -8,6 +8,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import Link from 'next/link'
 import { openEnterpriseSupport } from '@/lib/enterprise-support'
 import { PLAN_ENTITLEMENT_ERROR_CODE } from '@/lib/plan-errors'
+import { planPeriod, type TeamGiftInfo } from '@/lib/beta-gift'
+import { useBetaGiftBoundary } from '@/hooks/useBetaGiftBoundary'
 import AdminVideoManager from '@/components/AdminVideoManager'
 import { downloadAudience, DownloadPlanDialog, DownloadRestrictionProvider, type DownloadSelection } from '@/components/projects/DownloadPlanDialog'
 import OverlayMenu from '@/components/OverlayMenu'
@@ -280,6 +282,8 @@ type ProjectOverlayState = { kind: 'settings'; section: ProjectSettingsSection }
  */
 function TeamExpiryText() {
   const [state, setState] = useState<{ plan: string; days: string; danger: boolean; tipTitle: string; tipBody: string } | null>(null)
+  const [giftInfo, setGiftInfo] = useState<TeamGiftInfo>()
+  const revision = useBetaGiftBoundary(giftInfo)
   const [tipOpen, setTipOpen] = useState(false)
   const tipPresence = usePresence(tipOpen, 140)
 
@@ -294,22 +298,19 @@ function TeamExpiryText() {
       const disabled = current.status === 'DISABLED'
       const isEnterprise = Boolean(current.entitlements?.isEnterprise)
       const hasLegacy = Boolean(current.entitlements?.hasLegacyEntitlement)
-      const planLabel = disabled ? '已停用' : isEnterprise ? '企业版' : '免费版'
-      const statusText = disabled
-        ? '已停用'
-        : isEnterprise
-          ? '长期有效'
-          : hasLegacy
-            ? '原内测权益已保留'
-            : '长期有效'
-      const tipTitle = disabled ? '团队已停用' : isEnterprise ? '企业版团队' : hasLegacy ? '免费版（原内测权益已保留）' : '免费版团队'
+      const creator = current.entitlements?.displayPlan === 'CREATOR'
+      setGiftInfo(current.entitlements)
+      const planLabel = disabled ? '已停用' : isEnterprise ? '企业版' : creator ? '创作者版' : '免费版'
+      const statusText = disabled ? '已停用' : hasLegacy && !creator && !isEnterprise
+        ? '原内测权益已保留' : planPeriod(current.entitlements)
+      const tipTitle = disabled ? '团队已停用' : creator ? '创作者版团队' : isEnterprise ? '企业版团队' : hasLegacy ? '免费版（原内测权益已保留）' : '免费版团队'
       const tipBody = disabled
         ? '团队已被平台停用，请联系平台管理员。'
         : isEnterprise
           ? '已开通企业版，支持 1080P 与原画质审阅、下载及内部评论。'
           : hasLegacy
             ? '存量老团队已保留原有高清/原画质审阅、下载与内部评论权益。'
-            : '免费版支持 720P 逐帧审阅与公开评论；如需 1080P、原画质、下载或内部评论，可联系客服开通企业版。'
+            : creator ? '支持 720P 审阅、画面批注、分享审阅和外部文件收录。' : '免费版支持 720P 逐帧审阅与公开评论；如需 1080P、原画质、下载或内部评论，可联系客服开通企业版。'
       if (!cancelled) setState({
         plan: planLabel,
         days: statusText,
@@ -319,7 +320,7 @@ function TeamExpiryText() {
       })
     }).catch(() => {})
     return () => { cancelled = true }
-  }, [])
+  }, [revision])
 
   if (!state) return null
   const { tipTitle, tipBody } = state

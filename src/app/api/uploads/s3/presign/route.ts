@@ -12,7 +12,7 @@ import { verifyS3UploadAccess, getUploadTargetProjectId } from '@/lib/s3-upload-
 import { requireProjectWritable } from '@/lib/team-writeable'
 import { isCommentAttachmentTooLarge, MAX_COMMENT_ATTACHMENT_LABEL } from '@/lib/comment-attachment-limits'
 import { logError } from '@/lib/logging'
-import { checkTeamStorageQuota } from '@/lib/platform-access'
+import { validateUploadTarget } from '@/lib/team-upload-quota'
 import { rateLimit } from '@/lib/rate-limit'
 
 export const runtime = 'nodejs'
@@ -114,18 +114,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: `Comment attachments can be at most ${MAX_COMMENT_ATTACHMENT_LABEL} each` }, { status: 413 })
     }
 
-    // ── Enforce per-project max upload size ────────────────────────────────────
-    const appSettings = await prisma.settings.findUnique({
-      where: { id: 'default' },
-      select: { maxUploadSizeGB: true },
-    })
-    const maxUploadSizeBytes = (appSettings?.maxUploadSizeGB ?? 1) * 1024 * 1024 * 1024
-    if (fileSize > maxUploadSizeBytes) {
-      return NextResponse.json(
-        { error: `Upload exceeds maximum allowed size of ${appSettings?.maxUploadSizeGB ?? 1} GB` },
-        { status: 413 }
-      )
-    }
+    const denied = await validateUploadTarget({ videoId, assetId, projectUploadId, photoId }, fileSize)
+    if (denied) return denied
 
     // ── Validate file extension ────────────────────────────────────────────────
     const ext = filename.toLowerCase().slice(filename.lastIndexOf('.'))
@@ -140,7 +130,6 @@ export async function POST(request: NextRequest) {
       })
       if (!photo || photo.status !== 'UPLOADING' || photo.fileSize !== BigInt(fileSize)) return badRequest('Invalid photo upload')
       if (photo.project.status === 'APPROVED') return NextResponse.json({ error: 'Project is approved' }, { status: 409 })
-      if (!(await checkTeamStorageQuota(photo.project.teamId, fileSize)).allowed) return NextResponse.json({ error: 'Storage quota exceeded' }, { status: 403 })
       if (!ALLOWED_PHOTO_TYPES.extensions.includes(ext)) {
         return badRequest(`Invalid photo format: ${ext}. Allowed: ${ALLOWED_PHOTO_TYPES.extensions.join(', ')}`)
       }

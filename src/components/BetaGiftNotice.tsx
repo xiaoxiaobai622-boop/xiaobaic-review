@@ -6,7 +6,10 @@ export default function BetaGiftNotice({ info, compact = false }: { info?: TeamG
   if (!gift) return null
   const future = ['SCHEDULED', 'ACTIVE', 'SUSPENDED'].includes(gift.status)
   const remaining = info?.afterGift
-  const baseline = remaining?.isEnterprise
+  if (info?.creatorGift?.status === 'ACTIVE' && !future) return null
+  const baseline = info?.creatorGift?.status === 'ACTIVE' && Date.parse(info.creatorGift.expiresAt) > Date.parse(gift.expiresAt) && !remaining?.isEnterprise
+    ? '继续使用剩余的创作者版赠期。'
+    : remaining?.isEnterprise
     ? '原有正式企业版继续按其授权期限生效。'
     : remaining?.hasLegacyEntitlement
       ? '使用免费版，保留原有独立授权，可看原画、下载素材和使用内部评论。'

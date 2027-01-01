@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { getCurrentUserFromRequest } from '@/lib/auth'
 import { randomBytes } from 'crypto'
+import { CREATOR_GIFT_ID } from '@/lib/creator-gift'
 import { DEFAULT_TEAM_QUOTA, FREE_PLAN } from '@/lib/platform-access'
 import { seedTeamOnboardingProject } from '@/lib/team-onboarding-project'
 import { allocateTeamId, nextTeamIdentifier } from '@/lib/team-id'
@@ -101,6 +102,20 @@ export async function POST(request: NextRequest) {
         subscriptionExpiresAt: null,
       },
     })
+
+    // Cover teams created between the approved batch and its fixed start.
+    const campaign = await tx.creatorGiftCampaign.findFirst({
+      where: { id: CREATOR_GIFT_ID, rolledBackAt: null, startsAt: { gt: created.createdAt } },
+      select: { id: true },
+    })
+    if (campaign) {
+      await tx.teamCreatorGift.create({ data: {
+        teamId: created.id, teamCreatedAt: created.createdAt, campaignId: campaign.id,
+      } })
+      await tx.creatorGiftCampaign.update({
+        where: { id: campaign.id }, data: { issuedCount: { increment: 1 } },
+      })
+    }
 
     await tx.teamMember.create({
       data: {
