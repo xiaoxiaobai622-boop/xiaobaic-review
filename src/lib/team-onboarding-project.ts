@@ -1,4 +1,4 @@
-import { tutorialPreview } from './plan-preview'
+import { tutorialPlayback } from './playback-rendition'
 import { randomBytes } from 'node:crypto'
 import type { Prisma } from '@prisma/client'
 import { encrypt } from '@/lib/encryption'
@@ -21,6 +21,7 @@ export async function seedTeamOnboardingProject(tx: Prisma.TransactionClient, { 
   if (existing) return existing
 
   const slugs = await generateUniqueProjectSlugs(tx, teamId)
+  const tutorialPath = tutorialPlayback(media)?.path ?? media.videoStoragePath
   return tx.project.create({
     data: {
       ...slugs,
@@ -41,10 +42,10 @@ export async function seedTeamOnboardingProject(tx: Prisma.TransactionClient, { 
         originalFileName: '教程.mp4', fileType: 'video/mp4', originalFileSize: BigInt(media.fileSize),
         duration: media.duration, width: media.width, height: media.height, fps: media.fps, codec: media.codec,
         originalStoragePath: media.videoStoragePath,
-        preview1080Path: tutorialPreview(media.videoStoragePath, '1080p'),
-        preview720Path: tutorialPreview(media.videoStoragePath, '720p'),
-        cleanPreview1080Path: tutorialPreview(media.videoStoragePath, '1080p'),
-        cleanPreview720Path: tutorialPreview(media.videoStoragePath, '720p'),
+        preview1080Path: tutorialPath,
+        preview720Path: tutorialPath,
+        cleanPreview1080Path: tutorialPath,
+        cleanPreview720Path: tutorialPath,
         thumbnailPath: media.thumbnailStoragePath,
         uploadedBy: creatorUserId,
       } },

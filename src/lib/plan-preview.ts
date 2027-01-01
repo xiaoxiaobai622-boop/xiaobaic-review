@@ -1,5 +1,4 @@
 import { onboardingTutorial } from './onboarding-tutorial-manifest'
-import { tutorialPlayback } from './playback-rendition'
 
 export function isOnboardingTutorialPath(original?: string | null): boolean {
   return Boolean(onboardingTutorial && original === onboardingTutorial.videoStoragePath)
@@ -7,7 +6,7 @@ export function isOnboardingTutorialPath(original?: string | null): boolean {
 
 export function tutorialPreview(original: string, _quality?: '720p' | '1080p') {
   if (!isOnboardingTutorialPath(original) || !onboardingTutorial) return null
-  return tutorialPlayback(onboardingTutorial)?.path ?? onboardingTutorial.videoStoragePath
+  return onboardingTutorial.videoStoragePath
 }
 
 export function within720(width?: number | null, height?: number | null) {
