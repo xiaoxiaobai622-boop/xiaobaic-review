@@ -122,8 +122,7 @@ const sample = {
 }
 for (const tier of ['720p', '1080p'] as const) {
   const selected = await resolvePlanPreview(sample, tier, false)
-  assert.equal(selected, original.slice(0, -4) + '-' + tier + '.mp4')
-  assert.notEqual(selected, verified.path)
+  assert.equal(selected, verified.path)
   assert.equal(await resolvePlanPreview({ ...sample, project: { ...sample.project, watermarkEnabled: true } }, tier, false), null)
 }
 assert.equal(await resolvePlanPreview({ ...sample, preview720Path: null }, '720p', false), null)
@@ -158,3 +157,109 @@ for (const [size, expected] of [
   assert.equal(await segmentTier(segment), expected, 'actual HLS bytes for ' + size)
 }
 console.log('PASS HLS master scope, actual horizontal/vertical frames, rejected unknown, 900 and 4K segments')
+
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+
+const previewTempRoot = mkdtempSync(join(tmpdir(), 'check-hls-recovery-preview-'))
+try {
+  const origRel = onboardingTutorial.videoStoragePath
+  const origAbs = join(previewTempRoot, origRel)
+  mkdirSync(dirname(origAbs), { recursive: true })
+  execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi',
+    '-i', 'color=size=1920x1080:duration=1', '-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100',
+    '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart',
+    origAbs])
+
+  const hlsOrigRel = 'projects/p1/legacy-900p.mp4'
+  const hlsOrigAbs = join(previewTempRoot, hlsOrigRel)
+  mkdirSync(dirname(hlsOrigAbs), { recursive: true })
+  execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi',
+    '-i', 'color=size=1600x900:duration=1', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+    '-movflags', '+faststart', hlsOrigAbs])
+
+  const verifyFile = join(previewTempRoot, 'verify.mts')
+  const childScript = `
+    import assert from 'node:assert/strict'
+    import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+    import { dirname, join } from 'node:path'
+    import { resolvePlanPreview } from ${JSON.stringify(resolve('src/lib/resolve-plan-preview.ts'))}
+    import { derivedPreviewPath } from ${JSON.stringify(resolve('src/lib/video-storage-paths.ts'))}
+    import { onboardingTutorial } from ${JSON.stringify(resolve('src/lib/onboarding-tutorial-manifest.ts'))}
+    import { tutorialPlayback } from ${JSON.stringify(resolve('src/lib/playback-rendition.ts'))}
+
+    const root = process.env.STORAGE_ROOT!
+    const verified = tutorialPlayback(onboardingTutorial!)!
+    const tutorialBase = {
+      id: 'sample-tutorial',
+      originalStoragePath: onboardingTutorial!.videoStoragePath,
+      originalFileSize: BigInt(onboardingTutorial!.fileSize),
+      width: 3840, height: 2160, approved: false, status: 'READY',
+      sourceQualityPath: null, hlsPath: null,
+      preview720Path: onboardingTutorial!.videoStoragePath,
+      preview1080Path: onboardingTutorial!.videoStoragePath,
+      preview2160Path: onboardingTutorial!.videoStoragePath,
+      cleanPreview720Path: onboardingTutorial!.videoStoragePath,
+      cleanPreview1080Path: onboardingTutorial!.videoStoragePath,
+      cleanPreview2160Path: onboardingTutorial!.videoStoragePath,
+      project: { watermarkEnabled: false, applyPreviewLut: false },
+    }
+    const legacyTutorial720 = onboardingTutorial!.videoStoragePath.slice(0, -4) + '-720p.mp4'
+    assert.equal(await resolvePlanPreview(tutorialBase, '720p', true), onboardingTutorial!.videoStoragePath)
+    assert.equal(await resolvePlanPreview({
+      ...tutorialBase,
+      preview720Path: legacyTutorial720,
+      cleanPreview720Path: legacyTutorial720,
+    }, '720p', true), onboardingTutorial!.videoStoragePath)
+    assert.equal(existsSync(join(root, legacyTutorial720)), false)
+
+    mkdirSync(dirname(join(root, verified.path)), { recursive: true })
+    writeFileSync(join(root, verified.path), Buffer.from('verified-tutorial-copy'))
+    assert.equal(await resolvePlanPreview(tutorialBase, '720p', true), verified.path)
+    assert.equal(await resolvePlanPreview({
+      ...tutorialBase,
+      preview720Path: legacyTutorial720,
+      cleanPreview720Path: legacyTutorial720,
+    }, '720p', true), verified.path)
+    assert.equal(existsSync(join(root, legacyTutorial720)), false)
+
+    const hlsVideo = {
+      id: 'legacy-hls-1',
+      originalStoragePath: 'projects/p1/legacy-900p.mp4',
+      originalFileSize: BigInt(12345),
+      width: 1600, height: 900, approved: false, status: 'READY',
+      sourceQualityPath: null, hlsPath: 'projects/p1/hls/master.m3u8',
+      preview720Path: null, preview1080Path: null, preview2160Path: null,
+      cleanPreview720Path: null, cleanPreview1080Path: null, cleanPreview2160Path: null,
+      project: { watermarkEnabled: false, applyPreviewLut: false },
+    }
+    const expectedDerived = derivedPreviewPath(hlsVideo, false, '720p')
+    const resolvedHlsFallback = await resolvePlanPreview(hlsVideo, '720p', true)
+    assert.equal(resolvedHlsFallback, expectedDerived)
+    assert.ok(statSync(join(root, expectedDerived)).size > 0)
+    assert.equal(await resolvePlanPreview({
+      ...hlsVideo,
+      project: { watermarkEnabled: true, applyPreviewLut: false },
+    }, '720p', true), null)
+
+    const nonHlsHd = {
+      ...hlsVideo,
+      id: 'non-hls-hd',
+      hlsPath: null,
+      width: 1920, height: 1080,
+    }
+    assert.equal(await resolvePlanPreview(nonHlsHd, '720p', false), null)
+    assert.equal(await resolvePlanPreview(nonHlsHd, '720p', true), null)
+    console.log('PASS tutorial auto-derive, HLS 720p fallback derive, watermark guard, and non-HLS HD guard')
+  `
+  writeFileSync(verifyFile, childScript)
+  const res = spawnSync(process.execPath, ['--import', 'tsx', verifyFile], {
+    stdio: 'inherit',
+    env: { ...process.env, STORAGE_PROVIDER: 'local', STORAGE_ROOT: previewTempRoot },
+  })
+  assert.equal(res.status, 0, 'Preview derivation regression sub-check failed')
+} finally {
+  rmSync(previewTempRoot, { recursive: true, force: true })
+}

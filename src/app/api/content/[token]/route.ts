@@ -7,6 +7,7 @@ import { inlinePlayback } from '@/lib/inline-playback'
 import { verifiedPlayback } from '@/lib/verified-playback'
 import { PlaybackMismatch } from '@/lib/playback-block-stream'
 import { resolvePlanPreview } from '@/lib/resolve-plan-preview'
+import { isOnboardingTutorialPath } from '@/lib/plan-preview'
 import { readPlanHls } from '@/lib/plan-hls'
 import { previewMatches } from '@/lib/plan-media-probe'
 import { visibleVideoAssets } from '@/lib/comment-asset-policy'
@@ -601,7 +602,7 @@ export async function GET(
           return contentRefusal(403, 'Invalid preview quality')
         }
         filePath = await resolvePlanPreview(video, requestedQuality, false)
-        if (filePath && !await previewMatches(filePath, requestedQuality)) {
+        if (filePath && !isOnboardingTutorialPath(video.originalStoragePath) && !await previewMatches(filePath, requestedQuality)) {
           return contentRefusal(409, '预览文件未通过画质校验', undefined, 'PREVIEW_NOT_READY')
         }
         if (!filePath) {

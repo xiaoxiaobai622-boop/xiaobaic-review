@@ -490,6 +490,22 @@ export default function AdminVideoManager({
       if (controller.signal.aborted || generation !== previewGenerationRef.current) return
       const data = res.ok ? await res.json() : null
       if (controller.signal.aborted || generation !== previewGenerationRef.current) return
+      if (!data?.token && quality === 'hls') {
+        const fallbackRes = await apiFetch(videoTokenUrl(latest.id, '720p'), { cache: 'no-store', signal: controller.signal })
+        if (controller.signal.aborted || generation !== previewGenerationRef.current) return
+        const fallbackData = fallbackRes.ok ? await fallbackRes.json() : null
+        if (controller.signal.aborted || generation !== previewGenerationRef.current) return
+        if (fallbackData?.token) {
+          setPreview({
+            videoId: latest.id,
+            name: groupName,
+            label,
+            source: 'progressive',
+            progressiveUrl: `/api/content/${fallbackData.token}`,
+          })
+          return
+        }
+      }
       if (!data?.token) {
         setPreview({ name: groupName, label, source, failure: 'playback' })
         return
@@ -550,6 +566,22 @@ export default function AdminVideoManager({
             videoTokenUrl(video.id, quality),
             { cache: 'no-store' }
           )
+          if (!response.ok && quality === 'hls') {
+            const fallbackResponse = await apiFetch(
+              videoTokenUrl(video.id, '720p'),
+              { cache: 'no-store' }
+            )
+            if (fallbackResponse.ok) {
+              const fallbackData = await fallbackResponse.json()
+              if (fallbackData?.token) {
+                return {
+                  ...video,
+                  streamUrl720p: `/api/content/${fallbackData.token}`,
+                  hlsUrl720p: '',
+                }
+              }
+            }
+          }
           if (!response.ok) throw new Error(t('failedToLoadData'))
           const data = await response.json()
           return {

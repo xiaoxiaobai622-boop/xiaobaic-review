@@ -31,9 +31,9 @@ async function measure(id: string, input: Buffer | string): Promise<Tier | null>
       '-show_entries', segment ? 'frame=width,height:stream=width,height' : 'stream=width,height',
       '-of', 'json', '-i', segment ? 'pipe:0' : input]
     const result = await new Promise<Tier | null>(resolve => {
-      const proc = execFile('ffprobe', args, { timeout: 12000, maxBuffer: 1024 * 1024, killSignal: 'SIGKILL' },
-        (error, stdout, stderr) => {
-          if (error || stderr.trim()) return resolve(null)
+      const proc = execFile('ffprobe', args, { timeout: 20000, maxBuffer: 1024 * 1024, killSignal: 'SIGKILL' },
+        (error, stdout) => {
+          if (error) return resolve(null)
           try {
             const { streams, frames } = JSON.parse(stdout) as { streams: Size[]; frames?: Size[] }
             const actual = streams?.length === 1 ? tier(streams[0]) : null

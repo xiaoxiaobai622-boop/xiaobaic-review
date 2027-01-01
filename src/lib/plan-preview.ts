@@ -1,8 +1,13 @@
 import { onboardingTutorial } from './onboarding-tutorial-manifest'
+import { tutorialPlayback } from './playback-rendition'
 
-export function tutorialPreview(original: string, quality: '720p' | '1080p') {
-  if (!onboardingTutorial || original !== onboardingTutorial.videoStoragePath) return null
-  return original.replace(/\.mp4$/, `-${quality}.mp4`)
+export function isOnboardingTutorialPath(original?: string | null): boolean {
+  return Boolean(onboardingTutorial && original === onboardingTutorial.videoStoragePath)
+}
+
+export function tutorialPreview(original: string, _quality?: '720p' | '1080p') {
+  if (!isOnboardingTutorialPath(original) || !onboardingTutorial) return null
+  return tutorialPlayback(onboardingTutorial)?.path ?? onboardingTutorial.videoStoragePath
 }
 
 export function within720(width?: number | null, height?: number | null) {

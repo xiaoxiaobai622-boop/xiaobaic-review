@@ -961,11 +961,17 @@ export default function SharePageClient({ token }: SharePageClientProps) {
         ])
         if (signal?.aborted) return
 
+        let resolvedStreamToken720p = streamToken720p
+        if (supportsHls && video.hasHls && !streamTokenHls && !resolvedStreamToken720p) {
+          resolvedStreamToken720p = await fetchVideoToken(video.id, '720p', signal, force)
+          if (signal?.aborted) return
+        }
+
         const tokenized = {
           ...video,
           requestPreview720: (abort: AbortSignal) => fetchVideoToken(video.id, '720p', abort),
           previewRequestFinished: true,
-          streamUrl720p: streamToken720p ? `/api/content/${streamToken720p}` : '',
+          streamUrl720p: resolvedStreamToken720p ? `/api/content/${resolvedStreamToken720p}` : '',
           hlsUrl720p: streamTokenHls ? `/api/content/${streamTokenHls}` : '',
           streamUrl1080p: streamToken1080p ? `/api/content/${streamToken1080p}` : '',
           sourceUrl: sourceToken ? `/api/content/${sourceToken}` : '',

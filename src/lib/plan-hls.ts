@@ -3,6 +3,7 @@ import { assertPlaylistLine, playlistKey } from './cdn-playlist'
 import { cdnMediaUrl, mediaCdnEnabled, MediaDeliveryError } from './media-cdn'
 import { digest } from './playback-identity'
 import { isS3Mode } from './storage'
+import { logMessage } from './logging'
 import { segmentTier } from './plan-media-probe'
 import { isPreviewManifest } from './plan-preview'
 
@@ -202,5 +203,20 @@ async function loadHls({ root, hd, manifest, part, object }: Options, token: str
 }
 
 export async function canIssueHls(root: string | null, hd: boolean) {
-  return !!root && Boolean(await readPlanHls({ root, hd }, '').catch(() => null))
+  if (!root) return false
+  try {
+    const manifest = await readPlanHls({ root, hd }, '')
+    if (!manifest) {
+      logMessage('[HLS] canIssueHls rejected', { root, hd, reason: 'invalid_playlist_or_segment' })
+      return false
+    }
+    return true
+  } catch (error) {
+    logMessage('[HLS] canIssueHls rejected', {
+      root,
+      hd,
+      reason: error instanceof MediaDeliveryError ? error.code : error instanceof Error ? error.message : 'invalid_playlist_or_segment',
+    })
+    return false
+  }
 }
